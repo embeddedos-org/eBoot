@@ -491,6 +491,7 @@ if(NOT EBLDR_BOARD STREQUAL "none")
                 stage0/recovery_entry.c
                 stage0/jump_stage1.c
                 stage0/bootloader_replace.c
+                stage0/libc_min.c
                 $<$<BOOL:${EBLDR_VERIFY_STAGE1}>:${_STAGE1_HASH_C}>
             )
             target_include_directories(ebldr_stage0 PRIVATE
@@ -503,13 +504,13 @@ if(NOT EBLDR_BOARD STREQUAL "none")
             # reset_entry.c that turned the .data copy and .bss zeroing
             # into calls and cost 16 bytes (Reset_Handler 108 -> 92,
             # arm-none-eabi-gcc 13.2.1). Keep those loops as loops, in
-            # every stage-0 translation unit. This does not remove
-            # newlib's memcpy/memset from the image: eboot_core calls
-            # them from ~17 sites (bootctl, recovery, ed25519, sha256/
-            # sha512, keystore, the stm32f4 port), so the objects stay
-            # linked regardless -- removing them would mean rewriting
-            # core/, not stage-0 (see #207). It only stops stage-0's own
-            # sources adding further calls.
+            # every stage-0 translation unit. eboot_core still calls
+            # memcpy/memset from ~17 sites (bootctl, recovery, ed25519,
+            # sha256/sha512, keystore, the stm32f4 port); those calls
+            # resolve to stage0/libc_min.c, not to newlib's speed-tuned
+            # versions (308 + 162 bytes against 28 + 16). The option also
+            # keeps libc_min.c's own loops from being turned back into
+            # calls to the functions they define.
             target_compile_options(ebldr_stage0 PRIVATE
                 -fno-tree-loop-distribute-patterns)
 

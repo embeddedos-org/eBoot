@@ -330,6 +330,14 @@ add_test(NAME test_x86_uart_send_bounded COMMAND eboot_test_x86_uart_send_bounde
 set_tests_properties(test_x86_uart_send_bounded PROPERTIES TIMEOUT 30)
 list(APPEND EBLDR_UNIT_TESTS test_x86_uart_send_bounded)
 
+# --- test_stage0_libc_min: the memcpy/memset stage-0 links ---
+# stage0/libc_min.c is #included under other names, so the shipping source
+# is what runs and the host C library is still there to compare against.
+# No eboot_core: the file under test has no dependency to link.
+add_executable(eboot_test_stage0_libc_min unit/test_stage0_libc_min.c)
+add_test(NAME test_stage0_libc_min COMMAND eboot_test_stage0_libc_min)
+list(APPEND EBLDR_UNIT_TESTS test_stage0_libc_min)
+
 # --- test_bootloader_protect: HAL allow-list + core policy ---
 add_executable(eboot_test_bootloader_protect unit/test_bootloader_protect.c)
 target_link_libraries(eboot_test_bootloader_protect PRIVATE eboot_core)
