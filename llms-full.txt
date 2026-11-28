@@ -1569,7 +1569,8 @@ linking newlib-nano (`-specs=nano.specs`) changes nothing, because its
 `memcpy`/`memset` are the same code. `core/` calls those two from ~17
 sites, and newlib's versions took 470 bytes of the region. Stage-0 now
 links its own byte-loop versions, `stage0/libc_min.c` (44 bytes), which
-freed 424 bytes with arm-none-eabi-gcc 13.2.1 (#219). That room is for
+freed 424 bytes with arm-none-eabi-gcc 13.2.1 (#219); CI's toolchain
+printed 436 bytes free on that change. That room is for
 checks stage-0 still lacks; the gate and its minimum are unchanged.
 
 ## Adapting to Other MCUs
