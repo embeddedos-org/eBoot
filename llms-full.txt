@@ -1565,9 +1565,12 @@ make a change fit; a change that does not fit needs a slimmer verify
 path or a larger stage-0 (moving the stage-0/stage-1 boundary, which
 needs its own decision). What is measured: the stage-0 link emits
 `ebldr_stage0.map`; LTO was tried and breaks the firmware link; and
-newlib's `memcpy`/`memset` stay in the image because `core/` calls
-them from ~17 sites, so removing them would mean rewriting `core/`,
-not stage-0.
+linking newlib-nano (`-specs=nano.specs`) changes nothing, because its
+`memcpy`/`memset` are the same code. `core/` calls those two from ~17
+sites, and newlib's versions took 470 bytes of the region. Stage-0 now
+links its own byte-loop versions, `stage0/libc_min.c` (44 bytes), which
+freed 424 bytes with arm-none-eabi-gcc 13.2.1 (#219). That room is for
+checks stage-0 still lacks; the gate and its minimum are unchanged.
 
 ## Adapting to Other MCUs
 
