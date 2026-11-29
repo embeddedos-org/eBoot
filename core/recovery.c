@@ -523,9 +523,12 @@ int eos_recovery_enter(eos_bootctl_t *bctl)
      *
      * Without a transport this function is entered again after every
      * watchdog reset, and a save erases both copies of the control block.
-     * There the save happens only when it clears a recovery request that
-     * is on flash: once per request, never once per reset. The cost is
-     * the log head: the next entry reuses the slots written above. */
+     * There this function saves only when that clears a recovery request
+     * that is on flash: once per request, not once per reset. What is not
+     * persisted then is the log head (the next entry reuses the slots
+     * written above) and what the caller left in RAM, which every boot
+     * recomputes. This covers this function only: stage-0 still saves
+     * before each jump to stage-1 (stage0/jump_stage1.c). */
     bctl->log_head = eos_boot_log_get_head();
     if (!no_transport || requested)
         eos_bootctl_save(bctl);
