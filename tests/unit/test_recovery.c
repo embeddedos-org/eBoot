@@ -783,6 +783,97 @@ TEST(test_recovery_keeps_the_session_after_a_later_receive_error)
     ASSERT(no_transport_entries() == 0);
 }
 
+/* ---- What an entry costs the boot control block (#205) ---- */
+
+static int bootctl_erases;
+
+static int counting_flash_erase(uint32_t addr, size_t len)
+{
+    if (addr == SIM_BOOTCTL_ADDR || addr == SIM_BOOTCTL_BACKUP_ADDR)
+        bootctl_erases++;
+    return sim_flash_erase(addr, len);
+}
+
+/* One boot that ends in recovery on `board`: load the control block from
+ * flash, as a boot does, enter, and let the session wait out one timeout.
+ * Returns how many control-block erases that boot cost. */
+static int bootctl_erases_for_one_boot(eos_board_ops_t board)
+{
+    static const int one_wait[] = { EOS_ERR_TIMEOUT };
+    static eos_board_ops_t ops;
+    ops = board;
+    ops.flash_erase = counting_flash_erase;
+    ops.uart_recv = scripted_result_recv;
+    eos_hal_init(&ops);
+
+    eos_bootctl_t bctl;
+    ASSERT(eos_bootctl_load(&bctl) == EOS_OK);
+    eos_boot_log_init(bctl.log_head);
+
+    recv_results = one_wait;
+    recv_results_len = 1;
+    recv_calls = 0;
+    bootctl_erases = 0;
+    if (setjmp(exit_jmp) == 0) {
+        eos_recovery_enter(&bctl);
+    }
+    return bootctl_erases;
+}
+
+/* A port with no transport resets on its watchdog and comes straight back
+ * here. Every entry used to save the control block, which erases both of
+ * its copies: two erases per watchdog period for as long as the device has
+ * power. With nothing to persist, an entry now erases nothing. */
+TEST(test_a_no_transport_reset_loop_does_not_erase_the_control_block)
+{
+    eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    ASSERT(eos_bootctl_save(&bctl) == EOS_OK);
+
+    eos_board_ops_t no_init = sim_ops;
+    no_init.uart_init = NULL;
+    for (int boot = 0; boot < 3; boot++)
+        ASSERT(bootctl_erases_for_one_boot(no_init) == 0);
+    ASSERT(no_transport_entries() >= 1);
+}
+
+/* A recovery request on flash is still cleared, or the device would be
+ * routed back to recovery on every boot and never try its image again.
+ * That costs one save, on the first entry; the loop after it costs none. */
+TEST(test_a_no_transport_entry_clears_a_persisted_recovery_request_once)
+{
+    eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    ASSERT(eos_bootctl_request_recovery(&bctl) == EOS_OK);
+
+    eos_board_ops_t no_init = sim_ops;
+    no_init.uart_init = NULL;
+    ASSERT(bootctl_erases_for_one_boot(no_init) == 2);
+
+    eos_bootctl_t saved;
+    ASSERT(eos_bootctl_load(&saved) == EOS_OK);
+    ASSERT((saved.flags & EOS_FLAG_FORCE_RECOVERY) == 0);
+
+    ASSERT(bootctl_erases_for_one_boot(no_init) == 0);
+    ASSERT(bootctl_erases_for_one_boot(no_init) == 0);
+}
+
+/* The control: with a transport nothing changes. Every entry saves, and
+ * the saved log head covers the entry this function appended. */
+TEST(test_an_entry_with_a_transport_still_saves_the_log_head)
+{
+    eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    ASSERT(eos_bootctl_save(&bctl) == EOS_OK);
+
+    ASSERT(bootctl_erases_for_one_boot(sim_ops) == 2);
+
+    eos_bootctl_t saved;
+    ASSERT(eos_bootctl_load(&saved) == EOS_OK);
+    ASSERT(saved.log_head == 1);
+    ASSERT(saved.log_head == eos_boot_log_get_head());
+}
+
 /* A feed counter that ends the loop itself, for a session nothing else
  * would end. */
 #define FEED_CAP 8
@@ -853,6 +944,9 @@ int main(void)
     run_test_recovery_does_not_feed_the_watchdog_when_uart_init_fails();
     run_test_recovery_handles_no_command_without_a_transport();
     run_test_recovery_keeps_the_session_after_a_later_receive_error();
+    run_test_a_no_transport_reset_loop_does_not_erase_the_control_block();
+    run_test_a_no_transport_entry_clears_a_persisted_recovery_request_once();
+    run_test_an_entry_with_a_transport_still_saves_the_log_head();
     printf("%d/%d tests passed\n", tests_passed, tests_run);
     return (tests_passed == tests_run) ? 0 : 1;
 }

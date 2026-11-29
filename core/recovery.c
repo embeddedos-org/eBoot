@@ -516,11 +516,19 @@ int eos_recovery_enter(eos_bootctl_t *bctl)
     /* detail: 0, or EOS_RECOVERY_NO_TRANSPORT (which is 1). */
     eos_boot_log_append(EOS_LOG_RECOVERY_ENTER, EOS_SLOT_NONE, no_transport);
 
+    uint32_t requested = bctl->flags & EOS_FLAG_FORCE_RECOVERY;
     bctl->flags &= ~EOS_FLAG_FORCE_RECOVERY;
     /* Persist the log head with the flag, so the entries the caller and
-     * this function appended are not overwritten on the next boot. */
+     * this function appended are not overwritten on the next boot.
+     *
+     * Without a transport this function is entered again after every
+     * watchdog reset, and a save erases both copies of the control block.
+     * There the save happens only when it clears a recovery request that
+     * is on flash: once per request, never once per reset. The cost is
+     * the log head: the next entry reuses the slots written above. */
     bctl->log_head = eos_boot_log_get_head();
-    eos_bootctl_save(bctl);
+    if (!no_transport || requested)
+        eos_bootctl_save(bctl);
 
     /* Carry out a factory reset the application requested with
      * eos_fw_factory_reset(): erase both slots and return the boot control
