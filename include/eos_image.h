@@ -9,6 +9,13 @@
  * Defines the firmware image header structure used for image
  * identification, versioning, integrity checks, and signature
  * verification.
+ *
+ * This header is the single source of truth for the image format.
+ * configs/image.schema.yaml is generated from it by
+ * tools/gen_image_schema.py (regenerate after any change here;
+ * tests/unit/test_image_schema.py fails CI if the schema drifts), and
+ * the stage1->payload handoff contract is written down in
+ * docs/design/stage1-payload-handoff.md.
  */
 
 #ifndef EOS_IMAGE_H
