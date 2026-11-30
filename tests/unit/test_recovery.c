@@ -700,6 +700,81 @@ TEST(test_factory_reset_feeds_the_watchdog_before_each_erase_and_the_save)
     ASSERT(fr_feeds_at_first_save_erase > fr_feeds_at_slot_b);
 }
 
+/* The feeds do not depend on a transport: a port whose uart_init is missing
+ * is the one that resets instead of waiting, so an unfinished factory reset
+ * there is the case that repeats. */
+TEST(test_factory_reset_feeds_the_watchdog_without_a_transport_too)
+{
+    static eos_board_ops_t ops;
+    ops = sim_ops;
+    ops.uart_init = NULL;
+    ops.watchdog_feed = fr_watchdog_feed;
+    ops.flash_erase = fr_flash_erase;
+    eos_hal_init(&ops);
+    eos_boot_log_init(0);
+
+    eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    ASSERT(eos_bootctl_request_factory_reset(&bctl) == EOS_OK);
+
+    fr_feeds = 0;
+    fr_feeds_at_slot_a = -1;
+    fr_feeds_at_slot_b = -1;
+    fr_feeds_at_first_save_erase = -1;
+    fr_slot_b_erased = 0;
+
+    if (setjmp(exit_jmp) == 0) {
+        eos_recovery_enter(&bctl);
+    }
+
+    ASSERT(fr_feeds_at_slot_a >= 1);
+    ASSERT(fr_feeds_at_slot_b > fr_feeds_at_slot_a);
+    ASSERT(fr_feeds_at_first_save_erase > fr_feeds_at_slot_b);
+    /* And no more than those: the command loop still does not feed. */
+    ASSERT(fr_feeds == 3);
+}
+
+/* A reset whose first erase fails stops there: slot B is not erased, the
+ * request stays on flash for the next boot, and no reset is logged. */
+static int fr_fail_slot_a_erase(uint32_t addr, size_t len)
+{
+    if (addr == SIM_SLOT_A_ADDR)
+        return EOS_ERR_FLASH;
+    return sim_flash_erase(addr, len);
+}
+
+TEST(test_factory_reset_stops_when_the_first_slot_erase_fails)
+{
+    static eos_board_ops_t ops;
+    ops = sim_ops;
+    ops.flash_erase = fr_fail_slot_a_erase;
+    eos_hal_init(&ops);
+    eos_boot_log_init(0);
+
+    memset(&sim_flash[SIM_SLOT_B_ADDR], 0x5A, SIM_SLOT_B_SIZE);
+
+    eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    ASSERT(eos_bootctl_request_factory_reset(&bctl) == EOS_OK);
+
+    if (setjmp(exit_jmp) == 0) {
+        eos_recovery_enter(&bctl);
+    }
+
+    for (uint32_t i = 0; i < SIM_SLOT_B_SIZE; i++)
+        ASSERT(sim_flash[SIM_SLOT_B_ADDR + i] == 0x5A);
+
+    eos_bootctl_t saved;
+    ASSERT(eos_bootctl_load(&saved) == EOS_OK);
+    ASSERT((saved.flags & EOS_FLAG_FACTORY_RESET) != 0);
+
+    for (uint32_t i = 0; i < EOS_BOOT_LOG_MAX; i++) {
+        eos_boot_log_entry_t e;
+        if (eos_boot_log_read(i, &e) == EOS_OK)
+            ASSERT(e.event != EOS_LOG_FACTORY_RESET);
+    }
+}
+
 /* Only a factory-reset request erases anything: an ordinary entry into
  * recovery leaves both slots alone. */
 TEST(test_plain_recovery_entry_erases_nothing)
@@ -998,6 +1073,8 @@ int main(void)
     run_test_info_reports_a_board_without_an_entropy_source();
     run_test_requested_factory_reset_is_carried_out_on_entry();
     run_test_factory_reset_feeds_the_watchdog_before_each_erase_and_the_save();
+    run_test_factory_reset_feeds_the_watchdog_without_a_transport_too();
+    run_test_factory_reset_stops_when_the_first_slot_erase_fails();
     run_test_plain_recovery_entry_erases_nothing();
     run_test_recovery_feeds_the_watchdog_while_it_waits_for_a_client();
     run_test_recovery_does_not_feed_the_watchdog_when_uart_init_fails();

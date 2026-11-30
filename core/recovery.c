@@ -542,11 +542,13 @@ int eos_recovery_enter(eos_bootctl_t *bctl)
      * retried on the next boot rather than reported as done.
      *
      * The watchdog is fed before each erase and before the save. A reset
-     * is bounded work that has to finish: the request is cleared only by
-     * the save at the end, so a watchdog reset part-way starts the whole
-     * reset again on the next boot, with the same timeout (#225). This is
-     * one feed per slot; a port whose single slot erase can outlast its
-     * watchdog has to feed inside its own flash_erase. */
+     * is bounded work that has to finish: on this path the request is
+     * cleared by the save at the end, so a watchdog reset part-way starts
+     * the whole reset again on the next boot, with the same timeout
+     * (#225). This is one feed per step, not per sector: a slot erase
+     * and a save are each still unfed for their own length (two sector
+     * erases each on STM32F4), and a port where one such step can
+     * outlast its watchdog has to feed inside its own flash_erase. */
     if (bctl->flags & EOS_FLAG_FACTORY_RESET) {
         int erased;
 
