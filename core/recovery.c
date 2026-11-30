@@ -539,10 +539,25 @@ int eos_recovery_enter(eos_bootctl_t *bctl)
      * route the boot here and nothing more -- no slot was erased, and since
      * only FORCE_RECOVERY is cleared above, every later boot came back to
      * recovery. If an erase fails the flag is left set, so the reset is
-     * retried on the next boot rather than reported as done. */
+     * retried on the next boot rather than reported as done.
+     *
+     * The watchdog is fed before each erase and before the save. A reset
+     * is bounded work that has to finish: the request is cleared only by
+     * the save at the end, so a watchdog reset part-way starts the whole
+     * reset again on the next boot, with the same timeout (#225). This is
+     * one feed per slot; a port whose single slot erase can outlast its
+     * watchdog has to feed inside its own flash_erase. */
     if (bctl->flags & EOS_FLAG_FACTORY_RESET) {
-        if (eos_slot_erase(EOS_SLOT_A) == EOS_OK &&
-            eos_slot_erase(EOS_SLOT_B) == EOS_OK) {
+        int erased;
+
+        eos_hal_watchdog_feed();
+        erased = (eos_slot_erase(EOS_SLOT_A) == EOS_OK);
+        if (erased) {
+            eos_hal_watchdog_feed();
+            erased = (eos_slot_erase(EOS_SLOT_B) == EOS_OK);
+        }
+        if (erased) {
+            eos_hal_watchdog_feed();
             eos_bootctl_init_defaults(bctl);
             if (eos_bootctl_save(bctl) == EOS_OK)
                 eos_boot_log_append(EOS_LOG_FACTORY_RESET, EOS_SLOT_NONE, 0);

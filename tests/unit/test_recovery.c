@@ -642,6 +642,64 @@ TEST(test_requested_factory_reset_is_carried_out_on_entry)
     ASSERT(saved.boot_count == 0);
 }
 
+/* A factory reset erases two slots and then both copies of the control
+ * block. Nothing fed the watchdog across that work, and the request is only
+ * cleared by the save at the end -- so a watchdog reset part-way restarted the
+ * whole reset on the next boot, with the same timeout (#225). The watchdog is
+ * fed before each slot erase and before the save. */
+static int fr_feeds;
+static int fr_feeds_at_slot_a = -1;
+static int fr_feeds_at_slot_b = -1;
+static int fr_feeds_at_first_save_erase = -1;
+static int fr_slot_b_erased;
+
+static void fr_watchdog_feed(void) { fr_feeds++; }
+
+static int fr_flash_erase(uint32_t addr, size_t len)
+{
+    if (addr == SIM_SLOT_A_ADDR) {
+        fr_feeds_at_slot_a = fr_feeds;
+    } else if (addr == SIM_SLOT_B_ADDR) {
+        fr_feeds_at_slot_b = fr_feeds;
+        fr_slot_b_erased = 1;
+    } else if (fr_slot_b_erased && fr_feeds_at_first_save_erase < 0) {
+        /* The first erase after slot B is the control-block save. */
+        fr_feeds_at_first_save_erase = fr_feeds;
+    }
+    return sim_flash_erase(addr, len);
+}
+
+TEST(test_factory_reset_feeds_the_watchdog_before_each_erase_and_the_save)
+{
+    static eos_board_ops_t ops;
+    ops = sim_ops;
+    ops.watchdog_feed = fr_watchdog_feed;
+    ops.flash_erase = fr_flash_erase;
+    eos_hal_init(&ops);
+    eos_boot_log_init(0);
+
+    eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    ASSERT(eos_bootctl_request_factory_reset(&bctl) == EOS_OK);
+
+    /* Count from the entry: the request above saved (and erased) already. */
+    fr_feeds = 0;
+    fr_feeds_at_slot_a = -1;
+    fr_feeds_at_slot_b = -1;
+    fr_feeds_at_first_save_erase = -1;
+    fr_slot_b_erased = 0;
+
+    if (setjmp(exit_jmp) == 0) {
+        eos_recovery_enter(&bctl);
+    }
+
+    /* Each step starts with a fed watchdog: at least one feed before slot A,
+     * one more before slot B, one more before the save's first erase. */
+    ASSERT(fr_feeds_at_slot_a >= 1);
+    ASSERT(fr_feeds_at_slot_b > fr_feeds_at_slot_a);
+    ASSERT(fr_feeds_at_first_save_erase > fr_feeds_at_slot_b);
+}
+
 /* Only a factory-reset request erases anything: an ordinary entry into
  * recovery leaves both slots alone. */
 TEST(test_plain_recovery_entry_erases_nothing)
@@ -939,6 +997,7 @@ int main(void)
     run_test_info_sends_the_packed_layout_the_client_parses_and_nothing_else();
     run_test_info_reports_a_board_without_an_entropy_source();
     run_test_requested_factory_reset_is_carried_out_on_entry();
+    run_test_factory_reset_feeds_the_watchdog_before_each_erase_and_the_save();
     run_test_plain_recovery_entry_erases_nothing();
     run_test_recovery_feeds_the_watchdog_while_it_waits_for_a_client();
     run_test_recovery_does_not_feed_the_watchdog_when_uart_init_fails();
