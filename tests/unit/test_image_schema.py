@@ -124,3 +124,66 @@ def test_handoff_contract_is_written_down():
     header_text = HEADER.read_text(encoding="utf-8")
     assert "tools/gen_image_schema.py" in header_text
     assert "docs/design/stage1-payload-handoff.md" in header_text
+
+
+def test_handoff_gates_match_jump_app_order():
+    """The handoff doc's §2 gate list runs in the order jump_app.c runs them.
+
+    The schema gets a byte-diff test; the prose gets this one. A gate the
+    document lists out of order, or a gate it omits, fails here — the doc
+    once started at Parse and skipped the slot-address check entirely,
+    and once promised a boot-log entry for gates that return silently.
+    """
+    jump_app = (REPO_ROOT / "stage1" / "jump_app.c").read_text(encoding="utf-8")
+    text = HANDOFF.read_text(encoding="utf-8")
+    # §2 gate headings, in the order the document lists them.
+    gates = ["Slot address", "Parse", "Fit", "Integrity", "Signature",
+             "Anti-rollback", "Stage", "Bookkeeping", "Watchdog",
+             "MPU lockdown"]
+    positions = [text.index("**%s**" % gate) for gate in gates]
+    assert positions == sorted(positions), (
+        "handoff §2 gates are out of order: %s"
+        % [g for g, _ in sorted(zip(gates, positions), key=lambda p: p[1])])
+    # The same gates' calls, in the same order, in stage1/jump_app.c.
+    calls = ["eos_hal_slot_addr", "eos_image_parse_header",
+             "eos_image_fits_slot", "eos_image_verify_integrity",
+             "eos_image_verify_signature", "eos_rollback_read_image_counter",
+             "eos_rollback_verify", "eos_rollback_stage",
+             "eos_bootctl_increment_attempts", "eos_bootctl_save",
+             "eos_hal_watchdog_feed", "eos_mpu_init", "eos_mpu_set_default",
+             "eos_mpu_apply"]
+    call_positions = [jump_app.index(call) for call in calls]
+    assert call_positions == sorted(call_positions), (
+        "jump_app.c call order drifted from the handoff §2 gate order")
+    # §3's entry-address fallback chain matches the code's, in order.
+    doc_chain = ["hdr.entry_addr", "hdr.load_addr", "slot_base + hdr.hdr_size"]
+    code_chain = ["hdr.entry_addr", "hdr.load_addr", "addr + hdr.hdr_size"]
+    for chain, names in ((text, doc_chain), (jump_app, code_chain)):
+        positions = [chain.index(name) for name in names]
+        assert positions == sorted(positions), (
+            "entry-address fallback chain out of order: %s" % names)
+    # The document states the two deliberate non-guarantees, not the old ones.
+    assert "deliberately" in text and "unchecked" in text, (
+        "the bootctl save is deliberately unchecked — the doc must say so")
+    assert "pending IRQs are cleared" not in text
+    assert "pending IRQ bits are **not** cleared" in text
+
+
+def test_schema_lists_no_unverifiable_signature():
+    """supported_algorithms lists only what image_verify.c can verify.
+
+    EOS_SIG_ECDSA is a wire identifier (value 4) with no verification path
+    in core/image_verify.c — only Ed25519 verifies — so ecdsa_p256 must not
+    appear as a supported algorithm; it stays in signature_types, which
+    mirrors the header enum.
+    """
+    import pytest
+    yaml = pytest.importorskip("yaml")
+    schema = yaml.safe_load(SCHEMA.read_text(encoding="utf-8"))
+    supported = [a["name"] for a in schema["signing"]["supported_algorithms"]]
+    assert supported == ["ed25519"], (
+        "supported_algorithms must list only verifiable algorithms, got %s"
+        % supported)
+    assert [t["name"] for t in schema["image_header"]["signature_types"]] == [
+        "none", "crc32", "sha256", "ed25519", "ecdsa"], (
+        "signature_types still mirrors the header enum, ECDSA included")

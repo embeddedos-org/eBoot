@@ -60,7 +60,7 @@ image_header:
     - name: hash
       type: uint8[32]
       offset: 28
-      description: SHA-256 hash of firmware payload
+      description: Payload integrity value — SHA-256 of the payload when EOS_IMG_FLAG_HASH_SHA256 is set, CRC32 otherwise
 
     - name: sig_type
       type: uint8
@@ -121,28 +121,34 @@ signing:
   # signature cannot fit the 64-byte signature area, so listing it
   # would promise a format the header cannot carry. Adding it needs
   # a header-format change, not a schema edit.
+  # ECDSA is absent for a different reason: EOS_SIG_ECDSA is a wire
+  # identifier in eos_sig_type_t, but core/image_verify.c has no ECDSA
+  # verification path — only Ed25519 verifies — so an ECDSA image
+  # fails signature verification. Listing ecdsa_p256 here would promise
+  # a signature the bootloader cannot check; adding it needs a
+  # verification path in core/image_verify.c, not a schema edit.
   supported_algorithms:
     - name: ed25519
       key_size: 32
       sig_size: 64
       description: EdDSA over Curve25519 — fast, small signatures
 
-    - name: ecdsa_p256
-      key_size: 32
-      sig_size: 64
-      description: ECDSA over P-256 — balance of security and size
-
   signed_prefix_bytes: 92
   verification_flow:
     1: Read image header (156 bytes)
     2: Verify magic == "EOSI" and hdr_version == 2
     3: Verify the complete image (header + payload + TLV area) fits its slot
-    4: Compute SHA-256 of payload (image_size bytes after header)
-    5: Compare computed hash with hash field
-    6: If SIGNED flag set, verify signature over the first 92 bytes of
-       the header (magic through tlv_hash) using the public key —
-       not over hash[] alone; v1 images, which signed hash[] only,
-       must be re-signed
+    4: Compute the payload integrity value (image_size bytes after the
+       header) — SHA-256 when EOS_IMG_FLAG_HASH_SHA256 is set, CRC32
+       when the flag is clear
+    5: Compare the computed value with hash[] — all 32 bytes for SHA-256,
+       the first 4 bytes for CRC32
+    6: Verify the signature over the first 92 bytes of the header
+       (magic through tlv_hash) using the public key — not over hash[]
+       alone; v1 images, which signed hash[] only, must be re-signed.
+       This step runs on every image — a sig_type of NONE, CRC32, or
+       SHA256 is rejected, and only Ed25519 verifies (ECDSA has no
+       verification path yet)
     7: Check the TLV anti-rollback counter (EOS_TLV_MIN_SEC_VER) against
        the device monotonic counter; reject below the floor
     8: Accept image for boot — see docs/design/stage1-payload-handoff.md

@@ -59,7 +59,8 @@ FIELDS = [
     ("flags", "uint32",
      "Image flags (EOS_IMG_FLAG_*)"),
     ("hash", "uint8[32]",
-     "SHA-256 hash of firmware payload"),
+     "Payload integrity value — SHA-256 of the payload when "
+     "EOS_IMG_FLAG_HASH_SHA256 is set, CRC32 otherwise"),
     ("sig_type", "uint8",
      "Signature type (eos_sig_type_t)"),
     ("sig_len", "uint8",
@@ -259,28 +260,34 @@ def render(values):
     lines.append("  # signature cannot fit the %d-byte signature area, so listing it" % sig_max)
     lines.append("  # would promise a format the header cannot carry. Adding it needs")
     lines.append("  # a header-format change, not a schema edit.")
+    lines.append("  # ECDSA is absent for a different reason: EOS_SIG_ECDSA is a wire")
+    lines.append("  # identifier in eos_sig_type_t, but core/image_verify.c has no ECDSA")
+    lines.append("  # verification path — only Ed25519 verifies — so an ECDSA image")
+    lines.append("  # fails signature verification. Listing ecdsa_p256 here would promise")
+    lines.append("  # a signature the bootloader cannot check; adding it needs a")
+    lines.append("  # verification path in core/image_verify.c, not a schema edit.")
     lines.append("  supported_algorithms:")
     lines.append("    - name: ed25519")
     lines.append("      key_size: 32")
     lines.append("      sig_size: 64")
     lines.append("      description: EdDSA over Curve25519 — fast, small signatures")
     lines.append("")
-    lines.append("    - name: ecdsa_p256")
-    lines.append("      key_size: 32")
-    lines.append("      sig_size: 64")
-    lines.append("      description: ECDSA over P-256 — balance of security and size")
-    lines.append("")
     lines.append("  signed_prefix_bytes: %d" % signed_len)
     lines.append("  verification_flow:")
     lines.append("    1: Read image header (%d bytes)" % total_size)
     lines.append('    2: Verify magic == "%s" and hdr_version == %d' % (magic, hdr_version))
     lines.append("    3: Verify the complete image (header + payload + TLV area) fits its slot")
-    lines.append("    4: Compute SHA-256 of payload (image_size bytes after header)")
-    lines.append("    5: Compare computed hash with hash field")
-    lines.append("    6: If SIGNED flag set, verify signature over the first %d bytes of" % signed_len)
-    lines.append("       the header (magic through tlv_hash) using the public key —")
-    lines.append("       not over hash[] alone; v1 images, which signed hash[] only,")
-    lines.append("       must be re-signed")
+    lines.append("    4: Compute the payload integrity value (image_size bytes after the")
+    lines.append("       header) — SHA-256 when EOS_IMG_FLAG_HASH_SHA256 is set, CRC32")
+    lines.append("       when the flag is clear")
+    lines.append("    5: Compare the computed value with hash[] — all 32 bytes for SHA-256,")
+    lines.append("       the first 4 bytes for CRC32")
+    lines.append("    6: Verify the signature over the first %d bytes of the header" % signed_len)
+    lines.append("       (magic through tlv_hash) using the public key — not over hash[]")
+    lines.append("       alone; v1 images, which signed hash[] only, must be re-signed.")
+    lines.append("       This step runs on every image — a sig_type of NONE, CRC32, or")
+    lines.append("       SHA256 is rejected, and only Ed25519 verifies (ECDSA has no")
+    lines.append("       verification path yet)")
     lines.append("    7: Check the TLV anti-rollback counter (EOS_TLV_MIN_SEC_VER) against")
     lines.append("       the device monotonic counter; reject below the floor")
     lines.append("    8: Accept image for boot — see docs/design/stage1-payload-handoff.md")
