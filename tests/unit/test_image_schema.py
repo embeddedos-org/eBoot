@@ -167,6 +167,11 @@ def test_handoff_gates_match_jump_app_order():
         "the bootctl save is deliberately unchecked — the doc must say so")
     assert "pending IRQs are cleared" not in text
     assert "pending IRQ bits are **not** cleared" in text
+    # §4/§5 name the no-jump-op outcome: a port without a jump op returns
+    # instead of jumping, leaving the machine torn down with no payload.
+    assert "returns instead of jumping" in text
+    assert "no payload started" in text
+    assert "tracked in #228" in text
 
 
 def test_schema_lists_no_unverifiable_signature():

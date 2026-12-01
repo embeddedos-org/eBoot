@@ -108,11 +108,15 @@ When the payload's entry point starts executing, stage-1 guarantees:
 - **Peripherals are de-initialised** (`eos_hal_deinit_peripherals()`). The
   payload must not assume any peripheral state left by the bootloader.
 - **The HAL jump transfers control to the entry address**
-  (`eos_hal_jump()`), and what that means is port-dependent. On Cortex-M
-  the HAL loads the payload stack pointer from the vector table's first
-  word and branches to the reset vector in the second word, so the payload
-  starts at its reset handler with its own vector table and stack. On
-  RISC-V the HAL calls the entry address directly, with no stack setup —
+  (`eos_hal_jump()`), and what that means is port-dependent — on the
+  ports that implement a jump op. `eos_hal_jump()` is a HAL dispatch
+  (`hal/hal_core.c`): it calls the board port's `jump` op when one is
+  set, and a port without a `jump` op returns instead of jumping. On
+  Cortex-M ports that implement it the HAL loads the payload stack
+  pointer from the vector table's first word and branches to the reset
+  vector in the second word, so the payload starts at its reset handler
+  with its own vector table and stack. On RISC-V ports that implement
+  it the HAL calls the entry address directly, with no stack setup —
   the payload starts on the bootloader's stack and must set up its own.
 - **The MPU default lockdown from §2 step 9 is applied.** Bootloader memory
   is restricted; the payload runs under that configuration until it sets up
@@ -149,6 +153,15 @@ No partial handoff exists: there is no state in which the payload has
 started but the gates did not all pass. What happens next — trying the
 other slot, rolling back, or entering recovery — is the boot policy's
 decision, not part of this contract.
+
+The opposite direction does exist. A port without a `jump` op returns
+from `eos_hal_jump()` instead of jumping — after the gates have passed,
+interrupts are masked, peripherals are de-initialised, and the MPU is
+locked — and `eboot_jump_to_app()` then falls through to
+`return EOS_ERR_GENERIC` (`stage1/jump_app.c`) with no payload started.
+That torn-down, no-payload state is a real outcome of this contract,
+not a partial handoff. The behaviour fix — failing the handoff before
+teardown when no jump op exists — is tracked in #228.
 
 ## 6. Versioning and change rules
 
