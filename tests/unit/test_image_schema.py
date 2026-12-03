@@ -138,8 +138,8 @@ def test_handoff_gates_match_jump_app_order():
     text = HANDOFF.read_text(encoding="utf-8")
     # §2 gate headings, in the order the document lists them.
     gates = ["Slot address", "Parse", "Fit", "Integrity", "Signature",
-             "Anti-rollback", "Stage", "Bookkeeping", "Watchdog",
-             "MPU lockdown"]
+             "Anti-rollback", "Jump-op pre-flight", "Stage", "Bookkeeping",
+             "Watchdog", "MPU lockdown"]
     positions = [text.index("**%s**" % gate) for gate in gates]
     assert positions == sorted(positions), (
         "handoff §2 gates are out of order: %s"
@@ -148,7 +148,7 @@ def test_handoff_gates_match_jump_app_order():
     calls = ["eos_hal_slot_addr", "eos_image_parse_header",
              "eos_image_fits_slot", "eos_image_verify_integrity",
              "eos_image_verify_signature", "eos_rollback_read_image_counter",
-             "eos_rollback_verify", "eos_rollback_stage",
+             "eos_rollback_verify", "eos_hal_has_jump", "eos_rollback_stage",
              "eos_bootctl_increment_attempts", "eos_bootctl_save",
              "eos_hal_watchdog_feed", "eos_mpu_init", "eos_mpu_set_default",
              "eos_mpu_apply"]
@@ -167,11 +167,14 @@ def test_handoff_gates_match_jump_app_order():
         "the bootctl save is deliberately unchecked — the doc must say so")
     assert "pending IRQs are cleared" not in text
     assert "pending IRQ bits are **not** cleared" in text
-    # §4/§5 name the no-jump-op outcome: a port without a jump op returns
-    # instead of jumping, leaving the machine torn down with no payload.
-    assert "returns instead of jumping" in text
-    assert "no payload started" in text
-    assert "tracked in #228" in text
+    # §4/§5 name the no-jump-op outcome: the pre-flight fails the handoff
+    # with EOS_ERR_NOT_SUPPORTED before any handoff mutation, so the
+    # torn-down, no-payload state #228 tracked is closed, not live.
+    assert "Jump-op pre-flight" in text
+    assert "EOS_ERR_NOT_SUPPORTED" in text
+    assert "closed by #228" in text
+    assert "returns instead of jumping" not in text
+    assert "tracked in #228" not in text
 
 
 def test_schema_lists_no_unverifiable_signature():
