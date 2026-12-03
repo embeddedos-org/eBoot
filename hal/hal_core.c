@@ -122,10 +122,17 @@ bool eos_hal_recovery_pin_asserted(void)
     return false;
 }
 
-void eos_hal_jump(uint32_t vector_addr)
+bool eos_hal_has_jump(void)
 {
-    if (g_ops && g_ops->jump)
-        g_ops->jump(vector_addr);
+    return g_ops && g_ops->jump;
+}
+
+int eos_hal_jump(uint32_t vector_addr)
+{
+    if (!g_ops || !g_ops->jump)
+        return EOS_ERR_NOT_SUPPORTED;
+    g_ops->jump(vector_addr);
+    return EOS_OK;
 }
 
 int eos_hal_uart_init(uint32_t baud)

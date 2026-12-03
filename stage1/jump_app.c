@@ -74,6 +74,14 @@ int eboot_jump_to_app(eos_bootctl_t *bctl, eos_slot_t slot)
         return rc;
     }
 
+    /* Pre-flight the jump op before any handoff mutation: a board
+     * without a jump op fails here, while the machine is still
+     * intact -- no counter staged, no boot attempt consumed, MPU
+     * open, interrupts live, peripherals up. Teardown must never
+     * run for a jump that cannot happen (#228). */
+    if (!eos_hal_has_jump())
+        return EOS_ERR_NOT_SUPPORTED;
+
     /* Raised only once the image is confirmed good; see eos_bootctl_confirm(). */
     eos_rollback_stage(img_counter);
 
@@ -105,8 +113,11 @@ int eboot_jump_to_app(eos_bootctl_t *bctl, eos_slot_t slot)
 
     eos_hal_disable_interrupts();
     eos_hal_deinit_peripherals();
-    eos_hal_jump(jump_addr);
 
-    /* Should never reach here */
-    return EOS_ERR_GENERIC;
+    /* A missing jump op was already refused by the pre-flight above,
+     * so this reports the jump's own outcome: EOS_OK if the board op
+     * ran and returned (host/sim only -- on target a jump never
+     * returns), EOS_ERR_NOT_SUPPORTED if the op vanished. The old
+     * unconditional EOS_ERR_GENERIC conflated the two. */
+    return eos_hal_jump(jump_addr);
 }
