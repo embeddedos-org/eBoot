@@ -52,9 +52,11 @@ void eos_bmc_handoff_dump(const eos_bmc_handoff_t *bmc)
 {
 #if !defined(EOS_BARE_METAL)
     const char *phases[] = {"START","STAGE0","STAGE1","OS_LOADING","COMPLETE","FAILED"};
+    int phase_idx = (int)bmc->phase;
+    if (phase_idx < 0 || phase_idx >= (int)(sizeof(phases)/sizeof(phases[0]))) phase_idx = 5;
     printf("BMC Handoff: addr=0x%x %s phase=%s err=0x%x boots=%u\n",
            bmc->i2c_addr, bmc->connected ? "connected" : "disconnected",
-           phases[bmc->phase], bmc->error_code, bmc->boot_count);
+           phases[phase_idx], bmc->error_code, bmc->boot_count);
 #else
     (void)bmc;
 #endif
