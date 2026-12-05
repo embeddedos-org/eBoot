@@ -9,7 +9,7 @@ ebuild generates these configs; eboot consumes them deterministically.
 |---|---|---|---|
 | `boot.schema.yaml` | Boot config format — layout, policy, image, RTOS params | ebuild `EosConfigGenerator` | eboot `generate_config.py` |
 | `flash_layout.schema.yaml` | Flash partitioning constraints + 3 typical layouts | ebuild `EosConfigValidator` | eboot build |
-| `image.schema.yaml` | 128-byte image header format + signing specs | ebuild `EosBootIntegrator` | eboot `image_verify.c` |
+| `image.schema.yaml` | 156-byte v2 image header format + signing specs, generated from `include/eos_image.h` | `tools/gen_image_schema.py` | ebuild packer/signer (`EosBootIntegrator`); any consumer of the image format |
 
 ## Integration flow
 
@@ -51,5 +51,11 @@ python scripts/generate_config.py boot.yaml generated/
 - Typical layouts for 256KB, 1MB, 2MB flash
 
 ### image.schema.yaml
-- 128-byte header: magic, version, size, SHA-256 hash, signature, flags
-- Verification flow: magic → hash → signature → anti-rollback → accept
+- 156-byte v2 header: magic, version, size, SHA-256 hash, signature, flags, TLV binding
+- Generated from `include/eos_image.h` — do not edit by hand:
+  `python tools/gen_image_schema.py`
+- Verification flow: magic → slot fit → hash → signature over the 92-byte
+  signed prefix → TLV anti-rollback → accept; the stage1→payload handoff is
+  contracted in `docs/design/stage1-payload-handoff.md`
+- eBoot itself parses `include/eos_image.h`, not this file; the schema is the
+  machine-readable contract for ebuild's packer/signer and any future consumer

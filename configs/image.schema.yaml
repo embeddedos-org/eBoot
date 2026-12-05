@@ -1,93 +1,156 @@
-# eboot Image Schema — defines image header format and signing requirements
-# Used by ebuild to pack and sign firmware images for eboot consumption
+# GENERATED — do not edit by hand.
+# Generated from include/eos_image.h by tools/gen_image_schema.py:
+#   python tools/gen_image_schema.py
+# The header is the single source of truth for the image format;
+# tests/unit/test_image_schema.py fails CI if this file drifts from it.
+# The stage1->payload handoff contract is docs/design/stage1-payload-handoff.md.
+#
+# eBoot image schema — image header format and signing requirements.
+# Consumed by ebuild to pack and sign firmware images for eBoot, and by
+# any future consumer of the format (eos has none yet). eBoot itself
+# parses include/eos_image.h, not this file.
 
 image_header:
-  magic: "EBOOT"
-  version: 1
+  magic: "EOSI"
+  version: 2
   byte_order: little-endian
 
   fields:
     - name: magic
-      type: char[4]
-      offset: 0
-      value: "EBOOT"
-      description: Magic identifier
-
-    - name: header_version
       type: uint32
+      offset: 0
+      value: "EOSI"
+      description: Magic identifier, "EOSI"
+
+    - name: hdr_version
+      type: uint16
       offset: 4
-      description: Header format version
+      description: Header format version; v2 signs the whole 92-byte prefix, v1 signs hash[] only and must be re-signed
+
+    - name: hdr_size
+      type: uint16
+      offset: 6
+      description: Size of this header in bytes
 
     - name: image_size
       type: uint32
       offset: 8
       description: Size of firmware payload (excluding header)
 
-    - name: image_hash
-      type: uint8[32]
+    - name: load_addr
+      type: uint32
       offset: 12
-      description: SHA-256 hash of firmware payload
+      description: Target load address
 
-    - name: firmware_version
+    - name: entry_addr
       type: uint32
-      offset: 44
-      description: Firmware version (monotonic, for anti-rollback)
+      offset: 16
+      description: Entry point address; authenticated as part of the signed prefix — see docs/design/stage1-payload-handoff.md
 
-    - name: build_timestamp
+    - name: image_version
       type: uint32
-      offset: 48
-      description: Build timestamp (Unix epoch)
-
-    - name: target_slot
-      type: uint8
-      offset: 52
-      description: "Target slot: 0=any, 1=slot_a, 2=slot_b"
+      offset: 20
+      description: Firmware version (EOS_VERSION_MAKE); monotonic, for anti-rollback
 
     - name: flags
+      type: uint32
+      offset: 24
+      description: Image flags (EOS_IMG_FLAG_*)
+
+    - name: hash
+      type: uint8[32]
+      offset: 28
+      description: Payload integrity value — SHA-256 of the payload when EOS_IMG_FLAG_HASH_SHA256 is set, CRC32 otherwise
+
+    - name: sig_type
+      type: uint8
+      offset: 60
+      description: Signature type (eos_sig_type_t)
+
+    - name: sig_len
+      type: uint8
+      offset: 61
+      description: Actual signature length
+
+    - name: tlv_len
       type: uint16
-      offset: 53
-      description: Image flags (signed, encrypted, compressed)
+      offset: 62
+      description: Bytes of TLV area following the payload; 0 = none
+
+    - name: tlv_hash
+      type: uint8[28]
+      offset: 64
+      description: Truncated SHA-256 (224-bit) of the TLV area; inside the signed prefix, so a TLV-declared value such as EOS_TLV_MIN_SEC_VER is trustworthy enough to gate anti-rollback on
 
     - name: signature
       type: uint8[64]
-      offset: 55
-      description: Ed25519 signature (or first 64 bytes of RSA sig)
+      offset: 92
+      description: Digital signature over the first EOS_IMG_SIGNED_LEN bytes of the header
 
-    - name: reserved
-      type: uint8[9]
-      offset: 119
-      description: Reserved for future use
-
-  total_size: 128
+  total_size: 156
 
   flags:
-    SIGNED: 0x0001
-    ENCRYPTED: 0x0002
-    COMPRESSED: 0x0004
-    TEST_IMAGE: 0x0008
+    ENCRYPTED: 0x0001  # Payload is encrypted
+    COMPRESSED: 0x0002  # Payload is compressed
+    DEBUG: 0x0004  # Debug image
+    RTOS: 0x0008  # RTOS image
+    LINUX: 0x0010  # Linux image
+    SIGNED: 0x0020  # Image carries a signature
+    HASH_SHA256: 0x0040  # Payload integrity is SHA-256; clear downgrades it to forgeable CRC32
+
+  signature_types:
+    - name: none
+      value: 0
+      description: No signature
+    - name: crc32
+      value: 1
+      description: Integrity only — CRC32, forgeable; not a signature
+    - name: sha256
+      value: 2
+      description: Integrity only — SHA-256, not a signature
+    - name: ed25519
+      value: 3
+      description: EdDSA over Curve25519 — fast, small signatures
+    - name: ecdsa
+      value: 4
+      description: ECDSA over P-256 — balance of security and size
 
 signing:
+  # Only signature types whose signature fits EOS_SIG_MAX_SIZE (64
+  # bytes can be used. RSA-2048 is deliberately absent: its 256-byte
+  # signature cannot fit the 64-byte signature area, so listing it
+  # would promise a format the header cannot carry. Adding it needs
+  # a header-format change, not a schema edit.
+  # ECDSA is absent for a different reason: EOS_SIG_ECDSA is a wire
+  # identifier in eos_sig_type_t, but core/image_verify.c has no ECDSA
+  # verification path — only Ed25519 verifies — so an ECDSA image
+  # fails signature verification. Listing ecdsa_p256 here would promise
+  # a signature the bootloader cannot check; adding it needs a
+  # verification path in core/image_verify.c, not a schema edit.
   supported_algorithms:
     - name: ed25519
       key_size: 32
       sig_size: 64
       description: EdDSA over Curve25519 — fast, small signatures
 
-    - name: rsa2048
-      key_size: 256
-      sig_size: 256
-      description: RSA 2048-bit — widely supported, larger signatures
-
-    - name: ecdsa_p256
-      key_size: 32
-      sig_size: 64
-      description: ECDSA over P-256 — balance of security and size
-
+  signed_prefix_bytes: 92
   verification_flow:
-    1: Read image header (128 bytes)
-    2: Verify magic == "EBOOT" and header_version >= 1
-    3: Compute SHA-256 of payload (image_size bytes after header)
-    4: Compare computed hash with image_hash field
-    5: If SIGNED flag set, verify signature over hash using public key
-    6: If firmware_version < current, reject (anti-rollback)
-    7: Accept image for boot
+    1: Read image header (156 bytes)
+    2: Verify magic == "EOSI" and hdr_version == 2
+    3: Verify the complete image (header + payload + TLV area) fits its slot
+    4: Compute the payload integrity value (image_size bytes after the
+       header) — SHA-256 when EOS_IMG_FLAG_HASH_SHA256 is set, CRC32
+       when the flag is clear
+    5: Compare the computed value with hash[] — all 32 bytes for SHA-256,
+       the first 4 bytes for CRC32
+    6: Verify the signature over the first 92 bytes of the header
+       (magic through tlv_hash) using the public key — not over hash[]
+       alone; v1 images, which signed hash[] only, must be re-signed.
+       This step runs on every image — a sig_type of NONE, CRC32, or
+       SHA256 is rejected, and only Ed25519 verifies (ECDSA has no
+       verification path yet)
+    7: Check the TLV anti-rollback counter (EOS_TLV_MIN_SEC_VER) against
+       the device monotonic counter; reject below the floor
+    8: Accept image for boot — see docs/design/stage1-payload-handoff.md
+       for the pre-jump gates, the entry-address rule, and the state
+       the payload starts in

@@ -100,6 +100,13 @@ int eos_rtos_boot(const eos_rtos_boot_config_t *cfg)
     if (!cfg) return EOS_ERR_INVALID;
     if (cfg->entry_addr == 0 || cfg->stack_addr == 0) return EOS_ERR_INVALID;
 
+    /* Pre-flight the jump op before any handoff mutation: a board
+     * without a jump op fails here, while the machine is still
+     * intact -- no MPU regions programmed, no teardown run. The
+     * same silent no-op the stage-1 handoff had (#228). */
+    if (!eos_hal_has_jump())
+        return EOS_ERR_NOT_SUPPORTED;
+
     /* Configure MPU before handing off */
     int rc = eos_rtos_configure_mpu(cfg);
     if (rc != EOS_OK) return rc;
@@ -114,10 +121,10 @@ int eos_rtos_boot(const eos_rtos_boot_config_t *cfg)
 
     /* Set stack pointer and jump */
     eos_hal_set_msp(cfg->stack_addr);
-    eos_hal_jump(cfg->entry_addr);
 
-    /* Should never reach here */
-    return EOS_ERR_GENERIC;
+    /* A missing jump op was already refused by the pre-flight above,
+     * so this reports the jump's own outcome (see stage1/jump_app.c). */
+    return eos_hal_jump(cfg->entry_addr);
 }
 
 const char *eos_rtos_type_name(eos_rtos_type_t type)
