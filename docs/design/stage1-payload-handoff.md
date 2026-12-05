@@ -64,22 +64,32 @@ order. Any failure returns an error and no jump happens (see §5).
    firmware versions and OTP security counters are different scales), and
    `eos_rollback_verify()` compares it against the device monotonic
    counter. Below the floor is rejected.
-6. **Stage** — `eos_rollback_stage()` raises the staged counter, once the
+6. **Jump-op pre-flight** — `eos_hal_has_jump()` must report a registered
+   `jump` op. A board without one fails the handoff here with
+   `EOS_ERR_NOT_SUPPORTED`, before any handoff mutation: no counter
+   staged, no boot attempt consumed, MPU open, interrupts live,
+   peripherals up. The check sits after the anti-rollback gate and
+   before the stage step on purpose — a missing jump op is an error
+   before teardown, never after (#228). `eos_hal_jump()` itself also
+   returns `EOS_ERR_NOT_SUPPORTED` when no jump op is registered, so
+   the fall-through after teardown reports the jump's own outcome
+   instead of an unconditional `EOS_ERR_GENERIC`.
+7. **Stage** — `eos_rollback_stage()` raises the staged counter, once the
    image is confirmed good and not before. Staging is not confirming: the
    staged counter only becomes the committed floor when the payload
    confirms the boot (see §4); until then a later rollback can still
    reject this image.
-7. **Bookkeeping** — boot attempts are incremented
+8. **Bookkeeping** — boot attempts are incremented
    (`eos_bootctl_increment_attempts()`), the boot-log head is copied into
    the boot-control block, and the boot-control block is saved
    (`eos_bootctl_save()`). The save is best-effort and deliberately
    unchecked: a failed save costs the boot-log head, not the boot — the
    image is already verified, so the jump proceeds either way (open PR
    #218 makes the `(void)` explicit, matching `stage0/jump_stage1.c`).
-8. **Watchdog** — `eos_hal_watchdog_feed()`.
-9. **MPU lockdown** — the MPU is initialised, set to the default locked-down
-   configuration, and applied (`eos_mpu_init()` / `eos_mpu_set_default()` /
-   `eos_mpu_apply()`), restricting bootloader memory before the jump.
+9. **Watchdog** — `eos_hal_watchdog_feed()`.
+10. **MPU lockdown** — the MPU is initialised, set to the default locked-down
+    configuration, and applied (`eos_mpu_init()` / `eos_mpu_set_default()` /
+    `eos_mpu_apply()`), restricting bootloader memory before the jump.
 
 ## 3. Entry-address rule
 
@@ -111,19 +121,21 @@ When the payload's entry point starts executing, stage-1 guarantees:
   (`eos_hal_jump()`), and what that means is port-dependent — on the
   ports that implement a jump op. `eos_hal_jump()` is a HAL dispatch
   (`hal/hal_core.c`): it calls the board port's `jump` op when one is
-  set, and a port without a `jump` op returns instead of jumping. On
-  Cortex-M ports that implement it the HAL loads the payload stack
+  set, and returns `EOS_ERR_NOT_SUPPORTED` when none is set. The §2
+  pre-flight gate guarantees that refusal happens before teardown, so
+  a missing jump op can no longer produce the torn-down state §5 used
+  to describe. On Cortex-M ports that implement it the HAL loads the payload stack
   pointer from the vector table's first word and branches to the reset
   vector in the second word, so the payload starts at its reset handler
   with its own vector table and stack. On RISC-V ports that implement
   it the HAL calls the entry address directly, with no stack setup —
   the payload starts on the bootloader's stack and must set up its own.
-- **The MPU default lockdown from §2 step 9 is applied.** Bootloader memory
+- **The MPU default lockdown from §2 step 10 is applied.** Bootloader memory
   is restricted; the payload runs under that configuration until it sets up
   its own.
 - **Boot attempts have already been incremented and the boot-control block
   save attempted** (best-effort — a failed save does not block the jump;
-  see §2 step 7). The current boot-log head is recorded in the saved block
+  see §2 step 8). The current boot-log head is recorded in the saved block
   when the save succeeds. The payload's own confirm-or-rollback decision
   (see `docs/architecture.md`, "Rollback Sequence") is what stops a later
   rollback, not the jump itself.
@@ -154,14 +166,16 @@ started but the gates did not all pass. What happens next — trying the
 other slot, rolling back, or entering recovery — is the boot policy's
 decision, not part of this contract.
 
-The opposite direction does exist. A port without a `jump` op returns
-from `eos_hal_jump()` instead of jumping — after the gates have passed,
-interrupts are masked, peripherals are de-initialised, and the MPU is
-locked — and `eboot_jump_to_app()` then falls through to
-`return EOS_ERR_GENERIC` (`stage1/jump_app.c`) with no payload started.
-That torn-down, no-payload state is a real outcome of this contract,
-not a partial handoff. The behaviour fix — failing the handoff before
-teardown when no jump op exists — is tracked in #228.
+The opposite direction used to exist: a port without a `jump` op returned
+from `eos_hal_jump()` instead of jumping — after the gates had passed,
+interrupts masked, peripherals de-initialised, MPU locked — and
+`eboot_jump_to_app()` then fell through to `return EOS_ERR_GENERIC` with no
+payload started. That torn-down, no-payload state is closed by #228: the
+§2 jump-op pre-flight fails the handoff with `EOS_ERR_NOT_SUPPORTED`
+before any handoff mutation (no counter staged, no boot attempt consumed,
+MPU open, interrupts live, peripherals up), and the fall-through after
+teardown now returns the jump's own result — `EOS_OK` if the board op ran
+and returned, which on target never happens because a jump does not return.
 
 ## 6. Versioning and change rules
 
