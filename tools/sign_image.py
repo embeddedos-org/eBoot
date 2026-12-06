@@ -56,7 +56,7 @@ SIG_ED25519 = 3
 
 def verify_header(data: bytes) -> dict:
     """Parse and verify an image header, return header fields."""
-    if len(data) < 24:
+    if len(data) < 28:
         raise ValueError("File too small for image header")
 
     magic = struct.unpack_from('<I', data, 0)[0]
