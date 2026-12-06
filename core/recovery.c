@@ -411,15 +411,28 @@ static int recovery_handle_boot(eos_slot_t slot, eos_bootctl_t *bctl)
 
 static int recovery_handle_factory_reset(eos_bootctl_t *bctl)
 {
-    int rc1 = eos_slot_erase(EOS_SLOT_A);
-    int rc2 = eos_slot_erase(EOS_SLOT_B);
-    eos_bootctl_init_defaults(bctl);
-    int rc3 = eos_bootctl_save(bctl);
-    
-    if (rc1 != EOS_OK || rc2 != EOS_OK || rc3 != EOS_OK) {
+    /* The same three steps as the factory-reset branch of
+     * eos_recovery_enter(), with the same two rules (#227): the watchdog
+     * is fed before each step, and the first step that fails ends the
+     * reset. The command loop last fed before a receive that may have
+     * waited RCVR_TIMEOUT_MS, so without these feeds the three steps ran
+     * on what was left of one timeout. A slot B erase after a failed
+     * slot A erase, and a default control block saved after a failed
+     * erase, committed half a reset that the client was then told had
+     * failed. One feed per step, not per sector, as at entry. */
+    eos_hal_watchdog_feed();
+    if (eos_slot_erase(EOS_SLOT_A) != EOS_OK)
         return recovery_send_nack();
-    }
-    
+
+    eos_hal_watchdog_feed();
+    if (eos_slot_erase(EOS_SLOT_B) != EOS_OK)
+        return recovery_send_nack();
+
+    eos_hal_watchdog_feed();
+    eos_bootctl_init_defaults(bctl);
+    if (eos_bootctl_save(bctl) != EOS_OK)
+        return recovery_send_nack();
+
     eos_boot_log_append(EOS_LOG_FACTORY_RESET, EOS_SLOT_NONE, 0);
     return recovery_send_ack();
 }
