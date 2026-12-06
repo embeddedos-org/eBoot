@@ -790,6 +790,28 @@ static void script_factory_command(void)
     script_append(pkt, sizeof(pkt));
 }
 
+/* The feed count at the last receive before slot A is erased: that receive
+ * is the one that delivered the FACTORY packet, and the loop's own feed
+ * came before it. */
+static int fr_feeds_at_command_recv;
+
+static int fr_uart_recv(void *buf, size_t len, uint32_t timeout_ms)
+{
+    if (fr_feeds_at_slot_a < 0)
+        fr_feeds_at_command_recv = fr_feeds;
+    return sim_uart_recv(buf, len, timeout_ms);
+}
+
+static int factory_reset_was_logged(void)
+{
+    for (uint32_t i = 0; i < EOS_BOOT_LOG_MAX; i++) {
+        eos_boot_log_entry_t e;
+        if (eos_boot_log_read(i, &e) == EOS_OK && e.event == EOS_LOG_FACTORY_RESET)
+            return 1;
+    }
+    return 0;
+}
+
 /* [0]=ACK, [1..32]=challenge, [33]=auth verdict, [34]=FACTORY verdict */
 #define FACTORY_VERDICT_AT 34
 
@@ -799,6 +821,7 @@ TEST(test_factory_command_feeds_the_watchdog_before_each_erase_and_the_save)
     ops = sim_ops;
     ops.watchdog_feed = fr_watchdog_feed;
     ops.flash_erase = fr_flash_erase;
+    ops.uart_recv = fr_uart_recv;
     eos_hal_init(&ops);
     eos_boot_log_init(0);
 
@@ -821,15 +844,17 @@ TEST(test_factory_command_feeds_the_watchdog_before_each_erase_and_the_save)
         eos_recovery_enter(&bctl);
     }
 
-    /* The loop's own feeds come before slot A; what is pinned here is that
-     * the count moves again before slot B and again before the save. */
-    ASSERT(fr_feeds_at_slot_a >= 1);
+    /* The loop feeds before each receive; the handler has to feed again
+     * after the packet arrived and before slot A, then before slot B, then
+     * before the save. */
+    ASSERT(fr_feeds_at_slot_a > fr_feeds_at_command_recv);
     ASSERT(fr_feeds_at_slot_b > fr_feeds_at_slot_a);
     ASSERT(fr_feeds_at_first_save_erase > fr_feeds_at_slot_b);
 
     /* And the reset itself is still carried out and acknowledged. */
     ASSERT(out_len == FACTORY_VERDICT_AT + 1);
     ASSERT(out_buf[FACTORY_VERDICT_AT] == RCVR_ACK);
+    ASSERT(factory_reset_was_logged());
     for (uint32_t i = 0; i < SIM_SLOT_A_SIZE; i++)
         ASSERT(sim_flash[SIM_SLOT_A_ADDR + i] == 0xFF);
     for (uint32_t i = 0; i < SIM_SLOT_B_SIZE; i++)
@@ -883,11 +908,7 @@ static void check_factory_command_stops_at_a_failed_erase(
     ASSERT(bctl.active_slot == EOS_SLOT_B);
     ASSERT(bctl.boot_count == 42);
 
-    for (uint32_t i = 0; i < EOS_BOOT_LOG_MAX; i++) {
-        eos_boot_log_entry_t e;
-        if (eos_boot_log_read(i, &e) == EOS_OK)
-            ASSERT(e.event != EOS_LOG_FACTORY_RESET);
-    }
+    ASSERT(!factory_reset_was_logged());
 }
 
 static int fr_fail_slot_b_erase(uint32_t addr, size_t len)
@@ -905,6 +926,41 @@ TEST(test_factory_command_stops_when_the_first_slot_erase_fails)
 TEST(test_factory_command_saves_no_defaults_when_the_second_slot_erase_fails)
 {
     check_factory_command_stops_at_a_failed_erase(fr_fail_slot_b_erase, 0);
+}
+
+/* The third step: a save that fails is answered NACK and logs no reset.
+ * Both slots are erased by then; what the control block copies on flash
+ * hold depends on where the save failed and is not asserted here. */
+static int fr_fail_erases_after_slot_b(uint32_t addr, size_t len)
+{
+    if (addr == SIM_SLOT_B_ADDR) {
+        fr_slot_b_erased = 1;
+    } else if (fr_slot_b_erased && addr != SIM_SLOT_A_ADDR) {
+        return EOS_ERR_FLASH;
+    }
+    return sim_flash_erase(addr, len);
+}
+
+TEST(test_factory_command_answers_nack_when_the_save_fails)
+{
+    static eos_board_ops_t ops;
+    ops = sim_ops;
+    ops.flash_erase = fr_fail_erases_after_slot_b;
+    eos_hal_init(&ops);
+    eos_boot_log_init(0);
+
+    eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    fr_slot_b_erased = 0;
+
+    script_factory_command();
+    if (setjmp(exit_jmp) == 0) {
+        eos_recovery_enter(&bctl);
+    }
+
+    ASSERT(out_len == FACTORY_VERDICT_AT + 1);
+    ASSERT(out_buf[FACTORY_VERDICT_AT] == RCVR_NACK);
+    ASSERT(!factory_reset_was_logged());
 }
 
 /* Only a factory-reset request erases anything: an ordinary entry into
@@ -1210,6 +1266,7 @@ int main(void)
     run_test_factory_command_feeds_the_watchdog_before_each_erase_and_the_save();
     run_test_factory_command_stops_when_the_first_slot_erase_fails();
     run_test_factory_command_saves_no_defaults_when_the_second_slot_erase_fails();
+    run_test_factory_command_answers_nack_when_the_save_fails();
     run_test_plain_recovery_entry_erases_nothing();
     run_test_recovery_feeds_the_watchdog_while_it_waits_for_a_client();
     run_test_recovery_does_not_feed_the_watchdog_when_uart_init_fails();
