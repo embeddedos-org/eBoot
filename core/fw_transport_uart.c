@@ -234,6 +234,7 @@ static int xmodem_receive(eos_fw_transport_t *tp, eos_fw_update_ctx_t *ctx)
 {
     uint32_t timeout = tp->timeout_ms ? tp->timeout_ms : 60000;
     uint8_t expected_blk = 1;
+    bool have_block = false;   /* at least one block has been accepted */
 
     /* Request CRC mode */
     uint8_t c = XMODEM_CRC;
@@ -268,8 +269,9 @@ static int xmodem_receive(eos_fw_transport_t *tp, eos_fw_update_ctx_t *ctx)
         rc = eos_hal_uart_recv(block, XMODEM_BLOCK_SIZE + 2, timeout);
         if (rc != EOS_OK) return rc;
 
-        /* Verify block number */
-        if (blk_hdr[0] != expected_blk || blk_hdr[1] != (uint8_t)(~expected_blk)) {
+        /* Verify the block number against its complement */
+        uint8_t blk_num = blk_hdr[0];
+        if (blk_hdr[1] != (uint8_t)~blk_num) {
             c = XMODEM_NAK;
             eos_hal_uart_send(&c, 1);
             continue;
@@ -281,6 +283,22 @@ static int xmodem_receive(eos_fw_transport_t *tp, eos_fw_update_ctx_t *ctx)
         uint16_t computed_crc = xmodem_crc16(block, XMODEM_BLOCK_SIZE);
 
         if (received_crc != computed_crc) {
+            c = XMODEM_NAK;
+            eos_hal_uart_send(&c, 1);
+            continue;
+        }
+
+        /* A sender that missed our ACK retransmits the previous block.
+         * Acknowledge it again, but do not write it a second time; a NAK
+         * would make the sender repeat that block until it gives up. */
+        if (have_block && blk_num == (uint8_t)(expected_blk - 1u)) {
+            c = XMODEM_ACK;
+            eos_hal_uart_send(&c, 1);
+            eos_hal_watchdog_feed();
+            continue;
+        }
+
+        if (blk_num != expected_blk) {
             c = XMODEM_NAK;
             eos_hal_uart_send(&c, 1);
             continue;
@@ -309,6 +327,7 @@ static int xmodem_receive(eos_fw_transport_t *tp, eos_fw_update_ctx_t *ctx)
         c = XMODEM_ACK;
         eos_hal_uart_send(&c, 1);
         expected_blk++;
+        have_block = true;
         eos_hal_watchdog_feed();
     }
 

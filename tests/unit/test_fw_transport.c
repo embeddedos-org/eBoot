@@ -818,6 +818,64 @@ TEST(test_xmodem_eot_before_container_is_complete_is_rejected)
     ASSERT(eos_fw_update_finalize(&ctx, EOS_UPGRADE_TEST) == EOS_ERR_INVALID);
 }
 
+/*
+ * Regression: a sender that missed our ACK retransmits the block it just
+ * sent. XMODEM answered that copy with NAK, so the sender repeated it until
+ * it ran out of retries. The copy must be ACKed and not written again.
+ */
+TEST(test_xmodem_duplicate_block_is_acked_not_written_twice)
+{
+    eos_fw_update_ctx_t ctx;
+    size_t i;
+
+    build_container();
+    push_block(1, &container[0], BLOCK);
+    push_block(1, &container[0], BLOCK);      /* retransmission of block 1 */
+    for (i = 1; i < CONT_BLOCKS; i++) {
+        size_t off = i * BLOCK;
+        size_t n = CONT_LEN - off;
+        if (n > BLOCK) n = BLOCK;
+        push_block((uint8_t)(i + 1), &container[off], n);
+    }
+    rx_push_byte(XM_EOT);
+
+    ASSERT(run_xmodem(&ctx) == EOS_OK);
+
+    /* 'C', then one ACK per block including the copy, then the EOT ACK. */
+    ASSERT(tx_len == 1 + (CONT_BLOCKS + 1) + 1);
+    ASSERT(tx_capture[0] == 'C');
+    for (i = 1; i < tx_len; i++) ASSERT(tx_capture[i] == XM_ACK);
+
+    ASSERT(memcmp(&sim_flash[SIM_SLOT_B_ADDR], container, CONT_LEN) == 0);
+    ASSERT(eos_fw_update_bytes_wanted(&ctx) == 0);
+    ASSERT(eos_fw_update_finalize(&ctx, EOS_UPGRADE_TEST) == EOS_OK);
+}
+
+/* A block that is neither the expected one nor a copy of the previous one
+ * is still refused, and so is a block 0 before any block has arrived. */
+TEST(test_xmodem_out_of_sequence_block_is_nakd)
+{
+    eos_fw_update_ctx_t ctx;
+    uint8_t stray[BLOCK];
+
+    build_container();
+    memset(stray, 0x5C, sizeof(stray));
+    push_block(0, stray, sizeof(stray));      /* no previous block yet */
+    push_block(1, &container[0], BLOCK);
+    push_block(3, stray, sizeof(stray));      /* skips block 2 */
+    rx_push_byte(XM_EOT);
+
+    ASSERT(run_xmodem(&ctx) == EOS_ERR_INVALID);
+    ASSERT(tx_len == 5);
+    ASSERT(tx_capture[1] == XM_NAK);          /* block 0 */
+    ASSERT(tx_capture[2] == XM_ACK);          /* block 1 */
+    ASSERT(tx_capture[3] == XM_NAK);          /* block 3 */
+    /* Only block 1 reached the update context: the 156-byte header still
+     * wants its last 28 bytes. */
+    ASSERT(eos_fw_update_get_state(&ctx) == EOS_FW_STATE_HEADER);
+    ASSERT(eos_fw_update_bytes_wanted(&ctx) == sizeof(eos_image_header_t) - BLOCK);
+}
+
 /* ================================================================
  * Raw length-prefixed transport
  * ================================================================ */
@@ -927,6 +985,8 @@ int main(void)
     run_test_xmodem_padded_final_block_completes_and_finalizes();
     run_test_xmodem_data_block_after_container_is_rejected();
     run_test_xmodem_eot_before_container_is_complete_is_rejected();
+    run_test_xmodem_duplicate_block_is_acked_not_written_twice();
+    run_test_xmodem_out_of_sequence_block_is_nakd();
     run_test_raw_valid_transfer_is_written();
     run_test_raw_transfer_shorter_than_container_is_rejected();
     run_test_raw_oversized_length_is_rejected();
