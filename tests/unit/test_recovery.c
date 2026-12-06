@@ -881,7 +881,8 @@ static void check_factory_command_stops_at_a_failed_erase(
     memset(&sim_flash[SIM_SLOT_A_ADDR], 0x5A, SIM_SLOT_A_SIZE);
     memset(&sim_flash[SIM_SLOT_B_ADDR], 0x5A, SIM_SLOT_B_SIZE);
 
-    eos_bootctl_t bctl;
+    /* static: read again after the longjmp out of the recovery loop */
+    static eos_bootctl_t bctl;
     eos_bootctl_init_defaults(&bctl);
     bctl.active_slot = EOS_SLOT_B;
     bctl.boot_count = 42;
