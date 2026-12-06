@@ -56,7 +56,11 @@ SIG_ED25519 = 3
 
 def verify_header(data: bytes) -> dict:
     """Parse and verify an image header, return header fields."""
-    if len(data) < 24:
+    # verify_header reads fields through flags at offset 24..28, so a
+    # buffer shorter than 28 bytes is not a header at all. The old
+    # guard (24) let 24-27 byte buffers through, where unpack_from
+    # raised struct.error instead of this clean ValueError. (#234)
+    if len(data) < HASH_OFFSET:
         raise ValueError("File too small for image header")
 
     magic = struct.unpack_from('<I', data, 0)[0]

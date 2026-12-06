@@ -183,6 +183,40 @@ def test_verify_rejects_a_signed_image_under_the_wrong_key(signed_image, tmp_pat
 
 
 
+def _load_sign_image():
+    """Import tools/sign_image.py as a module, without running main()."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("sign_image", TOOLS / "sign_image.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize("size", [24, 25, 26, 27])
+def test_verify_header_rejects_short_buffers_cleanly(size):
+    """#234: buffers of 24-27 bytes passed the old 24-byte guard and crashed
+    in struct.unpack_from with struct.error. A buffer shorter than the 28
+    bytes verify_header reads is not a header; it must fail with the clean
+    ValueError, never a struct.error."""
+    sign_image = _load_sign_image()
+    # Valid magic, so the old code got past the magic check and crashed in
+    # the field unpack; the length guard must fire before any of that.
+    buf = struct.pack("<I", sign_image.EOS_IMG_MAGIC) + b"\x00" * (size - 4)
+    with pytest.raises(ValueError, match="too small"):
+        sign_image.verify_header(buf)
+
+
+def test_verify_cli_rejects_short_image_cleanly(tmp_path):
+    """End to end: the tool exits non-zero with the clean message, and no
+    struct.error traceback, when handed a 25-byte file."""
+    short = tmp_path / "short.eimg"
+    short.write_bytes(struct.pack("<I", 0x454F5349) + b"\x00" * 21)
+    r = _run(TOOLS / "sign_image.py", "--image", short, "--verify")
+    assert r.returncode != 0
+    assert "File too small for image header" in r.stderr
+    assert "struct.error" not in r.stderr
+
+
 def _pack_unsigned(tmp_path, payload=None):
     """Pack a raw payload into an unsigned .eimg via imgpack.py."""
     payload = payload if payload is not None else b"\xA5" * 512
