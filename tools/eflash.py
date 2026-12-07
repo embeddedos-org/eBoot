@@ -91,13 +91,16 @@ def detect_board_from_build():
 
 
 def resolve_image_path(image: str, board: str) -> str:
-    """Resolve the image path, trying common build output locations."""
+    """Resolve the image path, looking for the same name in build output dirs.
+
+    Only the image that was asked for is looked up. A missing image is
+    returned unchanged so the caller reports it, rather than flashing some
+    other build output in its place.
+    """
     if Path(image).exists():
         return image
     candidates = [
         f"build/{image}",
-        "build/eboot_firmware.bin",
-        "build/ebldr_stage0.bin",
         f"cmake-build-debug/{image}",
     ]
     for candidate in candidates:
