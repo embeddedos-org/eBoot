@@ -56,9 +56,11 @@ void eos_storage_dump(const eos_storage_dev_t *dev)
 {
 #ifdef EBOOT_ENABLE_PRINTF
     const char *types[] = {"SPI_NOR","SPI_NAND","eMMC","SD","NVMe","PNOR","INTERNAL"};
+    int type_idx = (int)dev->type;
+    if (type_idx < 0 || type_idx >= (int)(sizeof(types)/sizeof(types[0]))) type_idx = 0;
     printf("Storage: %s [%s] %uKB sector=%u page=%u %s%s\n",
            dev->name ? dev->name : "(unnamed)",
-           types[dev->type], dev->total_size / 1024,
+           types[type_idx], dev->total_size / 1024,
            dev->sector_size, dev->page_size,
            dev->initialized ? "init" : "uninit",
            dev->write_protect ? " WP" : "");

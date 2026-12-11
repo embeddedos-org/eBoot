@@ -68,8 +68,10 @@ void eos_dram_dump(const eos_dram_config_t *cfg)
 {
 #ifdef EBOOT_ENABLE_PRINTF
     const char *types[] = {"DDR3","DDR3L","DDR4","LPDDR4","LPDDR4X","LPDDR5","DDR5"};
+    int type_idx = (int)cfg->type;
+    if (type_idx < 0 || type_idx >= (int)(sizeof(types)/sizeof(types[0]))) type_idx = 0;
     printf("DRAM: %s %uMB @ 0x%08x (%u MHz, %u-bit)\n",
-           types[cfg->type], cfg->size_bytes / (1024*1024),
+           types[type_idx], cfg->size_bytes / (1024*1024),
            cfg->base_addr, cfg->clock_mhz, cfg->bus_width);
     printf("  CAS=%u ranks=%u banks=%u ECC=%s trained=%s\n",
            cfg->cas_latency, cfg->ranks, cfg->banks,
