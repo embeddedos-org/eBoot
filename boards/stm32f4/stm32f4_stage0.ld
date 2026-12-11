@@ -61,10 +61,12 @@ SECTIONS
      * __exidx_* symbol is referenced anywhere in it. Left unplaced,
      * .ARM.exidx is an orphan section, and ld's orphan placement put it in
      * FLASH just after .text -- 8 bytes of the 16 KiB stage-0 budget spent
-     * on a table no code can reach, and spent silently. It comes in from
-     * newlib's memcpy.o, so building our own sources with
-     * -fno-unwind-tables would not remove it; only the link can. Discard it
-     * here rather than let orphan placement put it in a full region. */
+     * on a table no code can reach, and spent silently. It came in from
+     * newlib's memcpy.o. Stage-0 has its own memcpy since #219, but any
+     * C library object can bring such a table again, and building our own
+     * sources with -fno-unwind-tables would not remove it; only the link
+     * can. Discard it here rather than let orphan placement put it in a
+     * full region. */
     /DISCARD/ :
     {
         *(.ARM.exidx*)

@@ -76,6 +76,11 @@ Reset_Handler()
               └── Jump to application vector table
 ```
 
+The stage1→payload handoff — pre-jump gates, entry-address rule, and the
+state the payload starts in — is contracted in
+`docs/design/stage1-payload-handoff.md`; the image format it hands off is
+`include/eos_image.h`, mirrored as generated `configs/image.schema.yaml`.
+
 ## Rollback Sequence
 
 ```

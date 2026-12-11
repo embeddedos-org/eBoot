@@ -411,15 +411,28 @@ static int recovery_handle_boot(eos_slot_t slot, eos_bootctl_t *bctl)
 
 static int recovery_handle_factory_reset(eos_bootctl_t *bctl)
 {
-    int rc1 = eos_slot_erase(EOS_SLOT_A);
-    int rc2 = eos_slot_erase(EOS_SLOT_B);
-    eos_bootctl_init_defaults(bctl);
-    int rc3 = eos_bootctl_save(bctl);
-    
-    if (rc1 != EOS_OK || rc2 != EOS_OK || rc3 != EOS_OK) {
+    /* The same three steps as the factory-reset branch of
+     * eos_recovery_enter(), with the same two rules (#227): the watchdog
+     * is fed before each step, and the first step that fails ends the
+     * reset. The command loop last fed before a receive that may have
+     * waited RCVR_TIMEOUT_MS, so without these feeds the three steps ran
+     * on what was left of one timeout. A slot B erase after a failed
+     * slot A erase, and a default control block saved after a failed
+     * erase, committed half a reset that the client was then told had
+     * failed. One feed per step, not per sector, as at entry. */
+    eos_hal_watchdog_feed();
+    if (eos_slot_erase(EOS_SLOT_A) != EOS_OK)
         return recovery_send_nack();
-    }
-    
+
+    eos_hal_watchdog_feed();
+    if (eos_slot_erase(EOS_SLOT_B) != EOS_OK)
+        return recovery_send_nack();
+
+    eos_hal_watchdog_feed();
+    eos_bootctl_init_defaults(bctl);
+    if (eos_bootctl_save(bctl) != EOS_OK)
+        return recovery_send_nack();
+
     eos_boot_log_append(EOS_LOG_FACTORY_RESET, EOS_SLOT_NONE, 0);
     return recovery_send_ack();
 }
@@ -506,14 +519,32 @@ static int recovery_handle_boot_log(uint32_t start_index, uint16_t requested_cou
 
 int eos_recovery_enter(eos_bootctl_t *bctl)
 {
-    eos_boot_log_append(EOS_LOG_RECOVERY_ENTER, EOS_SLOT_NONE, 0);
-    eos_hal_uart_init(RCVR_BAUD_RATE);
+    /* Recovery is a UART protocol. A port whose uart_init is missing or
+     * fails has no transport; the entry's detail records it, so a boot log
+     * can tell "waiting for a client" from "cannot be reached". The rule
+     * is this one test and no more: stage-0 links this function and has
+     * bytes, not kilobytes, to spare on STM32F4. */
+    uint32_t no_transport = (eos_hal_uart_init(RCVR_BAUD_RATE) != EOS_OK);
 
+    /* detail: 0, or EOS_RECOVERY_NO_TRANSPORT (which is 1). */
+    eos_boot_log_append(EOS_LOG_RECOVERY_ENTER, EOS_SLOT_NONE, no_transport);
+
+    uint32_t requested = bctl->flags & EOS_FLAG_FORCE_RECOVERY;
     bctl->flags &= ~EOS_FLAG_FORCE_RECOVERY;
     /* Persist the log head with the flag, so the entries the caller and
-     * this function appended are not overwritten on the next boot. */
+     * this function appended are not overwritten on the next boot.
+     *
+     * Without a transport this function is entered again after every
+     * watchdog reset, and a save erases both copies of the control block.
+     * There this function saves only when that clears a recovery request
+     * that is on flash: once per request, not once per reset. What is not
+     * persisted then is the log head (the next entry reuses the slots
+     * written above) and what the caller left in RAM, which every boot
+     * recomputes. This covers this function only: stage-0 still saves
+     * before each jump to stage-1 (stage0/jump_stage1.c). */
     bctl->log_head = eos_boot_log_get_head();
-    eos_bootctl_save(bctl);
+    if (!no_transport || requested)
+        eos_bootctl_save(bctl);
 
     /* Carry out a factory reset the application requested with
      * eos_fw_factory_reset(): erase both slots and return the boot control
@@ -521,10 +552,27 @@ int eos_recovery_enter(eos_bootctl_t *bctl)
      * route the boot here and nothing more -- no slot was erased, and since
      * only FORCE_RECOVERY is cleared above, every later boot came back to
      * recovery. If an erase fails the flag is left set, so the reset is
-     * retried on the next boot rather than reported as done. */
+     * retried on the next boot rather than reported as done.
+     *
+     * The watchdog is fed before each erase and before the save. A reset
+     * is bounded work that has to finish: on this path the request is
+     * cleared by the save at the end, so a watchdog reset part-way starts
+     * the whole reset again on the next boot, with the same timeout
+     * (#225). This is one feed per step, not per sector: a slot erase
+     * and a save are each still unfed for their own length (two sector
+     * erases each on STM32F4), and a port where one such step can
+     * outlast its watchdog has to feed inside its own flash_erase. */
     if (bctl->flags & EOS_FLAG_FACTORY_RESET) {
-        if (eos_slot_erase(EOS_SLOT_A) == EOS_OK &&
-            eos_slot_erase(EOS_SLOT_B) == EOS_OK) {
+        int erased;
+
+        eos_hal_watchdog_feed();
+        erased = (eos_slot_erase(EOS_SLOT_A) == EOS_OK);
+        if (erased) {
+            eos_hal_watchdog_feed();
+            erased = (eos_slot_erase(EOS_SLOT_B) == EOS_OK);
+        }
+        if (erased) {
+            eos_hal_watchdog_feed();
             eos_bootctl_init_defaults(bctl);
             if (eos_bootctl_save(bctl) == EOS_OK)
                 eos_boot_log_append(EOS_LOG_FACTORY_RESET, EOS_SLOT_NONE, 0);
@@ -536,11 +584,20 @@ int eos_recovery_enter(eos_bootctl_t *bctl)
     auth_fail_count = 0;
 
     while (1) {
-        eos_hal_watchdog_feed();
+        /* The watchdog is fed only while a client could still arrive.
+         * Without a transport nothing can ever be received, so feeding it
+         * would hold the device in this loop for good; left unfed, a board
+         * that has a watchdog resets and tries to boot again. */
+        if (!no_transport)
+            eos_hal_watchdog_feed();
 
         rcvr_packet_t pkt;
         int rc = eos_hal_uart_recv(&pkt, sizeof(pkt), RCVR_TIMEOUT_MS);
-        if (rc != EOS_OK)
+
+        /* Without a transport nothing is handled, whatever a receive stub
+         * hands back. With one, any receive error is a wait like a timeout:
+         * a framing or overrun error does not end the session. */
+        if (rc != EOS_OK || no_transport)
             continue;
 
         /* Check authentication for destructive commands */

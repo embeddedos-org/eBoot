@@ -189,6 +189,7 @@ static const eos_board_ops_t sim_ops = {
 
 #define RCVR_CMD_WRITE 0x04
 #define RCVR_CMD_VERIFY 0x05
+#define RCVR_CMD_FACTORY 0x09
 #define RCVR_CMD_AUTH  0x10
 #define RCVR_ACK       0xAA
 #define RCVR_NACK      0x55
@@ -642,6 +643,327 @@ TEST(test_requested_factory_reset_is_carried_out_on_entry)
     ASSERT(saved.boot_count == 0);
 }
 
+/* A factory reset erases two slots and then both copies of the control
+ * block. Nothing fed the watchdog across that work, and the request is only
+ * cleared by the save at the end -- so a watchdog reset part-way restarted the
+ * whole reset on the next boot, with the same timeout (#225). The watchdog is
+ * fed before each slot erase and before the save. */
+static int fr_feeds;
+static int fr_feeds_at_slot_a = -1;
+static int fr_feeds_at_slot_b = -1;
+static int fr_feeds_at_first_save_erase = -1;
+static int fr_slot_b_erased;
+
+static void fr_watchdog_feed(void) { fr_feeds++; }
+
+static int fr_flash_erase(uint32_t addr, size_t len)
+{
+    if (addr == SIM_SLOT_A_ADDR) {
+        fr_feeds_at_slot_a = fr_feeds;
+    } else if (addr == SIM_SLOT_B_ADDR) {
+        fr_feeds_at_slot_b = fr_feeds;
+        fr_slot_b_erased = 1;
+    } else if (fr_slot_b_erased && fr_feeds_at_first_save_erase < 0) {
+        /* The first erase after slot B is the control-block save. */
+        fr_feeds_at_first_save_erase = fr_feeds;
+    }
+    return sim_flash_erase(addr, len);
+}
+
+TEST(test_factory_reset_feeds_the_watchdog_before_each_erase_and_the_save)
+{
+    static eos_board_ops_t ops;
+    ops = sim_ops;
+    ops.watchdog_feed = fr_watchdog_feed;
+    ops.flash_erase = fr_flash_erase;
+    eos_hal_init(&ops);
+    eos_boot_log_init(0);
+
+    eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    ASSERT(eos_bootctl_request_factory_reset(&bctl) == EOS_OK);
+
+    /* Count from the entry: the request above saved (and erased) already. */
+    fr_feeds = 0;
+    fr_feeds_at_slot_a = -1;
+    fr_feeds_at_slot_b = -1;
+    fr_feeds_at_first_save_erase = -1;
+    fr_slot_b_erased = 0;
+
+    if (setjmp(exit_jmp) == 0) {
+        eos_recovery_enter(&bctl);
+    }
+
+    /* Each step starts with a fed watchdog: at least one feed before slot A,
+     * one more before slot B, one more before the save's first erase. */
+    ASSERT(fr_feeds_at_slot_a >= 1);
+    ASSERT(fr_feeds_at_slot_b > fr_feeds_at_slot_a);
+    ASSERT(fr_feeds_at_first_save_erase > fr_feeds_at_slot_b);
+}
+
+/* The feeds do not depend on a transport: a port whose uart_init is missing
+ * is the one that resets instead of waiting, so an unfinished factory reset
+ * there is the case that repeats. */
+TEST(test_factory_reset_feeds_the_watchdog_without_a_transport_too)
+{
+    static eos_board_ops_t ops;
+    ops = sim_ops;
+    ops.uart_init = NULL;
+    ops.watchdog_feed = fr_watchdog_feed;
+    ops.flash_erase = fr_flash_erase;
+    eos_hal_init(&ops);
+    eos_boot_log_init(0);
+
+    eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    ASSERT(eos_bootctl_request_factory_reset(&bctl) == EOS_OK);
+
+    fr_feeds = 0;
+    fr_feeds_at_slot_a = -1;
+    fr_feeds_at_slot_b = -1;
+    fr_feeds_at_first_save_erase = -1;
+    fr_slot_b_erased = 0;
+
+    if (setjmp(exit_jmp) == 0) {
+        eos_recovery_enter(&bctl);
+    }
+
+    ASSERT(fr_feeds_at_slot_a >= 1);
+    ASSERT(fr_feeds_at_slot_b > fr_feeds_at_slot_a);
+    ASSERT(fr_feeds_at_first_save_erase > fr_feeds_at_slot_b);
+    /* And no more than those: the command loop still does not feed. */
+    ASSERT(fr_feeds == 3);
+}
+
+/* A reset whose first erase fails stops there: slot B is not erased, the
+ * request stays on flash for the next boot, and no reset is logged. */
+static int fr_fail_slot_a_erase(uint32_t addr, size_t len)
+{
+    if (addr == SIM_SLOT_A_ADDR)
+        return EOS_ERR_FLASH;
+    return sim_flash_erase(addr, len);
+}
+
+TEST(test_factory_reset_stops_when_the_first_slot_erase_fails)
+{
+    static eos_board_ops_t ops;
+    ops = sim_ops;
+    ops.flash_erase = fr_fail_slot_a_erase;
+    eos_hal_init(&ops);
+    eos_boot_log_init(0);
+
+    memset(&sim_flash[SIM_SLOT_B_ADDR], 0x5A, SIM_SLOT_B_SIZE);
+
+    eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    ASSERT(eos_bootctl_request_factory_reset(&bctl) == EOS_OK);
+
+    if (setjmp(exit_jmp) == 0) {
+        eos_recovery_enter(&bctl);
+    }
+
+    for (uint32_t i = 0; i < SIM_SLOT_B_SIZE; i++)
+        ASSERT(sim_flash[SIM_SLOT_B_ADDR + i] == 0x5A);
+
+    eos_bootctl_t saved;
+    ASSERT(eos_bootctl_load(&saved) == EOS_OK);
+    ASSERT((saved.flags & EOS_FLAG_FACTORY_RESET) != 0);
+
+    for (uint32_t i = 0; i < EOS_BOOT_LOG_MAX; i++) {
+        eos_boot_log_entry_t e;
+        if (eos_boot_log_read(i, &e) == EOS_OK)
+            ASSERT(e.event != EOS_LOG_FACTORY_RESET);
+    }
+}
+
+/* ---- The FACTORY recovery command (#227) ---- */
+
+/* The command runs the same three steps as the entry branch above, from the
+ * command loop. The loop feeds once per pass, before a receive that can wait
+ * RCVR_TIMEOUT_MS, and nothing fed between the steps. Each step now starts
+ * with a feed of its own. */
+static void script_factory_command(void)
+{
+    uint8_t pkt[8];
+    script_auth(SIM_SHARED_SECRET);
+    put_pkt(pkt, RCVR_CMD_FACTORY, 0, 0, 0);
+    script_append(pkt, sizeof(pkt));
+}
+
+/* The feed count at the last receive before slot A is erased: that receive
+ * is the one that delivered the FACTORY packet, and the loop's own feed
+ * came before it. */
+static int fr_feeds_at_command_recv;
+
+static int fr_uart_recv(void *buf, size_t len, uint32_t timeout_ms)
+{
+    if (fr_feeds_at_slot_a < 0)
+        fr_feeds_at_command_recv = fr_feeds;
+    return sim_uart_recv(buf, len, timeout_ms);
+}
+
+static int factory_reset_was_logged(void)
+{
+    for (uint32_t i = 0; i < EOS_BOOT_LOG_MAX; i++) {
+        eos_boot_log_entry_t e;
+        if (eos_boot_log_read(i, &e) == EOS_OK && e.event == EOS_LOG_FACTORY_RESET)
+            return 1;
+    }
+    return 0;
+}
+
+/* [0]=ACK, [1..32]=challenge, [33]=auth verdict, [34]=FACTORY verdict */
+#define FACTORY_VERDICT_AT 34
+
+TEST(test_factory_command_feeds_the_watchdog_before_each_erase_and_the_save)
+{
+    static eos_board_ops_t ops;
+    ops = sim_ops;
+    ops.watchdog_feed = fr_watchdog_feed;
+    ops.flash_erase = fr_flash_erase;
+    ops.uart_recv = fr_uart_recv;
+    eos_hal_init(&ops);
+    eos_boot_log_init(0);
+
+    memset(&sim_flash[SIM_SLOT_A_ADDR], 0x5A, SIM_SLOT_A_SIZE);
+    memset(&sim_flash[SIM_SLOT_B_ADDR], 0x5A, SIM_SLOT_B_SIZE);
+
+    eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    bctl.active_slot = EOS_SLOT_B;
+    bctl.boot_count = 42;
+
+    fr_feeds = 0;
+    fr_feeds_at_slot_a = -1;
+    fr_feeds_at_slot_b = -1;
+    fr_feeds_at_first_save_erase = -1;
+    fr_slot_b_erased = 0;
+
+    script_factory_command();
+    if (setjmp(exit_jmp) == 0) {
+        eos_recovery_enter(&bctl);
+    }
+
+    /* The loop feeds before each receive; the handler has to feed again
+     * after the packet arrived and before slot A, then before slot B, then
+     * before the save. */
+    ASSERT(fr_feeds_at_slot_a > fr_feeds_at_command_recv);
+    ASSERT(fr_feeds_at_slot_b > fr_feeds_at_slot_a);
+    ASSERT(fr_feeds_at_first_save_erase > fr_feeds_at_slot_b);
+
+    /* And the reset itself is still carried out and acknowledged. */
+    ASSERT(out_len == FACTORY_VERDICT_AT + 1);
+    ASSERT(out_buf[FACTORY_VERDICT_AT] == RCVR_ACK);
+    ASSERT(factory_reset_was_logged());
+    for (uint32_t i = 0; i < SIM_SLOT_A_SIZE; i++)
+        ASSERT(sim_flash[SIM_SLOT_A_ADDR + i] == 0xFF);
+    for (uint32_t i = 0; i < SIM_SLOT_B_SIZE; i++)
+        ASSERT(sim_flash[SIM_SLOT_B_ADDR + i] == 0xFF);
+
+    eos_bootctl_t saved;
+    ASSERT(eos_bootctl_load(&saved) == EOS_OK);
+    ASSERT(saved.active_slot == EOS_SLOT_A);
+    ASSERT(saved.boot_count == 0);
+}
+
+/* A FACTORY command whose erase fails stops at that step. It used to go on:
+ * slot B was erased after slot A had failed, and the default control block
+ * was saved either way, before the client was told NACK. */
+static void check_factory_command_stops_at_a_failed_erase(
+    int (*failing_erase)(uint32_t, size_t), int slot_b_must_survive)
+{
+    static eos_board_ops_t ops;
+    ops = sim_ops;
+    ops.flash_erase = failing_erase;
+    eos_hal_init(&ops);
+    eos_boot_log_init(0);
+
+    memset(&sim_flash[SIM_SLOT_A_ADDR], 0x5A, SIM_SLOT_A_SIZE);
+    memset(&sim_flash[SIM_SLOT_B_ADDR], 0x5A, SIM_SLOT_B_SIZE);
+
+    /* static: read again after the longjmp out of the recovery loop */
+    static eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    bctl.active_slot = EOS_SLOT_B;
+    bctl.boot_count = 42;
+
+    script_factory_command();
+    if (setjmp(exit_jmp) == 0) {
+        eos_recovery_enter(&bctl);
+    }
+
+    ASSERT(out_len == FACTORY_VERDICT_AT + 1);
+    ASSERT(out_buf[FACTORY_VERDICT_AT] == RCVR_NACK);
+
+    if (slot_b_must_survive) {
+        for (uint32_t i = 0; i < SIM_SLOT_B_SIZE; i++)
+            ASSERT(sim_flash[SIM_SLOT_B_ADDR + i] == 0x5A);
+    }
+
+    /* The control block on flash is the one the entry saved, not defaults,
+     * and the caller's copy was not reset either. */
+    eos_bootctl_t saved;
+    ASSERT(eos_bootctl_load(&saved) == EOS_OK);
+    ASSERT(saved.active_slot == EOS_SLOT_B);
+    ASSERT(saved.boot_count == 42);
+    ASSERT(bctl.active_slot == EOS_SLOT_B);
+    ASSERT(bctl.boot_count == 42);
+
+    ASSERT(!factory_reset_was_logged());
+}
+
+static int fr_fail_slot_b_erase(uint32_t addr, size_t len)
+{
+    if (addr == SIM_SLOT_B_ADDR)
+        return EOS_ERR_FLASH;
+    return sim_flash_erase(addr, len);
+}
+
+TEST(test_factory_command_stops_when_the_first_slot_erase_fails)
+{
+    check_factory_command_stops_at_a_failed_erase(fr_fail_slot_a_erase, 1);
+}
+
+TEST(test_factory_command_saves_no_defaults_when_the_second_slot_erase_fails)
+{
+    check_factory_command_stops_at_a_failed_erase(fr_fail_slot_b_erase, 0);
+}
+
+/* The third step: a save that fails is answered NACK and logs no reset.
+ * Both slots are erased by then; what the control block copies on flash
+ * hold depends on where the save failed and is not asserted here. */
+static int fr_fail_erases_after_slot_b(uint32_t addr, size_t len)
+{
+    if (addr == SIM_SLOT_B_ADDR) {
+        fr_slot_b_erased = 1;
+    } else if (fr_slot_b_erased && addr != SIM_SLOT_A_ADDR) {
+        return EOS_ERR_FLASH;
+    }
+    return sim_flash_erase(addr, len);
+}
+
+TEST(test_factory_command_answers_nack_when_the_save_fails)
+{
+    static eos_board_ops_t ops;
+    ops = sim_ops;
+    ops.flash_erase = fr_fail_erases_after_slot_b;
+    eos_hal_init(&ops);
+    eos_boot_log_init(0);
+
+    eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    fr_slot_b_erased = 0;
+
+    script_factory_command();
+    if (setjmp(exit_jmp) == 0) {
+        eos_recovery_enter(&bctl);
+    }
+
+    ASSERT(out_len == FACTORY_VERDICT_AT + 1);
+    ASSERT(out_buf[FACTORY_VERDICT_AT] == RCVR_NACK);
+    ASSERT(!factory_reset_was_logged());
+}
+
 /* Only a factory-reset request erases anything: an ordinary entry into
  * recovery leaves both slots alone. */
 TEST(test_plain_recovery_entry_erases_nothing)
@@ -661,9 +983,274 @@ TEST(test_plain_recovery_entry_erases_nothing)
     ASSERT(sim_flash[SIM_SLOT_B_ADDR] == 0x5A);
 }
 
+/* ---- A recovery session on a port that has no UART (#205) ---- */
+
+static int wdt_feeds;
+static void counting_watchdog_feed(void) { wdt_feeds++; }
+
+/* A receive that returns one scripted result per call and stops the loop when
+ * the script runs out. */
+static const int *recv_results;
+static size_t recv_results_len;
+static size_t recv_calls;
+
+static int scripted_result_recv(void *buf, size_t len, uint32_t timeout_ms)
+{
+    (void)buf; (void)len; (void)timeout_ms;
+    if (recv_calls >= recv_results_len)
+        longjmp(exit_jmp, 1);
+    /* A successful receive delivers a PING, so a loop that goes on to handle
+     * it answers on the simulated UART. */
+    memset(buf, 0, len);
+    ((uint8_t *)buf)[0] = 0x01; /* RCVR_CMD_PING */
+    return recv_results[recv_calls++];
+}
+
+/* Enter recovery on `ops` with the receive results in `results`; return how
+ * often the watchdog was fed before the script ran out. */
+static int feeds_during_recovery(eos_board_ops_t board, const int *results, size_t n)
+{
+    /* The HAL keeps the pointer it is given, and the caller reads the boot
+     * log through it after this returns: the table must outlive the call. */
+    static eos_board_ops_t ops;
+    ops = board;
+    ops.watchdog_feed = counting_watchdog_feed;
+    ops.uart_recv = scripted_result_recv;
+    eos_hal_init(&ops);
+    eos_boot_log_init(0);
+
+    wdt_feeds = 0;
+    recv_results = results;
+    recv_results_len = n;
+    recv_calls = 0;
+
+    eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    if (setjmp(exit_jmp) == 0) {
+        eos_recovery_enter(&bctl);
+    }
+    return wdt_feeds;
+}
+
+/* Number of boot-log entries that say recovery was entered without a
+ * transport. */
+static int no_transport_entries(void)
+{
+    int n = 0;
+    for (uint32_t i = 0; i < EOS_BOOT_LOG_MAX; i++) {
+        eos_boot_log_entry_t e;
+        if (eos_boot_log_read(i, &e) != EOS_OK)
+            continue;
+        if (e.event == EOS_LOG_RECOVERY_ENTER &&
+            e.detail == EOS_RECOVERY_NO_TRANSPORT)
+            n++;
+    }
+    return n;
+}
+
+/* The control: a port with a UART and no client yet. Every pass waits out a
+ * timeout and feeds the watchdog, as before, and the log says nothing about
+ * a missing transport. Five timeouts, then the sixth pass feeds and the
+ * script ends. */
+TEST(test_recovery_feeds_the_watchdog_while_it_waits_for_a_client)
+{
+    static const int waits[] = {
+        EOS_ERR_TIMEOUT, EOS_ERR_TIMEOUT, EOS_ERR_TIMEOUT,
+        EOS_ERR_TIMEOUT, EOS_ERR_TIMEOUT,
+    };
+    ASSERT(feeds_during_recovery(sim_ops, waits, 5) == 6);
+    ASSERT(no_transport_entries() == 0);
+}
+
+/* A port whose ops table has no uart_init (samd51 after #201 is one: its
+ * uart_recv is a stub that returns a timeout at once). The loop used to feed
+ * the watchdog on every pass of a wait nothing could end. */
+TEST(test_recovery_does_not_feed_the_watchdog_when_uart_init_fails)
+{
+    static const int waits[] = {
+        EOS_ERR_TIMEOUT, EOS_ERR_TIMEOUT, EOS_ERR_TIMEOUT,
+        EOS_ERR_TIMEOUT, EOS_ERR_TIMEOUT,
+    };
+    eos_board_ops_t no_init = sim_ops;
+    no_init.uart_init = NULL;
+    ASSERT(feeds_during_recovery(no_init, waits, 5) == 0);
+    ASSERT(no_transport_entries() == 1);
+}
+
+/* Without a transport no command is handled, even if the receive stub hands
+ * something back: a port whose UART was never initialised has no business
+ * answering on it. Two PINGs arrive; nothing is sent. */
+TEST(test_recovery_handles_no_command_without_a_transport)
+{
+    static const int packets[] = { EOS_OK, EOS_OK };
+    eos_board_ops_t no_init = sim_ops;
+    no_init.uart_init = NULL;
+    ASSERT(feeds_during_recovery(no_init, packets, 2) == 0);
+    ASSERT(out_len == 0);
+
+    /* The control: the same two PINGs on a port with a UART are answered. */
+    setup();
+    ASSERT(feeds_during_recovery(sim_ops, packets, 2) == 3);
+    ASSERT(out_len > 0);
+}
+
+/* A receive error on a port whose UART initialised (framing, overrun) is not
+ * "no transport": the session goes on and the watchdog is still fed. */
+TEST(test_recovery_keeps_the_session_after_a_later_receive_error)
+{
+    static const int mixed[] = {
+        EOS_ERR_GENERIC, EOS_ERR_TIMEOUT, EOS_ERR_GENERIC, EOS_ERR_TIMEOUT,
+    };
+    ASSERT(feeds_during_recovery(sim_ops, mixed, 4) == 5);
+    ASSERT(no_transport_entries() == 0);
+}
+
+/* ---- What an entry costs the boot control block (#205) ---- */
+
+static int bootctl_erases;
+
+static int counting_flash_erase(uint32_t addr, size_t len)
+{
+    if (addr == SIM_BOOTCTL_ADDR || addr == SIM_BOOTCTL_BACKUP_ADDR)
+        bootctl_erases++;
+    return sim_flash_erase(addr, len);
+}
+
+/* One boot that ends in recovery on `board`: load the control block from
+ * flash, as a boot does, enter, and let the session wait out one timeout.
+ * Returns how many control-block erases that boot cost. */
+static int bootctl_erases_for_one_boot(eos_board_ops_t board)
+{
+    static const int one_wait[] = { EOS_ERR_TIMEOUT };
+    static eos_board_ops_t ops;
+    ops = board;
+    ops.flash_erase = counting_flash_erase;
+    ops.uart_recv = scripted_result_recv;
+    eos_hal_init(&ops);
+
+    eos_bootctl_t bctl;
+    ASSERT(eos_bootctl_load(&bctl) == EOS_OK);
+    eos_boot_log_init(bctl.log_head);
+
+    recv_results = one_wait;
+    recv_results_len = 1;
+    recv_calls = 0;
+    bootctl_erases = 0;
+    if (setjmp(exit_jmp) == 0) {
+        eos_recovery_enter(&bctl);
+    }
+    return bootctl_erases;
+}
+
+/* A port with no transport resets on its watchdog and comes straight back
+ * here. Every entry used to save the control block, which erases both of
+ * its copies: two erases per watchdog period for as long as the device has
+ * power. With nothing to persist, an entry now erases nothing. */
+TEST(test_a_no_transport_reset_loop_does_not_erase_the_control_block)
+{
+    eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    ASSERT(eos_bootctl_save(&bctl) == EOS_OK);
+
+    eos_board_ops_t no_init = sim_ops;
+    no_init.uart_init = NULL;
+    for (int boot = 0; boot < 3; boot++)
+        ASSERT(bootctl_erases_for_one_boot(no_init) == 0);
+    ASSERT(no_transport_entries() >= 1);
+}
+
+/* A recovery request on flash is still cleared, or the device would be
+ * routed back to recovery on every boot and never try its image again.
+ * That costs one save, on the first entry; the loop after it costs none. */
+TEST(test_a_no_transport_entry_clears_a_persisted_recovery_request_once)
+{
+    eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    ASSERT(eos_bootctl_request_recovery(&bctl) == EOS_OK);
+
+    eos_board_ops_t no_init = sim_ops;
+    no_init.uart_init = NULL;
+    ASSERT(bootctl_erases_for_one_boot(no_init) == 2);
+
+    eos_bootctl_t saved;
+    ASSERT(eos_bootctl_load(&saved) == EOS_OK);
+    ASSERT((saved.flags & EOS_FLAG_FORCE_RECOVERY) == 0);
+
+    ASSERT(bootctl_erases_for_one_boot(no_init) == 0);
+    ASSERT(bootctl_erases_for_one_boot(no_init) == 0);
+}
+
+/* The control: with a transport nothing changes. Every entry saves, and
+ * the saved log head covers the entry this function appended. */
+TEST(test_an_entry_with_a_transport_still_saves_the_log_head)
+{
+    eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    ASSERT(eos_bootctl_save(&bctl) == EOS_OK);
+
+    ASSERT(bootctl_erases_for_one_boot(sim_ops) == 2);
+
+    eos_bootctl_t saved;
+    ASSERT(eos_bootctl_load(&saved) == EOS_OK);
+    ASSERT(saved.log_head == 1);
+    ASSERT(saved.log_head == eos_boot_log_get_head());
+}
+
+/* A feed counter that ends the loop itself, for a session nothing else
+ * would end. */
+#define FEED_CAP 8
+static void capped_watchdog_feed(void)
+{
+    if (++wdt_feeds >= FEED_CAP)
+        longjmp(exit_jmp, 1);
+}
+
+/* #205 asks for a host test using an ops table with **no uart_recv**, and
+ * the tests above do not provide one: feeds_during_recovery() installs
+ * scripted_result_recv over whatever the caller passed, so a NULL
+ * uart_recv never reaches the loop. This drives it directly.
+ *
+ * It records the gap rather than a fix. This PR judges uart_init only, so
+ * a port that initialises a UART it cannot read from still counts as
+ * having a transport: eos_hal_uart_recv() returns EOS_ERR_GENERIC for the
+ * missing op (hal/hal_core.c:147), the loop treats any receive error on an
+ * initialised port as a wait, and it feeds for ever. Nothing in the loop
+ * would stop, so the feed counter stops it.
+ *
+ * Closing the gap means judging the first receive. That was in this PR at
+ * its first head and was removed because it made stm32f4 stage-0 overflow
+ * its flash region -- see the PR body and #207. When it comes back this
+ * test must be updated to expect no feeds and a no-transport log entry;
+ * failing then is the point. */
+TEST(test_a_port_with_no_uart_recv_still_feeds_and_is_not_yet_no_transport)
+{
+    setup();
+    static eos_board_ops_t ops;
+    ops = sim_ops;
+    ops.watchdog_feed = capped_watchdog_feed;
+    ops.uart_recv = NULL;          /* the table #205 asks about */
+    eos_hal_init(&ops);
+    eos_boot_log_init(0);
+
+    wdt_feeds = 0;
+    eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    if (setjmp(exit_jmp) == 0) {
+        eos_recovery_enter(&bctl);
+    }
+
+    /* Observed, not desired: uart_init succeeded, so the session runs and
+     * the watchdog keeps being fed on a port that can never deliver a
+     * command. Only the cap ended it. */
+    ASSERT(wdt_feeds == FEED_CAP);
+    ASSERT(no_transport_entries() == 0);
+    ASSERT(out_len == 0);          /* and nothing is ever answered */
+}
+
 int main(void)
 {
     printf("=== test_recovery ===\n");
+    run_test_a_port_with_no_uart_recv_still_feeds_and_is_not_yet_no_transport();
     run_test_write_range_helper_rejects_invalid_bounds();
     run_test_write_rejects_offset_past_slot_end();
     run_test_auth_refuses_an_unprovisioned_secret();
@@ -674,7 +1261,21 @@ int main(void)
     run_test_info_sends_the_packed_layout_the_client_parses_and_nothing_else();
     run_test_info_reports_a_board_without_an_entropy_source();
     run_test_requested_factory_reset_is_carried_out_on_entry();
+    run_test_factory_reset_feeds_the_watchdog_before_each_erase_and_the_save();
+    run_test_factory_reset_feeds_the_watchdog_without_a_transport_too();
+    run_test_factory_reset_stops_when_the_first_slot_erase_fails();
+    run_test_factory_command_feeds_the_watchdog_before_each_erase_and_the_save();
+    run_test_factory_command_stops_when_the_first_slot_erase_fails();
+    run_test_factory_command_saves_no_defaults_when_the_second_slot_erase_fails();
+    run_test_factory_command_answers_nack_when_the_save_fails();
     run_test_plain_recovery_entry_erases_nothing();
+    run_test_recovery_feeds_the_watchdog_while_it_waits_for_a_client();
+    run_test_recovery_does_not_feed_the_watchdog_when_uart_init_fails();
+    run_test_recovery_handles_no_command_without_a_transport();
+    run_test_recovery_keeps_the_session_after_a_later_receive_error();
+    run_test_a_no_transport_reset_loop_does_not_erase_the_control_block();
+    run_test_a_no_transport_entry_clears_a_persisted_recovery_request_once();
+    run_test_an_entry_with_a_transport_still_saves_the_log_head();
     printf("%d/%d tests passed\n", tests_passed, tests_run);
     return (tests_passed == tests_run) ? 0 : 1;
 }

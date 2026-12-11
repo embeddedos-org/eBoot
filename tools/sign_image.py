@@ -41,6 +41,12 @@ SIG_LEN_OFFSET = 61
 SIGNATURE_OFFSET = 92
 EOS_IMAGE_HDR_VERSION = 2
 
+# Full header size: the 92-byte prefix plus the 64-byte signature field.
+# sign_image.py reads/writes sig_type and sig_len at offsets 60-61,
+# so any buffer shorter than this is not an image at all, whatever its
+# header fields declare. (#240, #241, #242)
+HEADER_SIZE = SIGNATURE_OFFSET + EOS_SIG_MAX_SIZE  # 156
+
 # Bytes [0, SIGNED_LEN) of the header are covered by the Ed25519 signature:
 # everything except the signature field itself. Signing hash[] alone would
 # leave image_size, load_addr, entry_addr and flags unauthenticated.
@@ -56,7 +62,11 @@ SIG_ED25519 = 3
 
 def verify_header(data: bytes) -> dict:
     """Parse and verify an image header, return header fields."""
-    if len(data) < 24:
+    # verify_header reads fields through flags at offset 24..28, so a
+    # buffer shorter than 28 bytes is not a header at all. The old
+    # guard (24) let 24-27 byte buffers through, where unpack_from
+    # raised struct.error instead of this clean ValueError. (#234)
+    if len(data) < HASH_OFFSET:
         raise ValueError("File too small for image header")
 
     magic = struct.unpack_from('<I', data, 0)[0]
@@ -82,6 +92,10 @@ def sign_crc32(image_path: Path):
     """Update the CRC32 in the image header hash field."""
     data = bytearray(image_path.read_bytes())
     hdr = verify_header(data)
+    if len(data) < HEADER_SIZE:
+        raise ValueError(
+            f"File too small for image header (need {HEADER_SIZE} bytes, "
+            f"got {len(data)})")
     hdr_size = hdr['hdr_size']
     image_size = hdr['image_size']
 
@@ -101,6 +115,10 @@ def sign_sha256(image_path: Path):
     """Compute SHA-256 hash and store in the header."""
     data = bytearray(image_path.read_bytes())
     hdr = verify_header(data)
+    if len(data) < HEADER_SIZE:
+        raise ValueError(
+            f"File too small for image header (need {HEADER_SIZE} bytes, "
+            f"got {len(data)})")
     hdr_size = hdr['hdr_size']
     image_size = hdr['image_size']
 
@@ -144,6 +162,10 @@ def sign_ed25519(image_path: Path, key_path: Path):
 
     data = bytearray(image_path.read_bytes())
     hdr = verify_header(data)
+    if len(data) < HEADER_SIZE:
+        raise ValueError(
+            f"File too small for image header (need {HEADER_SIZE} bytes, "
+            f"got {len(data)})")
     hdr_size = hdr['hdr_size']
     image_size = hdr['image_size']
 
@@ -213,6 +235,10 @@ def verify_image(image_path: Path, key_path: Path) -> int:
 
     data = image_path.read_bytes()
     hdr = verify_header(data)
+    if len(data) < HEADER_SIZE:
+        raise ValueError(
+            f"File too small for image header (need {HEADER_SIZE} bytes, "
+            f"got {len(data)})")
     hdr_size = hdr['hdr_size']
     image_size = hdr['image_size']
 
@@ -405,22 +431,29 @@ def main():
         print(f"Error: image not found: {args.image}", file=sys.stderr)
         sys.exit(1)
 
-    if args.verify:
-        sys.exit(verify_image(image_path, Path(args.key) if args.key else None))
+    try:
+        if args.verify:
+            sys.exit(verify_image(image_path, Path(args.key) if args.key else None))
 
-    if args.method == 'crc32':
-        sign_crc32(image_path)
-    elif args.method == 'sha256':
-        sign_sha256(image_path)
-    elif args.method == 'ed25519':
-        if not args.key:
-            print("Error: --key required for ed25519 signing", file=sys.stderr)
-            sys.exit(1)
-        key_path = Path(args.key)
-        if not key_path.exists():
-            print(f"Error: key file not found: {args.key}", file=sys.stderr)
-            sys.exit(1)
-        sign_ed25519(image_path, key_path)
+        if args.method == 'crc32':
+            sign_crc32(image_path)
+        elif args.method == 'sha256':
+            sign_sha256(image_path)
+        elif args.method == 'ed25519':
+            if not args.key:
+                print("Error: --key required for ed25519 signing", file=sys.stderr)
+                sys.exit(1)
+            key_path = Path(args.key)
+            if not key_path.exists():
+                print(f"Error: key file not found: {args.key}", file=sys.stderr)
+                sys.exit(1)
+            sign_ed25519(image_path, key_path)
+    except ValueError as e:
+        # A short or corrupt image raises ValueError from verify_header
+        # or the HEADER_SIZE check; report it cleanly, not as a
+        # traceback. (#240)
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == '__main__':
