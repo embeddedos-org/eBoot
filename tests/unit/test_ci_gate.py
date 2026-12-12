@@ -33,6 +33,17 @@ WORKFLOW = WORKFLOWS_DIR / "ci.yml"
 #: A workflow may sit in NO_GATE only with a reason about the workflow itself.
 REQUIRED_CHECKS = {
     "ci.yml": "CI Gate",
+    # Entered when linked-issue.yml moved from `pull_request_target`
+    # (blocked by default in public repositories since 2026-12-02, so
+    # every run ended in startup_failure with zero jobs) to
+    # `pull_request`, which is the first trigger this scan can see. The
+    # policy decides whether a pull request names the issue it closes,
+    # which is the kind of answer a merge should depend on, so it is
+    # gated rather than excused. Listing it here does not enforce it:
+    # this table is what a maintainer types into branch protection, and
+    # master has no required status checks today
+    # (embeddedos-org/eos#448).
+    "linked-issue.yml": "Linked Issue Gate",
 }
 
 NO_GATE = {
