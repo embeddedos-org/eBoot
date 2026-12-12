@@ -38,3 +38,31 @@ jobs:
     uses: embeddedos-org/.github/.github/workflows/linked-issue-policy.yml@9c70a2440f2cfca5551523fc0a18d7e77bf31ab3
     with:
       policy_ref: 9c70a2440f2cfca5551523fc0a18d7e77bf31ab3
+
+  # A reusable-workflow caller reports to GitHub under the composed name
+  # "policy / Policy / Linked Issue", which moves whenever the called job is
+  # renamed in embeddedos-org/.github -- so it is not a name a maintainer can
+  # safely pin in branch protection. This job is an ordinary job, so its name
+  # is its own and stays requirable, and it calls the shared gate script so
+  # its behaviour is covered by the same tests as `CI Gate`.
+  linked-issue-gate:
+    name: Linked Issue Gate
+    runs-on: ubuntu-22.04
+    needs: [policy]
+    # `!cancelled()` rather than `always()`. `always()` runs the gate even
+    # when the run itself was cancelled, and ci-gate-check.sh treats a
+    # cancelled dependency as a failure -- so a run superseded by the
+    # concurrency group above would publish a red check that can land after
+    # the replacement run's green one. `!cancelled()` still runs the gate
+    # when `policy` *fails*, which is the case it exists for.
+    # The `state == 'open'` half mirrors the reusable job's own guard:
+    # `edited` fires on merged pull requests too, the policy job skips itself
+    # there, and a gate that treats `skipped` as failure would turn that skip
+    # into a red check on an already-merged pull request.
+    if: ${{ !cancelled() && github.event.pull_request.state == 'open' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Every job in this workflow must have succeeded
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: printf '%s' "$RESULTS" | .github/scripts/ci-gate-check.sh
