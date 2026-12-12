@@ -432,8 +432,8 @@ static int recovery_handle_factory_reset(eos_bootctl_t *bctl)
     eos_bootctl_init_defaults(bctl);
     if (eos_bootctl_save(bctl) != EOS_OK) {
         /* The save writes the primary copy, then the backup, and can
-         * fail before, between or after them, so flash holds the old
-         * block, the defaults, or one of each. The caller's block was
+         * stop at either, so flash holds the old block in both copies,
+         * or the defaults in the primary only. The caller's block was
          * left at the defaults whichever it was, and a later command
          * in this session worked from them (#245). Reload it, so RAM
          * holds what the next boot will load; the result is not
