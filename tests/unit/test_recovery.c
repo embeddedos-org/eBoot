@@ -964,6 +964,99 @@ TEST(test_factory_command_answers_nack_when_the_save_fails)
     ASSERT(!factory_reset_was_logged());
 }
 
+/* After a failed save the caller's control block is reloaded from flash, so
+ * the rest of the session works from what the next boot will load (#245).
+ * It used to be left at the defaults whatever the two copies held. Two
+ * cases, by where the save stops: at the primary copy's erase, both copies
+ * still hold the block the entry saved; at the backup's erase, the primary
+ * already holds the defaults and wins the load. */
+static int fr_fail_erase_at;
+
+static int fr_fail_one_bootctl_erase_after_slot_b(uint32_t addr, size_t len)
+{
+    if (addr == SIM_SLOT_B_ADDR)
+        fr_slot_b_erased = 1;
+    else if (fr_slot_b_erased && addr == (uint32_t)fr_fail_erase_at)
+        return EOS_ERR_FLASH;
+    return sim_flash_erase(addr, len);
+}
+
+static void check_factory_command_reloads_after_a_failed_save(
+    int fail_erase_at, uint32_t want_active_slot, uint32_t want_boot_count)
+{
+    static eos_board_ops_t ops;
+    ops = sim_ops;
+    ops.flash_erase = fr_fail_one_bootctl_erase_after_slot_b;
+    eos_hal_init(&ops);
+    eos_boot_log_init(0);
+
+    /* static: read again after the longjmp out of the recovery loop */
+    static eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    bctl.active_slot = EOS_SLOT_B;
+    bctl.boot_count = 42;
+    fr_slot_b_erased = 0;
+    fr_fail_erase_at = fail_erase_at;
+
+    script_factory_command();
+    if (setjmp(exit_jmp) == 0) {
+        eos_recovery_enter(&bctl);
+    }
+
+    ASSERT(out_len == FACTORY_VERDICT_AT + 1);
+    ASSERT(out_buf[FACTORY_VERDICT_AT] == RCVR_NACK);
+    ASSERT(!factory_reset_was_logged());
+
+    eos_bootctl_t on_flash;
+    ASSERT(eos_bootctl_load(&on_flash) == EOS_OK);
+    ASSERT(on_flash.active_slot == want_active_slot);
+    ASSERT(on_flash.boot_count == want_boot_count);
+    ASSERT(memcmp(&bctl, &on_flash, sizeof(bctl)) == 0);
+}
+
+TEST(test_factory_command_keeps_the_saved_block_when_the_primary_save_fails)
+{
+    check_factory_command_reloads_after_a_failed_save(
+        SIM_BOOTCTL_ADDR, EOS_SLOT_B, 42);
+}
+
+TEST(test_factory_command_takes_the_defaults_when_only_the_backup_save_fails)
+{
+    check_factory_command_reloads_after_a_failed_save(
+        SIM_BOOTCTL_BACKUP_ADDR, EOS_SLOT_A, 0);
+}
+
+/* The same rule on the entry path: a requested reset whose save fails
+ * leaves the request in the caller's block, as it is on flash, instead of
+ * a default block that says no reset is pending. */
+TEST(test_factory_reset_at_entry_reloads_the_block_when_the_save_fails)
+{
+    static eos_board_ops_t ops;
+    ops = sim_ops;
+    ops.flash_erase = fr_fail_one_bootctl_erase_after_slot_b;
+    eos_hal_init(&ops);
+    eos_boot_log_init(0);
+
+    /* Armed before the request is saved: the hook fails nothing until
+     * slot B has been erased. */
+    fr_slot_b_erased = 0;
+    fr_fail_erase_at = SIM_BOOTCTL_ADDR;
+
+    static eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    ASSERT(eos_bootctl_request_factory_reset(&bctl) == EOS_OK);
+
+    if (setjmp(exit_jmp) == 0) {
+        eos_recovery_enter(&bctl);
+    }
+
+    eos_bootctl_t on_flash;
+    ASSERT(eos_bootctl_load(&on_flash) == EOS_OK);
+    ASSERT((on_flash.flags & EOS_FLAG_FACTORY_RESET) != 0);
+    ASSERT(memcmp(&bctl, &on_flash, sizeof(bctl)) == 0);
+    ASSERT(!factory_reset_was_logged());
+}
+
 /* Only a factory-reset request erases anything: an ordinary entry into
  * recovery leaves both slots alone. */
 TEST(test_plain_recovery_entry_erases_nothing)
@@ -1268,6 +1361,9 @@ int main(void)
     run_test_factory_command_stops_when_the_first_slot_erase_fails();
     run_test_factory_command_saves_no_defaults_when_the_second_slot_erase_fails();
     run_test_factory_command_answers_nack_when_the_save_fails();
+    run_test_factory_command_keeps_the_saved_block_when_the_primary_save_fails();
+    run_test_factory_command_takes_the_defaults_when_only_the_backup_save_fails();
+    run_test_factory_reset_at_entry_reloads_the_block_when_the_save_fails();
     run_test_plain_recovery_entry_erases_nothing();
     run_test_recovery_feeds_the_watchdog_while_it_waits_for_a_client();
     run_test_recovery_does_not_feed_the_watchdog_when_uart_init_fails();

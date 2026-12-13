@@ -430,8 +430,18 @@ static int recovery_handle_factory_reset(eos_bootctl_t *bctl)
 
     eos_hal_watchdog_feed();
     eos_bootctl_init_defaults(bctl);
-    if (eos_bootctl_save(bctl) != EOS_OK)
+    if (eos_bootctl_save(bctl) != EOS_OK) {
+        /* The save writes the primary copy, then the backup, and can
+         * stop at either, so flash holds the old block in both copies,
+         * or the defaults in the primary only. The caller's block was
+         * left at the defaults whichever it was, and a later command
+         * in this session worked from them (#245). Reload it, so RAM
+         * holds what the next boot will load; the result is not
+         * checked because eos_bootctl_load() leaves defaults when no
+         * copy is valid, which is also what the next boot gets. */
+        (void)eos_bootctl_load(bctl);
         return recovery_send_nack();
+    }
 
     eos_boot_log_append(EOS_LOG_FACTORY_RESET, EOS_SLOT_NONE, 0);
     return recovery_send_ack();
@@ -576,6 +586,8 @@ int eos_recovery_enter(eos_bootctl_t *bctl)
             eos_bootctl_init_defaults(bctl);
             if (eos_bootctl_save(bctl) == EOS_OK)
                 eos_boot_log_append(EOS_LOG_FACTORY_RESET, EOS_SLOT_NONE, 0);
+            else
+                (void)eos_bootctl_load(bctl); /* RAM = flash, as in the FACTORY command (#245) */
         }
     }
 
