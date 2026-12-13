@@ -141,3 +141,52 @@ def test_header_parser_collects_every_event_define_in_the_real_header():
              if m.group(1) != "MAGIC"]
     assert sorted(header_events()) == sorted(loose)
 
+
+
+# ---- The detail of a FACTORY_RESET entry (#246) ----
+
+FACTORY_DETAIL_DEFINE = re.compile(
+    r"^\s*#define\s+EOS_FACTORY_RESET_([A-Z0-9_]+)\s+(\d+)U\b", re.M)
+
+
+def header_factory_reset_details():
+    """{name: value} for every #define EOS_FACTORY_RESET_<NAME> <n>U."""
+    found = FACTORY_DETAIL_DEFINE.findall(TYPES_H.read_text(encoding="utf-8"))
+    assert found, "no EOS_FACTORY_RESET_* detail values found in include/eos_types.h"
+    return {name: int(value) for name, value in found}
+
+
+def client_table(name):
+    tree = ast.parse(CLIENT.read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == name for t in node.targets
+        ):
+            return ast.literal_eval(node.value)
+    raise AssertionError("%s not found in tools/uart_recovery.py" % name)
+
+
+def test_factory_reset_failure_details_are_distinct_and_never_zero():
+    """0 is the success entry; a failed step that logged 0 would read as a
+    reset that was carried out."""
+    details = header_factory_reset_details()
+    assert len(details) == 3, details
+    assert 0 not in details.values()
+    assert len(set(details.values())) == len(details)
+
+
+def test_client_names_every_factory_reset_detail_and_no_other():
+    details = header_factory_reset_details()
+    table = client_table("BOOT_LOG_FACTORY_RESET_DETAILS")
+    assert table.get(0) == "DONE"
+    assert {value: name for name, value in details.items()} == \
+        {value: name for value, name in table.items() if value != 0}
+
+
+def test_recovery_logs_factory_reset_details_by_name_only():
+    """The append in core/recovery.c passes the helper's result, and the
+    helper assigns only the named values: no bare 1, 2 or 3."""
+    text = _strip_c_comments((REPO_ROOT / "core" / "recovery.c").read_text(encoding="utf-8"))
+    assigned = re.findall(r"\bfailed\s*=\s*([^;]+);", text)
+    assert sorted(assigned) == sorted(
+        ["0"] + ["EOS_FACTORY_RESET_%s" % name for name in header_factory_reset_details()])

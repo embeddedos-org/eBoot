@@ -615,6 +615,24 @@ TEST(test_info_reports_a_board_without_an_entropy_source)
  * flag routed the boot into recovery and nothing else: the slots were left
  * as they were, and the flag was never cleared, so every boot after that
  * came back to recovery. */
+/* Every factory-reset attempt leaves exactly one EOS_LOG_FACTORY_RESET
+ * entry, and its detail says how the attempt ended: 0, or the step that
+ * failed (#246). True when the log holds one such entry with this detail. */
+static int factory_reset_logged_once_with(uint32_t detail)
+{
+    int entries = 0;
+    int matching = 0;
+    for (uint32_t i = 0; i < EOS_BOOT_LOG_MAX; i++) {
+        eos_boot_log_entry_t e;
+        if (eos_boot_log_read(i, &e) == EOS_OK && e.event == EOS_LOG_FACTORY_RESET) {
+            entries++;
+            if (e.detail == detail)
+                matching++;
+        }
+    }
+    return entries == 1 && matching == 1;
+}
+
 TEST(test_requested_factory_reset_is_carried_out_on_entry)
 {
     memset(&sim_flash[SIM_SLOT_A_ADDR], 0x5A, SIM_SLOT_A_SIZE);
@@ -624,6 +642,7 @@ TEST(test_requested_factory_reset_is_carried_out_on_entry)
     eos_bootctl_init_defaults(&bctl);
     bctl.active_slot = EOS_SLOT_B;
     bctl.boot_count = 42;
+    eos_boot_log_init(0);
     ASSERT(eos_bootctl_request_factory_reset(&bctl) == EOS_OK);
 
     if (setjmp(exit_jmp) == 0) {
@@ -641,6 +660,7 @@ TEST(test_requested_factory_reset_is_carried_out_on_entry)
     ASSERT((saved.flags & EOS_FLAG_FACTORY_RESET) == 0);
     ASSERT(saved.active_slot == EOS_SLOT_A);
     ASSERT(saved.boot_count == 0);
+    ASSERT(factory_reset_logged_once_with(0));
 }
 
 /* A factory reset erases two slots and then both copies of the control
@@ -736,7 +756,7 @@ TEST(test_factory_reset_feeds_the_watchdog_without_a_transport_too)
 }
 
 /* A reset whose first erase fails stops there: slot B is not erased, the
- * request stays on flash for the next boot, and no reset is logged. */
+ * request stays on flash for the next boot, and the log names the step. */
 static int fr_fail_slot_a_erase(uint32_t addr, size_t len)
 {
     if (addr == SIM_SLOT_A_ADDR)
@@ -769,11 +789,8 @@ TEST(test_factory_reset_stops_when_the_first_slot_erase_fails)
     ASSERT(eos_bootctl_load(&saved) == EOS_OK);
     ASSERT((saved.flags & EOS_FLAG_FACTORY_RESET) != 0);
 
-    for (uint32_t i = 0; i < EOS_BOOT_LOG_MAX; i++) {
-        eos_boot_log_entry_t e;
-        if (eos_boot_log_read(i, &e) == EOS_OK)
-            ASSERT(e.event != EOS_LOG_FACTORY_RESET);
-    }
+    /* The attempt is on record, with the step that ended it (#246). */
+    ASSERT(factory_reset_logged_once_with(EOS_FACTORY_RESET_FAIL_ERASE_A));
 }
 
 /* ---- The FACTORY recovery command (#227) ---- */
@@ -800,16 +817,6 @@ static int fr_uart_recv(void *buf, size_t len, uint32_t timeout_ms)
     if (fr_feeds_at_slot_a < 0)
         fr_feeds_at_command_recv = fr_feeds;
     return sim_uart_recv(buf, len, timeout_ms);
-}
-
-static int factory_reset_was_logged(void)
-{
-    for (uint32_t i = 0; i < EOS_BOOT_LOG_MAX; i++) {
-        eos_boot_log_entry_t e;
-        if (eos_boot_log_read(i, &e) == EOS_OK && e.event == EOS_LOG_FACTORY_RESET)
-            return 1;
-    }
-    return 0;
 }
 
 /* [0]=ACK, [1..32]=challenge, [33]=auth verdict, [34]=FACTORY verdict */
@@ -854,7 +861,7 @@ TEST(test_factory_command_feeds_the_watchdog_before_each_erase_and_the_save)
     /* And the reset itself is still carried out and acknowledged. */
     ASSERT(out_len == FACTORY_VERDICT_AT + 1);
     ASSERT(out_buf[FACTORY_VERDICT_AT] == RCVR_ACK);
-    ASSERT(factory_reset_was_logged());
+    ASSERT(factory_reset_logged_once_with(0));
     for (uint32_t i = 0; i < SIM_SLOT_A_SIZE; i++)
         ASSERT(sim_flash[SIM_SLOT_A_ADDR + i] == 0xFF);
     for (uint32_t i = 0; i < SIM_SLOT_B_SIZE; i++)
@@ -870,7 +877,8 @@ TEST(test_factory_command_feeds_the_watchdog_before_each_erase_and_the_save)
  * slot B was erased after slot A had failed, and the default control block
  * was saved either way, before the client was told NACK. */
 static void check_factory_command_stops_at_a_failed_erase(
-    int (*failing_erase)(uint32_t, size_t), int slot_b_must_survive)
+    int (*failing_erase)(uint32_t, size_t), int slot_b_must_survive,
+    uint32_t want_detail)
 {
     static eos_board_ops_t ops;
     ops = sim_ops;
@@ -909,7 +917,7 @@ static void check_factory_command_stops_at_a_failed_erase(
     ASSERT(bctl.active_slot == EOS_SLOT_B);
     ASSERT(bctl.boot_count == 42);
 
-    ASSERT(!factory_reset_was_logged());
+    ASSERT(factory_reset_logged_once_with(want_detail));
 }
 
 static int fr_fail_slot_b_erase(uint32_t addr, size_t len)
@@ -921,15 +929,17 @@ static int fr_fail_slot_b_erase(uint32_t addr, size_t len)
 
 TEST(test_factory_command_stops_when_the_first_slot_erase_fails)
 {
-    check_factory_command_stops_at_a_failed_erase(fr_fail_slot_a_erase, 1);
+    check_factory_command_stops_at_a_failed_erase(
+        fr_fail_slot_a_erase, 1, EOS_FACTORY_RESET_FAIL_ERASE_A);
 }
 
 TEST(test_factory_command_saves_no_defaults_when_the_second_slot_erase_fails)
 {
-    check_factory_command_stops_at_a_failed_erase(fr_fail_slot_b_erase, 0);
+    check_factory_command_stops_at_a_failed_erase(
+        fr_fail_slot_b_erase, 0, EOS_FACTORY_RESET_FAIL_ERASE_B);
 }
 
-/* The third step: a save that fails is answered NACK and logs no reset.
+/* The third step: a save that fails is answered NACK and logged as such.
  * Both slots are erased by then; what the control block copies on flash
  * hold depends on where the save failed and is not asserted here. */
 static int fr_fail_erases_after_slot_b(uint32_t addr, size_t len)
@@ -961,7 +971,7 @@ TEST(test_factory_command_answers_nack_when_the_save_fails)
 
     ASSERT(out_len == FACTORY_VERDICT_AT + 1);
     ASSERT(out_buf[FACTORY_VERDICT_AT] == RCVR_NACK);
-    ASSERT(!factory_reset_was_logged());
+    ASSERT(factory_reset_logged_once_with(EOS_FACTORY_RESET_FAIL_SAVE));
 }
 
 /* After a failed save the caller's control block is reloaded from flash, so
@@ -1005,7 +1015,7 @@ static void check_factory_command_reloads_after_a_failed_save(
 
     ASSERT(out_len == FACTORY_VERDICT_AT + 1);
     ASSERT(out_buf[FACTORY_VERDICT_AT] == RCVR_NACK);
-    ASSERT(!factory_reset_was_logged());
+    ASSERT(factory_reset_logged_once_with(EOS_FACTORY_RESET_FAIL_SAVE));
 
     eos_bootctl_t on_flash;
     ASSERT(eos_bootctl_load(&on_flash) == EOS_OK);
@@ -1054,7 +1064,7 @@ TEST(test_factory_reset_at_entry_reloads_the_block_when_the_save_fails)
     ASSERT(eos_bootctl_load(&on_flash) == EOS_OK);
     ASSERT((on_flash.flags & EOS_FLAG_FACTORY_RESET) != 0);
     ASSERT(memcmp(&bctl, &on_flash, sizeof(bctl)) == 0);
-    ASSERT(!factory_reset_was_logged());
+    ASSERT(factory_reset_logged_once_with(EOS_FACTORY_RESET_FAIL_SAVE));
 }
 
 /* Only a factory-reset request erases anything: an ordinary entry into
