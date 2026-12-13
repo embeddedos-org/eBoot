@@ -184,9 +184,10 @@ def test_client_names_every_factory_reset_detail_and_no_other():
 
 
 def test_recovery_logs_factory_reset_details_by_name_only():
-    """The append in core/recovery.c passes the helper's result, and the
-    helper assigns only the named values: no bare 1, 2 or 3."""
+    """The FACTORY command logs the helper's result, and the helper assigns
+    only the named values: no bare 1, 2 or 3."""
     text = _strip_c_comments((REPO_ROOT / "core" / "recovery.c").read_text(encoding="utf-8"))
     assigned = re.findall(r"\bfailed\s*=\s*([^;]+);", text)
     assert sorted(assigned) == sorted(
-        ["0"] + ["EOS_FACTORY_RESET_%s" % name for name in header_factory_reset_details()])
+        ["0", "recovery_factory_reset(bctl)"]
+        + ["EOS_FACTORY_RESET_%s" % name for name in header_factory_reset_details()])

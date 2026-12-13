@@ -416,17 +416,8 @@ static int recovery_handle_boot(eos_slot_t slot, eos_bootctl_t *bctl)
  * failed slot A erase, or a default control block saved after a failed
  * erase, would commit half a reset.
  *
- * Every attempt leaves one EOS_LOG_FACTORY_RESET entry whose detail is 0
- * when the reset is done and the EOS_FACTORY_RESET_FAIL_* step otherwise
- * (#246). A failed attempt used to leave nothing: a device with one slot
- * erased and a boot log that did not mention why. The entry is best
- * effort -- if flash is what failed, the append may fail too -- and it has
- * the persistence the success entry always had: it is on flash for this
- * session's LOG command, and survives the next boot only if a later save
- * carries the log head. At entry a failed reset is retried on every boot,
- * and so is its entry; each such boot already logs RECOVERY_ENTER.
- *
- * Returns 0, or the EOS_FACTORY_RESET_FAIL_* value of the failed step. */
+ * Returns 0, or the EOS_FACTORY_RESET_FAIL_* value of the step that
+ * failed. The callers log; see each for its rule (#246). */
 static uint32_t recovery_factory_reset(eos_bootctl_t *bctl)
 {
     uint32_t failed = 0;
@@ -457,15 +448,25 @@ static uint32_t recovery_factory_reset(eos_bootctl_t *bctl)
         }
     }
 
-    eos_boot_log_append(EOS_LOG_FACTORY_RESET, EOS_SLOT_NONE, failed);
     return failed;
 }
 
 static int recovery_handle_factory_reset(eos_bootctl_t *bctl)
 {
     /* The command loop last fed the watchdog before a receive that may
-     * have waited RCVR_TIMEOUT_MS; the feeds are in the helper (#227). */
-    if (recovery_factory_reset(bctl) != 0)
+     * have waited RCVR_TIMEOUT_MS; the feeds are in the helper (#227).
+     *
+     * Every FACTORY command leaves one EOS_LOG_FACTORY_RESET entry: detail
+     * 0 when the reset is done, the failed step otherwise (#246). A failed
+     * command used to leave a NACK byte on the UART and nothing on the
+     * device. Best effort: if flash is what failed, the append may fail
+     * too. Like the AUTH entries of this session, the entry is written
+     * past the log head the entry save persisted: the session's LOG
+     * command returns it, and the next boot writes over it. */
+    uint32_t failed = recovery_factory_reset(bctl);
+
+    eos_boot_log_append(EOS_LOG_FACTORY_RESET, EOS_SLOT_NONE, failed);
+    if (failed != 0)
         return recovery_send_nack();
     return recovery_send_ack();
 }
@@ -595,8 +596,15 @@ int eos_recovery_enter(eos_bootctl_t *bctl)
      * and a save are each still unfed for their own length (two sector
      * erases each on STM32F4), and a port where one such step can
      * outlast its watchdog has to feed inside its own flash_erase. */
-    if (bctl->flags & EOS_FLAG_FACTORY_RESET)
-        (void)recovery_factory_reset(bctl); /* logged, and retried next boot, if it fails (#246) */
+    if (bctl->flags & EOS_FLAG_FACTORY_RESET) {
+        /* A failed reset is not logged here, as before (#246 covers the
+         * command only): nothing after this point persists the log head,
+         * and without a session there is no AUTH entry in that slot
+         * either, so the entry would dirty the one slot the next boot
+         * writes first. */
+        if (recovery_factory_reset(bctl) == 0)
+            eos_boot_log_append(EOS_LOG_FACTORY_RESET, EOS_SLOT_NONE, 0);
+    }
 
     /* Reset auth state on entry */
     auth_state = RCVR_AUTH_NONE;

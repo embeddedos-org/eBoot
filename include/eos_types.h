@@ -172,14 +172,14 @@ typedef struct {
  * 0, so only this value carries information. */
 #define EOS_RECOVERY_NO_TRANSPORT 1U  /* small on purpose: stage-0 has no room for a literal */
 
-/* `detail` values of the EOS_LOG_FACTORY_RESET entry. Every factory-reset
- * attempt -- the FACTORY recovery command, or EOS_FLAG_FACTORY_RESET at
- * recovery entry -- leaves one entry: 0 when both slots are erased and the
- * default control block is saved, otherwise the step that failed and ended
- * the attempt. Small for the same reason as EOS_RECOVERY_NO_TRANSPORT. */
+/* `detail` values of the EOS_LOG_FACTORY_RESET entry. 0: both slots are
+ * erased and the default control block is saved. Otherwise the step that
+ * failed and ended a FACTORY recovery command. A reset requested with
+ * EOS_FLAG_FACTORY_RESET logs only when it is done (detail 0). Small for
+ * the same reason as EOS_RECOVERY_NO_TRANSPORT. */
 #define EOS_FACTORY_RESET_FAIL_ERASE_A 1U  /* slot A erase failed; slot B and the control block were not touched */
 #define EOS_FACTORY_RESET_FAIL_ERASE_B 2U  /* slot A is erased; slot B erase failed */
-#define EOS_FACTORY_RESET_FAIL_SAVE    3U  /* both slots are erased; the default control block was not saved */
+#define EOS_FACTORY_RESET_FAIL_SAVE    3U  /* both slots are erased; the save of the default control block failed (its primary copy may hold the defaults) */
 
 /* ---------------- RTOS Boot Types (Phase 2) ---------------- */
 

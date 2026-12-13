@@ -615,9 +615,20 @@ TEST(test_info_reports_a_board_without_an_entropy_source)
  * flag routed the boot into recovery and nothing else: the slots were left
  * as they were, and the flag was never cleared, so every boot after that
  * came back to recovery. */
-/* Every factory-reset attempt leaves exactly one EOS_LOG_FACTORY_RESET
- * entry, and its detail says how the attempt ended: 0, or the step that
- * failed (#246). True when the log holds one such entry with this detail. */
+/* The detail of an EOS_LOG_FACTORY_RESET entry says how the reset ended:
+ * 0, or the step at which a FACTORY command failed (#246). */
+static int factory_reset_log_entries(void)
+{
+    int entries = 0;
+    for (uint32_t i = 0; i < EOS_BOOT_LOG_MAX; i++) {
+        eos_boot_log_entry_t e;
+        if (eos_boot_log_read(i, &e) == EOS_OK && e.event == EOS_LOG_FACTORY_RESET)
+            entries++;
+    }
+    return entries;
+}
+
+/* True when the log holds exactly one such entry, with this detail. */
 static int factory_reset_logged_once_with(uint32_t detail)
 {
     int entries = 0;
@@ -756,7 +767,7 @@ TEST(test_factory_reset_feeds_the_watchdog_without_a_transport_too)
 }
 
 /* A reset whose first erase fails stops there: slot B is not erased, the
- * request stays on flash for the next boot, and the log names the step. */
+ * request stays on flash for the next boot, and no reset is logged. */
 static int fr_fail_slot_a_erase(uint32_t addr, size_t len)
 {
     if (addr == SIM_SLOT_A_ADDR)
@@ -789,8 +800,9 @@ TEST(test_factory_reset_stops_when_the_first_slot_erase_fails)
     ASSERT(eos_bootctl_load(&saved) == EOS_OK);
     ASSERT((saved.flags & EOS_FLAG_FACTORY_RESET) != 0);
 
-    /* The attempt is on record, with the step that ended it (#246). */
-    ASSERT(factory_reset_logged_once_with(EOS_FACTORY_RESET_FAIL_ERASE_A));
+    /* Not logged on this path: the entry would sit on the slot the next
+     * boot writes first (the log head was saved before the reset). */
+    ASSERT(factory_reset_log_entries() == 0);
 }
 
 /* ---- The FACTORY recovery command (#227) ---- */
@@ -1064,7 +1076,7 @@ TEST(test_factory_reset_at_entry_reloads_the_block_when_the_save_fails)
     ASSERT(eos_bootctl_load(&on_flash) == EOS_OK);
     ASSERT((on_flash.flags & EOS_FLAG_FACTORY_RESET) != 0);
     ASSERT(memcmp(&bctl, &on_flash, sizeof(bctl)) == 0);
-    ASSERT(factory_reset_logged_once_with(EOS_FACTORY_RESET_FAIL_SAVE));
+    ASSERT(factory_reset_log_entries() == 0);
 }
 
 /* Only a factory-reset request erases anything: an ordinary entry into
