@@ -465,7 +465,8 @@ static int recovery_handle_factory_reset(eos_bootctl_t *bctl)
      * append may fail too. Like the AUTH entries of this session, the
      * entry is written past the log head the entry save persisted: the
      * session's LOG command returns it, and the next boot finds the slot
-     * written and opens the log after it (eos_boot_log_init(), #254).
+     * written and opens the log after it while an erased slot is left
+     * (eos_boot_log_init(), #254).
      *
      * The append is a flash write that follows a step which may just
      * have failed slowly, so it starts with a fed watchdog like the three

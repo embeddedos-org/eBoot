@@ -48,7 +48,8 @@ void eos_boot_log_init(uint32_t head)
      * When no slot is erased the walk comes back round to the persisted
      * head and the log opens there, as it did before: this does not make a
      * full ring writable. A slot that cannot be read ends the walk like an
-     * erased one, so a failing flash read costs no more than it did. */
+     * erased one and the log opens at that slot, so a flash that cannot be
+     * read costs one read and not 32. */
     for (uint32_t walked = 0; walked < EOS_BOOT_LOG_MAX; walked++) {
         if (log_slot_is_erased(log_head))
             break;
