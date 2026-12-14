@@ -19,13 +19,16 @@ static uint32_t log_head = 0;
 static bool log_initialized = false;
 
 /* True when a slot reads as erased NOR flash: every word all ones. A slot a
- * write was cut short in has some word programmed, so it does not pass. */
+ * write was cut short in has some word programmed, so it does not pass. A
+ * slot that cannot be read does not pass either: "cannot read" is not
+ * "erased", and opening the log on a written slot is what this is here to
+ * prevent. */
 static bool log_slot_is_erased(uint32_t index)
 {
     eos_boot_log_entry_t entry;
 
     if (eos_boot_log_read(index, &entry) != EOS_OK)
-        return true;
+        return false;
 
     return (entry.timestamp & entry.event & entry.slot & entry.detail) ==
            0xFFFFFFFFu;
@@ -47,9 +50,10 @@ void eos_boot_log_init(uint32_t head)
      *
      * When no slot is erased the walk comes back round to the persisted
      * head and the log opens there, as it did before: this does not make a
-     * full ring writable. A slot that cannot be read ends the walk like an
-     * erased one and the log opens at that slot, so a flash that cannot be
-     * read costs one read and not 32. */
+     * full ring writable. A slot that cannot be read is walked past like a
+     * written one, so one failed read does not put the head on an entry;
+     * a log that cannot be read at all costs 32 failed reads and opens at
+     * the persisted head. */
     for (uint32_t walked = 0; walked < EOS_BOOT_LOG_MAX; walked++) {
         if (log_slot_is_erased(log_head))
             break;

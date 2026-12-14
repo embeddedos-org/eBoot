@@ -41,10 +41,11 @@ extern "C" {
  * over a log that keeps its entries), so @p head can point at a written
  * slot, and appending there would program one entry over another. A slot
  * counts as erased when all four of its words read 0xFFFFFFFF. When no slot
- * is erased the log opens at @p head. A slot that cannot be read ends the
- * walk and the log opens at that slot (at @p head, if it is the first).
- * Costs up to EOS_BOOT_LOG_MAX entry reads per call; a full ring always
- * costs that many. Stage-0 and stage-1 each call this once per boot.
+ * is erased the log opens at @p head. A slot that cannot be read is treated
+ * as written and walked past; if no slot can be read the log opens at
+ * @p head. Costs up to EOS_BOOT_LOG_MAX entry reads per call; a full or
+ * unreadable ring always costs that many. Stage-0 and stage-1 each call
+ * this once per boot.
  *
  * Until this is called, eos_boot_log_append() is a no-op — stage0 must not
  * write log entries before the boot control block has been read.

@@ -384,9 +384,9 @@ static void test_init_resumes_past_a_slot_with_one_word_written(void)
     ASSERT(eos_boot_log_get_head() == 4);
 }
 
-/* If the log cannot be read, the persisted head is all there is to go on,
- * and the first failed read ends the walk: a failing flash is not read 32
- * times on every boot. */
+/* If the log cannot be read at all, the persisted head is all there is to
+ * go on. Every slot is tried once: an unreadable slot is not taken for an
+ * erased one. */
 static void test_init_keeps_the_persisted_head_when_the_log_cannot_be_read(void)
 {
     nor_program_event(3, EOS_LOG_BOOT_START, 0);
@@ -394,20 +394,27 @@ static void test_init_keeps_the_persisted_head_when_the_log_cannot_be_read(void)
     read_result = EOS_ERR_FLASH;
     eos_boot_log_init(3);
     ASSERT(eos_boot_log_get_head() == 3);
-    ASSERT(read_calls == 1);
+    ASSERT(read_calls == (int)EOS_BOOT_LOG_MAX);
 }
 
-/* A read that fails part-way ends the walk there: the slots before it were
- * seen written, so the log does not go back to the persisted head. */
-static void test_init_opens_at_a_slot_that_cannot_be_read_mid_walk(void)
+/* One read that fails part-way must not put the head on a written slot:
+ * the unreadable slot is walked past like a written one, and the entry in
+ * it is still there after the next append. */
+static void test_init_walks_past_a_written_slot_that_cannot_be_read(void)
 {
     for (uint32_t i = 0; i < 6; i++)
         nor_program_event(i, EOS_LOG_BOOT_START, i);
 
-    fail_read_number = 3; /* slots 0 and 1 read, slot 2 fails */
+    fail_read_number = 3; /* slots 0 and 1 read, the read of slot 2 fails */
     eos_boot_log_init(0);
-    ASSERT(eos_boot_log_get_head() == 2);
-    ASSERT(read_calls == 3);
+    ASSERT(eos_boot_log_get_head() == 6);
+
+    eos_boot_log_append(EOS_LOG_CONFIRM, EOS_SLOT_A, 9);
+    eos_boot_log_entry_t entry;
+    ASSERT(eos_boot_log_read(2, &entry) == EOS_OK);
+    ASSERT(entry.event == EOS_LOG_BOOT_START);
+    ASSERT(entry.detail == 2);
+    ASSERT(entry.timestamp == 1002u);
 }
 
 /* The walk starts at the persisted head, not at slot 0: erased slots before
@@ -450,7 +457,7 @@ int main(void)
     RUN(test_init_keeps_the_persisted_head_when_no_slot_is_erased);
     RUN(test_init_resumes_past_a_slot_with_one_word_written);
     RUN(test_init_keeps_the_persisted_head_when_the_log_cannot_be_read);
-    RUN(test_init_opens_at_a_slot_that_cannot_be_read_mid_walk);
+    RUN(test_init_walks_past_a_written_slot_that_cannot_be_read);
     RUN(test_init_walks_from_the_persisted_head_not_from_slot_zero);
     RUN(test_entry_layout_is_stable);
     printf("\n%d/%d tests passed\n", tests_passed, tests_run);
