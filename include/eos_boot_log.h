@@ -35,8 +35,22 @@ extern "C" {
  * @param head  Ring-buffer write position recovered from the boot control
  *              block. Values >= EOS_BOOT_LOG_MAX wrap.
  *
+ * The log opens at the first erased slot at or after @p head, following the
+ * ring. Entries are appended after the control block was last saved (a
+ * recovery session's AUTH and FACTORY entries; a factory reset saves head 0
+ * over a log that keeps its entries), so @p head can point at a written
+ * slot, and appending there would program one entry over another. A slot
+ * counts as erased when all four of its words read 0xFFFFFFFF. When no slot
+ * is erased, or the slot at @p head cannot be read, the log opens at
+ * @p head. Costs up to EOS_BOOT_LOG_MAX entry reads.
+ *
  * Until this is called, eos_boot_log_append() is a no-op — stage0 must not
  * write log entries before the boot control block has been read.
+ *
+ * Example (stage0/jump_stage1.c): @code
+ *   eos_bootctl_load(&bctl);
+ *   eos_boot_log_init(bctl.log_head);
+ * @endcode
  */
 void eos_boot_log_init(uint32_t head);
 

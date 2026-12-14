@@ -11,16 +11,49 @@
  */
 
 #include "eos_types.h"
+#include "eos_boot_log.h"
 #include "eos_hal.h"
 #include <string.h>
 
 static uint32_t log_head = 0;
 static bool log_initialized = false;
 
+/* True when a slot reads as erased NOR flash: every word all ones. A slot a
+ * write was cut short in has some word programmed, so it does not pass. */
+static bool log_slot_is_erased(uint32_t index)
+{
+    eos_boot_log_entry_t entry;
+
+    if (eos_boot_log_read(index, &entry) != EOS_OK)
+        return true;
+
+    return (entry.timestamp & entry.event & entry.slot & entry.detail) ==
+           0xFFFFFFFFu;
+}
+
 void eos_boot_log_init(uint32_t head)
 {
     log_head = head % EOS_BOOT_LOG_MAX;
     log_initialized = true;
+
+    /* The head handed in is the one the control block last persisted, and
+     * entries are appended after that save: the AUTH and FACTORY entries of
+     * a recovery session, and everything a boot logs once its save is done.
+     * A factory reset saves a default block, head 0, over a log that keeps
+     * its entries. Appending at the persisted head would program the next
+     * entry onto one of those without an erase in between, which on NOR
+     * leaves the AND of the two and neither entry (#254). So resume at the
+     * first erased slot at or after the persisted head.
+     *
+     * When no slot is erased the walk comes back round to the persisted
+     * head and the log opens there, as it did before: this does not make a
+     * full ring writable. A slot that cannot be read ends the walk like an
+     * erased one, so a failing flash read costs no more than it did. */
+    for (uint32_t walked = 0; walked < EOS_BOOT_LOG_MAX; walked++) {
+        if (log_slot_is_erased(log_head))
+            break;
+        log_head = (log_head + 1) % EOS_BOOT_LOG_MAX;
+    }
 }
 
 void eos_boot_log_append(uint32_t event, uint32_t slot, uint32_t detail)

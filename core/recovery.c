@@ -464,7 +464,8 @@ static int recovery_handle_factory_reset(eos_bootctl_t *bctl)
      * reset that happened. Best effort: if flash is what failed, the
      * append may fail too. Like the AUTH entries of this session, the
      * entry is written past the log head the entry save persisted: the
-     * session's LOG command returns it, and the next boot writes over it.
+     * session's LOG command returns it, and the next boot finds the slot
+     * written and opens the log after it (eos_boot_log_init(), #254).
      *
      * The append is a flash write that follows a step which may just
      * have failed slowly, so it starts with a fed watchdog like the three
@@ -581,10 +582,11 @@ int eos_recovery_enter(eos_bootctl_t *bctl)
      * watchdog reset, and a save erases both copies of the control block.
      * There this function saves only when that clears a recovery request
      * that is on flash: once per request, not once per reset. What is not
-     * persisted then is the log head (the next entry reuses the slots
-     * written above) and what the caller left in RAM, which every boot
-     * recomputes. This covers this function only: stage-0 still saves
-     * before each jump to stage-1 (stage0/jump_stage1.c). */
+     * persisted then is the log head (the next boot opens the log after
+     * the slots written above while an erased slot is left, #254) and what
+     * the caller left in RAM, which every boot recomputes. This covers
+     * this function only: stage-0 still saves before each jump to stage-1
+     * (stage0/jump_stage1.c). */
     bctl->log_head = eos_boot_log_get_head();
     if (!no_transport || requested)
         eos_bootctl_save(bctl);
@@ -607,10 +609,10 @@ int eos_recovery_enter(eos_bootctl_t *bctl)
      * outlast its watchdog has to feed inside its own flash_erase. */
     if (bctl->flags & EOS_FLAG_FACTORY_RESET) {
         /* A failed reset is not logged here, as before (#246 covers the
-         * command only): nothing after this point persists the log head,
-         * and without a session there is no AUTH entry in that slot
-         * either, so the entry would dirty the one slot the next boot
-         * writes first. */
+         * command only). The entry would no longer be written over by the
+         * next boot (#254), but the request stays set after a failure, so
+         * a reset that keeps failing would add one entry on every boot;
+         * logging it is a decision of its own. */
         if (recovery_factory_reset(bctl) == 0)
             eos_boot_log_append(EOS_LOG_FACTORY_RESET, EOS_SLOT_NONE, 0);
     }
