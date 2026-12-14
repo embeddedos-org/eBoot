@@ -615,33 +615,33 @@ TEST(test_info_reports_a_board_without_an_entropy_source)
  * flag routed the boot into recovery and nothing else: the slots were left
  * as they were, and the flag was never cleared, so every boot after that
  * came back to recovery. */
-/* The detail of an EOS_LOG_FACTORY_RESET entry says how the reset ended:
- * 0, or the step at which a FACTORY command failed (#246). */
+/* A reset that was carried out is EOS_LOG_FACTORY_RESET, detail 0. A FACTORY
+ * command that failed is EOS_LOG_FACTORY_RESET_FAILED, with the failed step
+ * as detail (#246). Entries of either kind: */
 static int factory_reset_log_entries(void)
 {
     int entries = 0;
     for (uint32_t i = 0; i < EOS_BOOT_LOG_MAX; i++) {
         eos_boot_log_entry_t e;
-        if (eos_boot_log_read(i, &e) == EOS_OK && e.event == EOS_LOG_FACTORY_RESET)
+        if (eos_boot_log_read(i, &e) == EOS_OK &&
+            (e.event == EOS_LOG_FACTORY_RESET || e.event == EOS_LOG_FACTORY_RESET_FAILED))
             entries++;
     }
     return entries;
 }
 
-/* True when the log holds exactly one such entry, with this detail. */
+/* True when the log holds exactly one entry of either kind, and it is the
+ * right one: the success event for detail 0, the failure event otherwise. */
 static int factory_reset_logged_once_with(uint32_t detail)
 {
-    int entries = 0;
+    uint32_t want_event = detail ? EOS_LOG_FACTORY_RESET_FAILED : EOS_LOG_FACTORY_RESET;
     int matching = 0;
     for (uint32_t i = 0; i < EOS_BOOT_LOG_MAX; i++) {
         eos_boot_log_entry_t e;
-        if (eos_boot_log_read(i, &e) == EOS_OK && e.event == EOS_LOG_FACTORY_RESET) {
-            entries++;
-            if (e.detail == detail)
-                matching++;
-        }
+        if (eos_boot_log_read(i, &e) == EOS_OK && e.event == want_event && e.detail == detail)
+            matching++;
     }
-    return entries == 1 && matching == 1;
+    return factory_reset_log_entries() == 1 && matching == 1;
 }
 
 TEST(test_requested_factory_reset_is_carried_out_on_entry)
@@ -937,6 +937,55 @@ static int fr_fail_slot_b_erase(uint32_t addr, size_t len)
     if (addr == SIM_SLOT_B_ADDR)
         return EOS_ERR_FLASH;
     return sim_flash_erase(addr, len);
+}
+
+/* The failure entry is a flash write made right after a step that failed,
+ * and the NACK comes after it. It starts with a fed watchdog, like the three
+ * steps: one more feed between the failed erase and the write to the log. */
+static int fr_feeds_at_failed_erase = -1;
+static int fr_feeds_at_log_write = -1;
+
+static int fr_fail_slot_a_erase_counting(uint32_t addr, size_t len)
+{
+    if (addr == SIM_SLOT_A_ADDR) {
+        fr_feeds_at_failed_erase = fr_feeds;
+        return EOS_ERR_FLASH;
+    }
+    return sim_flash_erase(addr, len);
+}
+
+static int fr_flash_write_counting(uint32_t addr, const void *buf, size_t len)
+{
+    if (addr >= SIM_LOG_ADDR && addr < SIM_LOG_ADDR + EOS_BOOT_LOG_MAX * sizeof(eos_boot_log_entry_t)
+        && ((const eos_boot_log_entry_t *)buf)->event == EOS_LOG_FACTORY_RESET_FAILED)
+        fr_feeds_at_log_write = fr_feeds;
+    return sim_flash_write(addr, buf, len);
+}
+
+TEST(test_factory_command_feeds_the_watchdog_before_it_logs_a_failure)
+{
+    static eos_board_ops_t ops;
+    ops = sim_ops;
+    ops.watchdog_feed = fr_watchdog_feed;
+    ops.flash_erase = fr_fail_slot_a_erase_counting;
+    ops.flash_write = fr_flash_write_counting;
+    eos_hal_init(&ops);
+    eos_boot_log_init(0);
+
+    eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    fr_feeds = 0;
+    fr_feeds_at_failed_erase = -1;
+    fr_feeds_at_log_write = -1;
+
+    script_factory_command();
+    if (setjmp(exit_jmp) == 0) {
+        eos_recovery_enter(&bctl);
+    }
+
+    ASSERT(fr_feeds_at_failed_erase >= 1);
+    ASSERT(fr_feeds_at_log_write == fr_feeds_at_failed_erase + 1);
+    ASSERT(out_buf[FACTORY_VERDICT_AT] == RCVR_NACK);
 }
 
 TEST(test_factory_command_stops_when_the_first_slot_erase_fails)
@@ -1380,6 +1429,7 @@ int main(void)
     run_test_factory_reset_feeds_the_watchdog_without_a_transport_too();
     run_test_factory_reset_stops_when_the_first_slot_erase_fails();
     run_test_factory_command_feeds_the_watchdog_before_each_erase_and_the_save();
+    run_test_factory_command_feeds_the_watchdog_before_it_logs_a_failure();
     run_test_factory_command_stops_when_the_first_slot_erase_fails();
     run_test_factory_command_saves_no_defaults_when_the_second_slot_erase_fails();
     run_test_factory_command_answers_nack_when_the_save_fails();

@@ -456,18 +456,27 @@ static int recovery_handle_factory_reset(eos_bootctl_t *bctl)
     /* The command loop last fed the watchdog before a receive that may
      * have waited RCVR_TIMEOUT_MS; the feeds are in the helper (#227).
      *
-     * Every FACTORY command leaves one EOS_LOG_FACTORY_RESET entry: detail
-     * 0 when the reset is done, the failed step otherwise (#246). A failed
-     * command used to leave a NACK byte on the UART and nothing on the
-     * device. Best effort: if flash is what failed, the append may fail
-     * too. Like the AUTH entries of this session, the entry is written
-     * past the log head the entry save persisted: the session's LOG
-     * command returns it, and the next boot writes over it. */
+     * Every FACTORY command leaves one entry: EOS_LOG_FACTORY_RESET when
+     * the reset is done, EOS_LOG_FACTORY_RESET_FAILED with the failed step
+     * as detail otherwise (#246). A failed command used to leave a NACK
+     * byte on the UART and nothing on the device. A failure has its own
+     * event so that a reader older than this change cannot take it for a
+     * reset that happened. Best effort: if flash is what failed, the
+     * append may fail too. Like the AUTH entries of this session, the
+     * entry is written past the log head the entry save persisted: the
+     * session's LOG command returns it, and the next boot writes over it.
+     *
+     * The append is a flash write that follows a step which may just
+     * have failed slowly, so it starts with a fed watchdog like the three
+     * steps before it: a reset here would lose the entry and the NACK. */
     uint32_t failed = recovery_factory_reset(bctl);
 
-    eos_boot_log_append(EOS_LOG_FACTORY_RESET, EOS_SLOT_NONE, failed);
-    if (failed != 0)
+    eos_hal_watchdog_feed();
+    if (failed != 0) {
+        eos_boot_log_append(EOS_LOG_FACTORY_RESET_FAILED, EOS_SLOT_NONE, failed);
         return recovery_send_nack();
+    }
+    eos_boot_log_append(EOS_LOG_FACTORY_RESET, EOS_SLOT_NONE, 0);
     return recovery_send_ack();
 }
 

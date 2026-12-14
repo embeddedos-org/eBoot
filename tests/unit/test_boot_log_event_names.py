@@ -178,9 +178,18 @@ def test_factory_reset_failure_details_are_distinct_and_never_zero():
 def test_client_names_every_factory_reset_detail_and_no_other():
     details = header_factory_reset_details()
     table = client_table("BOOT_LOG_FACTORY_RESET_DETAILS")
-    assert table.get(0) == "DONE"
-    assert {value: name for name, value in details.items()} == \
-        {value: name for value, name in table.items() if value != 0}
+    assert {value: name for name, value in details.items()} == table
+
+
+def test_a_failed_factory_reset_has_its_own_event_code():
+    """A reader older than #246 must not take a failure for a reset that was
+    carried out: the failure is not logged under EOS_LOG_FACTORY_RESET."""
+    events = header_events()
+    assert events["FACTORY_RESET"] == 0x0A
+    assert events["FACTORY_RESET_FAILED"] != events["FACTORY_RESET"]
+    text = _strip_c_comments((REPO_ROOT / "core" / "recovery.c").read_text(encoding="utf-8"))
+    success = re.findall(r"eos_boot_log_append\(EOS_LOG_FACTORY_RESET,\s*EOS_SLOT_NONE,\s*([^)]+)\)", text)
+    assert success and set(success) == {"0"}, success
 
 
 def test_recovery_logs_factory_reset_details_by_name_only():
