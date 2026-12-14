@@ -409,40 +409,73 @@ static int recovery_handle_boot(eos_slot_t slot, eos_bootctl_t *bctl)
     return EOS_OK;
 }
 
-static int recovery_handle_factory_reset(eos_bootctl_t *bctl)
+/* One factory reset, for both ways of asking for one: the FACTORY command
+ * and EOS_FLAG_FACTORY_RESET at entry. Three steps, two rules (#225, #227):
+ * the watchdog is fed before each step (one feed per step, not per sector),
+ * and the first step that fails ends the reset -- a slot B erase after a
+ * failed slot A erase, or a default control block saved after a failed
+ * erase, would commit half a reset.
+ *
+ * Returns 0, or the EOS_FACTORY_RESET_FAIL_* value of the step that
+ * failed. The callers log; see each for its rule (#246). */
+static uint32_t recovery_factory_reset(eos_bootctl_t *bctl)
 {
-    /* The same three steps as the factory-reset branch of
-     * eos_recovery_enter(), with the same two rules (#227): the watchdog
-     * is fed before each step, and the first step that fails ends the
-     * reset. The command loop last fed before a receive that may have
-     * waited RCVR_TIMEOUT_MS, so without these feeds the three steps ran
-     * on what was left of one timeout. A slot B erase after a failed
-     * slot A erase, and a default control block saved after a failed
-     * erase, committed half a reset that the client was then told had
-     * failed. One feed per step, not per sector, as at entry. */
-    eos_hal_watchdog_feed();
-    if (eos_slot_erase(EOS_SLOT_A) != EOS_OK)
-        return recovery_send_nack();
+    uint32_t failed = 0;
 
     eos_hal_watchdog_feed();
-    if (eos_slot_erase(EOS_SLOT_B) != EOS_OK)
-        return recovery_send_nack();
-
-    eos_hal_watchdog_feed();
-    eos_bootctl_init_defaults(bctl);
-    if (eos_bootctl_save(bctl) != EOS_OK) {
-        /* The save writes the primary copy, then the backup, and can
-         * stop at either, so flash holds the old block in both copies,
-         * or the defaults in the primary only. The caller's block was
-         * left at the defaults whichever it was, and a later command
-         * in this session worked from them (#245). Reload it, so RAM
-         * holds what the next boot will load; the result is not
-         * checked because eos_bootctl_load() leaves defaults when no
-         * copy is valid, which is also what the next boot gets. */
-        (void)eos_bootctl_load(bctl);
-        return recovery_send_nack();
+    if (eos_slot_erase(EOS_SLOT_A) != EOS_OK) {
+        failed = EOS_FACTORY_RESET_FAIL_ERASE_A;
+    } else {
+        eos_hal_watchdog_feed();
+        if (eos_slot_erase(EOS_SLOT_B) != EOS_OK) {
+            failed = EOS_FACTORY_RESET_FAIL_ERASE_B;
+        } else {
+            eos_hal_watchdog_feed();
+            eos_bootctl_init_defaults(bctl);
+            if (eos_bootctl_save(bctl) != EOS_OK) {
+                /* The save writes the primary copy, then the backup, and
+                 * can stop at either, so flash holds the old block in
+                 * both copies, or the defaults in the primary only. The
+                 * caller's block was left at the defaults whichever it
+                 * was, and a later command in this session worked from
+                 * them (#245). Reload it, so RAM holds what the next boot
+                 * will load; the result is not checked because
+                 * eos_bootctl_load() leaves defaults when no copy is
+                 * valid, which is also what the next boot gets. */
+                (void)eos_bootctl_load(bctl);
+                failed = EOS_FACTORY_RESET_FAIL_SAVE;
+            }
+        }
     }
 
+    return failed;
+}
+
+static int recovery_handle_factory_reset(eos_bootctl_t *bctl)
+{
+    /* The command loop last fed the watchdog before a receive that may
+     * have waited RCVR_TIMEOUT_MS; the feeds are in the helper (#227).
+     *
+     * Every FACTORY command leaves one entry: EOS_LOG_FACTORY_RESET when
+     * the reset is done, EOS_LOG_FACTORY_RESET_FAILED with the failed step
+     * as detail otherwise (#246). A failed command used to leave a NACK
+     * byte on the UART and nothing on the device. A failure has its own
+     * event so that a reader older than this change cannot take it for a
+     * reset that happened. Best effort: if flash is what failed, the
+     * append may fail too. Like the AUTH entries of this session, the
+     * entry is written past the log head the entry save persisted: the
+     * session's LOG command returns it, and the next boot writes over it.
+     *
+     * The append is a flash write that follows a step which may just
+     * have failed slowly, so it starts with a fed watchdog like the three
+     * steps before it: a reset here would lose the entry and the NACK. */
+    uint32_t failed = recovery_factory_reset(bctl);
+
+    eos_hal_watchdog_feed();
+    if (failed != 0) {
+        eos_boot_log_append(EOS_LOG_FACTORY_RESET_FAILED, EOS_SLOT_NONE, failed);
+        return recovery_send_nack();
+    }
     eos_boot_log_append(EOS_LOG_FACTORY_RESET, EOS_SLOT_NONE, 0);
     return recovery_send_ack();
 }
@@ -573,22 +606,13 @@ int eos_recovery_enter(eos_bootctl_t *bctl)
      * erases each on STM32F4), and a port where one such step can
      * outlast its watchdog has to feed inside its own flash_erase. */
     if (bctl->flags & EOS_FLAG_FACTORY_RESET) {
-        int erased;
-
-        eos_hal_watchdog_feed();
-        erased = (eos_slot_erase(EOS_SLOT_A) == EOS_OK);
-        if (erased) {
-            eos_hal_watchdog_feed();
-            erased = (eos_slot_erase(EOS_SLOT_B) == EOS_OK);
-        }
-        if (erased) {
-            eos_hal_watchdog_feed();
-            eos_bootctl_init_defaults(bctl);
-            if (eos_bootctl_save(bctl) == EOS_OK)
-                eos_boot_log_append(EOS_LOG_FACTORY_RESET, EOS_SLOT_NONE, 0);
-            else
-                (void)eos_bootctl_load(bctl); /* RAM = flash, as in the FACTORY command (#245) */
-        }
+        /* A failed reset is not logged here, as before (#246 covers the
+         * command only): nothing after this point persists the log head,
+         * and without a session there is no AUTH entry in that slot
+         * either, so the entry would dirty the one slot the next boot
+         * writes first. */
+        if (recovery_factory_reset(bctl) == 0)
+            eos_boot_log_append(EOS_LOG_FACTORY_RESET, EOS_SLOT_NONE, 0);
     }
 
     /* Reset auth state on entry */
