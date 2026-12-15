@@ -54,7 +54,9 @@ int eos_power_system_reset(void)
      * ARM: write to AIRCR register
      * RISC-V: write to mstatus
      * x86: triple fault or reset port */
-#if defined(__ARM_ARCH) && (__ARM_ARCH <= 7) && !defined(__aarch64__)
+    /* AIRCR exists on every M-profile core (v6-M, v7-M, v8-M) and on no
+     * other, so select on the profile, not the architecture version. */
+#if defined(__ARM_ARCH_PROFILE) && (__ARM_ARCH_PROFILE == 'M')
     *((volatile uint32_t *)0xE000ED0C) = 0x05FA0004;
 #endif
     while (1) {} /* Should not reach here */

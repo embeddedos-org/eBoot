@@ -107,7 +107,11 @@ int eos_mpu_apply(const eos_mpu_ctx_t *ctx)
      *
      * Actual register writes are platform-specific. */
 
-#if defined(__ARM_ARCH) && (__ARM_ARCH <= 7) && !defined(__aarch64__)
+    /* Select on the architecture profile, not just the version: Cortex-R5
+     * and Cortex-A v7 also have __ARM_ARCH == 7, and used to take this
+     * branch and write the M-profile System Control Block, where nothing
+     * of the kind is mapped, while the PMSAv7 CP15 branch below was dead. */
+#if defined(__ARM_ARCH_PROFILE) && (__ARM_ARCH_PROFILE == 'M') && (__ARM_ARCH <= 7)
     /* MPU->CTRL disable */
     *((volatile uint32_t *)0xE000ED94) = 0;
 
@@ -134,7 +138,7 @@ int eos_mpu_apply(const eos_mpu_ctx_t *ctx)
     /* MPU->CTRL enable with PRIVDEFENA */
     *((volatile uint32_t *)0xE000ED94) = 5;
 
-#elif defined(__ARM_ARCH_7R__)
+#elif defined(__ARM_ARCH_PROFILE) && (__ARM_ARCH_PROFILE == 'R') && (__ARM_ARCH <= 7)
     /* ---- Cortex-R5 PMSAv7 MPU via CP15 ---- */
 
     /* Disable MPU: clear bit 0 of SCTLR (CP15 c1, c0, 0) */
@@ -179,6 +183,12 @@ int eos_mpu_apply(const eos_mpu_ctx_t *ctx)
     __asm volatile ("mcr p15, 0, %0, c1, c0, 0" :: "r"(sctlr));
     __asm volatile ("isb");
 
+#elif defined(__ARM_ARCH_PROFILE) && \
+      ((__ARM_ARCH_PROFILE == 'M') || (__ARM_ARCH_PROFILE == 'R'))
+    /* ARMv8-M and ARMv8-R (Cortex-M33, Cortex-R52) use the PMSAv8 base/limit
+     * register layout, which this code does not program. Report it rather
+     * than return success with no MPU set up. */
+    return -1;
 #endif
 
     return 0;
@@ -186,9 +196,10 @@ int eos_mpu_apply(const eos_mpu_ctx_t *ctx)
 
 int eos_mpu_disable(void)
 {
-#if defined(__ARM_ARCH) && (__ARM_ARCH <= 7) && !defined(__aarch64__) && !defined(__ARM_ARCH_7R__)
+#if defined(__ARM_ARCH_PROFILE) && (__ARM_ARCH_PROFILE == 'M')
+    /* MPU_CTRL is at the same address on v6-M, v7-M and v8-M. */
     *((volatile uint32_t *)0xE000ED94) = 0;
-#elif defined(__ARM_ARCH_7R__)
+#elif defined(__ARM_ARCH_PROFILE) && (__ARM_ARCH_PROFILE == 'R')
     uint32_t sctlr;
     __asm volatile ("mrc p15, 0, %0, c1, c0, 0" : "=r"(sctlr));
     sctlr &= ~1u;

@@ -97,7 +97,10 @@ void eos_rtsvc_reset_system(eos_reset_type_t type)
 {
     (void)type;
     /* Platform-specific: trigger system reset via NVIC or watchdog */
-#if defined(__ARM_ARCH) && (__ARM_ARCH <= 7) && !defined(__aarch64__)
+    /* AIRCR exists on every M-profile core (v6-M, v7-M, v8-M) and on no
+     * other. A version test sent Cortex-R/A v7 to an unmapped address and
+     * skipped v8-M (Cortex-M33), which then spun here instead of resetting. */
+#if defined(__ARM_ARCH_PROFILE) && (__ARM_ARCH_PROFILE == 'M')
     /* NVIC_SystemReset() */
     *((volatile uint32_t *)0xE000ED0C) = 0x05FA0004;
 #endif
