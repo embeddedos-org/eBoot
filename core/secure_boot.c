@@ -171,10 +171,6 @@ eos_secure_boot_result_t eos_secure_boot(const eos_secure_boot_config_t *cfg,
         return EOS_SBOOT_ERR_ROLLBACK;
     }
 
-    /* The floor is raised only once the image is confirmed good; see
-     * eos_bootctl_confirm(). */
-    eos_rollback_stage(img_counter);
-
     /* ---- Step 6: Decrypt if required ---- */
     if (cfg->require_encryption) {
         /* The policy says this device only runs encrypted images. An image
@@ -230,6 +226,15 @@ eos_secure_boot_result_t eos_secure_boot(const eos_secure_boot_config_t *cfg,
             return EOS_SBOOT_ERR_POLICY;
         }
     }
+
+    /* Stage the counter only now that every check has passed. The floor is
+     * raised only once the image is confirmed good; see
+     * eos_bootctl_confirm(). Staging it at step 5b left the counter of an
+     * image that steps 6 or 7 then refused waiting for that commit, so a
+     * later confirm of the running image could burn the refused image's
+     * higher counter and lock out the older fallback. stage1/jump_app.c
+     * stages last for the same reason. */
+    eos_rollback_stage(img_counter);
 
     /* ---- Step 8: Record successful attestation ---- */
     attest_record(2, hdr.image_version, hdr.hash, NULL, EOS_SBOOT_OK);
