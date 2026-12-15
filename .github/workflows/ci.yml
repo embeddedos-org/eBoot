@@ -68,8 +68,7 @@ jobs:
 
   # Org policy: fails when .github/workflows/ holds a file that
   # governance/workflows.json in embeddedos-org/.github does not allow.
-  # Runs on every pull request, approved or not, and on every push; not
-  # again for a review.
+  # Runs on every event (pull request, review, push), approved or not.
   workflow-guard:
     uses: embeddedos-org/.github/.github/workflows/reusable-workflow-guard.yml@master
 

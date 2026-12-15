@@ -272,12 +272,17 @@ def test_an_approving_review_starts_the_gated_jobs(filename):
         f"nothing, and an approved pull request waits for its next push")
 
 
-def test_workflow_guard_runs_on_every_pull_request():
+def test_workflow_guard_runs_on_every_event():
+    """The guard runs on every event, reviews included, and never waits for approval.
+
+    An approving review cancels the in-progress pull_request run, so a guard
+    that skipped review events would end up 'cancelled' instead of reporting.
+    """
     jobs = _load(WORKFLOW)["jobs"]
     guard = jobs["workflow-guard"]
     assert guard["uses"].startswith(
         "embeddedos-org/.github/.github/workflows/reusable-workflow-guard.yml@")
-    assert str(guard.get("if")) == "github.event_name != 'pull_request_review'"
+    assert "if" not in guard
     assert "needs" not in guard
 
 
