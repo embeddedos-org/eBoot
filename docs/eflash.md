@@ -9,7 +9,7 @@
 python tools/eflash.py list
 
 # Flash an STM32F4 board
-python tools/eflash.py flash --board stm32f4 --image build/eboot_firmware.bin --verify --reset
+python tools/eflash.py flash --board stm32f4 --image build/eboot_firmware.bin --reset
 
 # Flash nRF52
 python tools/eflash.py flash --board nrf52 --image build/eboot_firmware.bin
@@ -76,7 +76,7 @@ python tools/eflash.py flash --board <name> --image <path> [options]
 | `--port`, `-p` | Serial port (for UART boards like ESP32) |
 | `--device`, `-d` | Target device path (for disk boards like x86) |
 | `--mount`, `-m` | SD card mount point (for RPi4) |
-| `--verify` | Verify image after flashing |
+| `--verify` | Run the board's `verify_command` after flashing; exits with an error on a board that has none |
 | `--reset` | Reset device after flashing |
 | `--dry-run` | Print the flash command without executing |
 
