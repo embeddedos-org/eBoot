@@ -102,6 +102,16 @@ def sign_crc32(image_path: Path):
     payload = data[hdr_size:hdr_size + image_size]
     crc = zlib.crc32(bytes(payload)) & 0xFFFFFFFF
 
+    # The flag, not sig_type, picks the integrity check the bootloader runs
+    # (eos_image_verify_integrity). Re-signing an image that was SHA-256 or
+    # Ed25519 signed left the flag set, so the device compared a CRC against
+    # a SHA-256 digest and refused the image. Clear it, and zero the rest of
+    # hash[] so no stale digest bytes survive next to the CRC.
+    flags = struct.unpack_from('<I', data, FLAGS_OFFSET)[0]
+    flags &= ~IMG_FLAG_HASH_SHA256
+    struct.pack_into('<I', data, FLAGS_OFFSET, flags)
+
+    data[HASH_OFFSET:HASH_OFFSET + EOS_HASH_SIZE] = bytes(EOS_HASH_SIZE)
     struct.pack_into('<I', data, HASH_OFFSET, crc)
 
     data[SIG_TYPE_OFFSET] = SIG_CRC32
