@@ -45,6 +45,11 @@ int eos_boot_policy_select(eos_bootctl_t *bctl, eos_slot_t *selected)
         eos_slot_t pending = (eos_slot_t)bctl->pending_slot;
         if (eos_slot_is_valid(pending)) {
             bctl->active_slot = pending;
+            /* The attempts left over from the previous image are not this
+             * image's. Without the reset a test boot could start one
+             * attempt short of max_attempts and roll back before it had a
+             * chance to confirm. */
+            bctl->boot_attempts = 0;
             bctl->flags |= EOS_FLAG_TEST_BOOT;
             bctl->flags &= ~EOS_FLAG_UPGRADE_PENDING;
             bctl->pending_slot = EOS_SLOT_NONE;

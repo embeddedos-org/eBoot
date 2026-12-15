@@ -187,6 +187,28 @@ TEST(test_explicit_recovery_triggers_are_unchanged)
     ASSERT(ebldr_recovery_triggered(&bctl));
 }
 
+/* A pending upgrade starts its test boot with a full set of attempts. The
+ * count the previous image left behind used to carry over, so the new image
+ * could be rolled back after a single boot, before it could confirm. */
+TEST(test_pending_test_boot_starts_with_a_full_set_of_attempts)
+{
+    eos_bootctl_t bctl;
+    eos_slot_t selected = EOS_SLOT_NONE;
+
+    eos_bootctl_init_defaults(&bctl);
+    bctl.active_slot    = EOS_SLOT_A;
+    bctl.confirmed_slot = EOS_SLOT_A;
+    bctl.boot_attempts  = bctl.max_attempts - 1;
+    bctl.pending_slot   = EOS_SLOT_B;
+    bctl.flags          = EOS_FLAG_UPGRADE_PENDING;
+
+    ASSERT(eos_boot_policy_select(&bctl, &selected) == EOS_OK);
+    ASSERT(selected == EOS_SLOT_B);
+    ASSERT(bctl.active_slot == EOS_SLOT_B);
+    ASSERT(bctl.flags & EOS_FLAG_TEST_BOOT);
+    ASSERT(bctl.boot_attempts == 0);
+}
+
 int main(void)
 {
     printf("Watchdog reset of a hung image\n\n");
@@ -194,6 +216,7 @@ int main(void)
     run_test_hung_image_after_watchdog_rolls_back_to_good_slot();
     run_test_hung_image_with_no_good_slot_still_fails_to_recovery();
     run_test_explicit_recovery_triggers_are_unchanged();
+    run_test_pending_test_boot_starts_with_a_full_set_of_attempts();
 
     printf("\n%d/%d passed\n", tests_passed, tests_run);
     return tests_passed == tests_run ? 0 : 1;
