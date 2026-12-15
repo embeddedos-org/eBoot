@@ -197,6 +197,21 @@ TEST(test_plaintext_image_boots_when_encryption_not_required)
     ASSERT(rc == EOS_SBOOT_OK);
 }
 
+TEST(test_encrypted_image_rejected_when_encryption_not_required)
+{
+    write_image(EOS_IMG_FLAG_ENCRYPTED);
+    eos_secure_boot_config_t cfg = base_cfg();
+    cfg.require_encryption = false;
+
+    uint32_t entry = 0;
+    eos_secure_boot_result_t rc = eos_secure_boot(&cfg, &entry);
+
+    /* The payload is ciphertext. Returning its entry point would have the
+     * caller execute it, policy or no policy. */
+    ASSERT(rc == EOS_SBOOT_ERR_DECRYPT);
+    ASSERT(entry == 0);
+}
+
 TEST(test_decrypt_failure_is_attested)
 {
     write_image(0);
@@ -220,6 +235,7 @@ int main(void)
     run_test_plaintext_image_rejected_when_encryption_required();
     run_test_encrypted_image_rejected_while_decrypt_unimplemented();
     run_test_plaintext_image_boots_when_encryption_not_required();
+    run_test_encrypted_image_rejected_when_encryption_not_required();
     run_test_decrypt_failure_is_attested();
     /* Compare, and let the exit code carry it. `return 0` meant a suite that
      * ran nothing at all still reported success -- the ASSERT macro exits on
