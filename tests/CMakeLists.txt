@@ -444,6 +444,12 @@ target_link_libraries(eboot_test_stm32f4_keystore_revoke PRIVATE eboot_core)
 add_test(NAME test_stm32f4_keystore_revoke COMMAND eboot_test_stm32f4_keystore_revoke)
 list(APPEND EBLDR_UNIT_TESTS test_stm32f4_keystore_revoke)
 
+# --- test_mpu_boot: PMSAv7 region size encoding and size validation ---
+add_executable(eboot_test_mpu_boot unit/test_mpu_boot.c)
+target_link_libraries(eboot_test_mpu_boot PRIVATE eboot_core)
+add_test(NAME test_mpu_boot COMMAND eboot_test_mpu_boot)
+list(APPEND EBLDR_UNIT_TESTS test_mpu_boot)
+
 # --- Valgrind test targets ---
 #
 # The list is derived from the suites registered above, not written out again.
