@@ -86,17 +86,31 @@ static const eos_multicore_ops_t mock_mc_ops = {
  * can be failed independently without building and signing a real image. */
 
 #define AMP_SLOT_A_ADDR   0x10000u
+#define AMP_SLOT_A_SIZE   0x10000u
 #define AMP_IMAGE_ENTRY   0x20000u
 
+/* Device anti-rollback floor. The stub image below carries no TLV area, so
+ * its authenticated counter reads as 0: any floor above 0 refuses it. */
+static uint32_t sim_rollback_floor;
+
+static int sim_monotonic_read(uint32_t *value)
+{
+    *value = sim_rollback_floor;
+    return EOS_OK;
+}
+
 static const eos_board_ops_t sim_board_ops = {
-    .slot_a_addr = AMP_SLOT_A_ADDR,
-    .slot_a_size = 0x10000u,
+    .slot_a_addr    = AMP_SLOT_A_ADDR,
+    .slot_a_size    = AMP_SLOT_A_SIZE,
+    .monotonic_read = sim_monotonic_read,
 };
 
 static int      parse_result;
 static int      integrity_result;
 static int      signature_result;
 static uint32_t image_entry_addr;
+static uint32_t image_payload_size;
+static int      integrity_calls;
 
 int eos_image_parse_header(uint32_t addr, eos_image_header_t *out)
 {
@@ -106,11 +120,13 @@ int eos_image_parse_header(uint32_t addr, eos_image_header_t *out)
     memset(out, 0, sizeof(*out));
     out->magic      = EOS_IMG_MAGIC;
     out->entry_addr = image_entry_addr;
+    out->image_size = image_payload_size;
     return EOS_OK;
 }
 
 int eos_image_verify_integrity(const eos_image_header_t *hdr, uint32_t addr)
 {
+    integrity_calls++;
     if (!hdr || addr != AMP_SLOT_A_ADDR) return EOS_ERR_INVALID;
     return integrity_result;
 }
@@ -130,6 +146,9 @@ static void mc_setup(void)
     integrity_result = EOS_OK;
     signature_result = EOS_OK;
     image_entry_addr = AMP_IMAGE_ENTRY;
+    image_payload_size = 0;
+    integrity_calls  = 0;
+    sim_rollback_floor = 0;
     eos_hal_init(&sim_board_ops);
     eos_multicore_init(&mock_mc_ops);
 }
@@ -311,6 +330,31 @@ TEST(test_amp_refuses_an_entry_addr_the_image_does_not_name)
     ASSERT(mock_start_count == 0);
 }
 
+/* An image that declares more bytes than its slot holds must be refused
+ * before integrity verification hashes past the end of the slot, the same
+ * order stage1/jump_app.c uses. */
+TEST(test_amp_refuses_an_image_larger_than_its_slot)
+{
+    mc_setup();
+    image_payload_size = AMP_SLOT_A_SIZE + 1u;
+    eos_core_config_t cfg = amp_cfg();
+    ASSERT(eos_multicore_start(&cfg) == EOS_ERR_INVALID);
+    ASSERT(integrity_calls == 0);
+    ASSERT(mock_start_count == 0);
+}
+
+/* A genuinely signed image below the device's anti-rollback floor is a
+ * downgrade the primary jump refuses; a secondary core must refuse it too. */
+TEST(test_amp_refuses_an_image_below_the_rollback_floor)
+{
+    mc_setup();
+    sim_rollback_floor = 1;
+    eos_core_config_t cfg = amp_cfg();
+    ASSERT(eos_multicore_start(&cfg) == EOS_ERR_ANTI_ROLLBACK);
+    ASSERT(mock_start_count == 0);
+    ASSERT(mock_states[1] != EOS_CORE_STATE_RUNNING);
+}
+
 /* The wrapper derives entry_addr from the same header, so it inherits every
  * check above rather than carrying its own copy of them. */
 TEST(test_amp_wrapper_refuses_a_failed_signature)
@@ -341,6 +385,8 @@ int main(void)
     run_test_amp_refuses_a_failed_integrity_check();
     run_test_amp_refuses_an_entry_addr_the_image_does_not_name();
     run_test_amp_wrapper_refuses_a_failed_signature();
+    run_test_amp_refuses_an_image_larger_than_its_slot();
+    run_test_amp_refuses_an_image_below_the_rollback_floor();
 
     printf("\n%d/%d tests passed\n", tests_passed, tests_run);
     return (tests_passed == tests_run) ? 0 : 1;
