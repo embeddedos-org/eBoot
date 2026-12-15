@@ -42,6 +42,12 @@ import hashlib
 import os
 import struct
 import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+# The bootloader's size and entry-range rules, shared with imgpack so the two
+# tools cannot drift apart from each other or from eos_image_parse_header().
+from imgpack import validate_image_layout  # noqa: E402
 
 # Image header constants (must match eos_image.h)
 EOS_IMG_MAGIC = 0x454F5349    # "EOSI" (matches eos_types.h)
@@ -252,6 +258,16 @@ def cmd_sign(args):
     entry = getattr(args, 'entry', 0x08020000)
     load = getattr(args, 'load', 0x08020000)
 
+    # core/image_verify.c eos_image_parse_header() refuses an empty or
+    # over-16-MiB payload and an entry point outside [load, load + size).
+    # Signing such an image produced an artifact that looked finished and
+    # could never boot.
+    try:
+        validate_image_layout(len(payload), load, entry)
+    except ValueError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
+
     # Build the header with a zeroed signature, sign its prefix, then splice
     # the signature in. Signing the header rather than payload_hash alone binds
     # image_size, load_addr, entry_addr and flags to the signature, so none of
@@ -320,9 +336,13 @@ def cmd_verify(args):
         print(f"FAIL: Bad magic 0x{magic:08X} (expected 0x{EOS_IMG_MAGIC:08X})")
         sys.exit(1)
 
+    hdr_version = struct.unpack('<H', image[4:6])[0]
     hdr_size = struct.unpack('<H', image[6:8])[0]
     img_size = struct.unpack('<I', image[8:12])[0]
+    load_addr = struct.unpack('<I', image[12:16])[0]
+    entry_addr = struct.unpack('<I', image[16:20])[0]
     version = struct.unpack('<I', image[20:24])[0]
+    flags = struct.unpack('<I', image[24:28])[0]
     stored_hash = image[28:60]
     sig_type = image[60]
     sig_len = image[61]
@@ -334,6 +354,31 @@ def cmd_verify(args):
     # the TLV area follows the payload.
     if hdr_size != EOS_IMG_STRUCT_SIZE:
         print(f'FAIL: hdr_size is {hdr_size}, expected {EOS_IMG_STRUCT_SIZE}')
+        sys.exit(1)
+
+    # The checks below are the ones the bootloader applies before it trusts
+    # anything in the header (eos_image_parse_header, eos_image_verify_
+    # integrity, eos_image_verify_signature). Without them this command
+    # printed VERIFIED for images the device refuses.
+    if hdr_version == 0 or hdr_version > EOS_HDR_VERSION:
+        print(f'FAIL: hdr_version {hdr_version} is not supported '
+              f'(1..{EOS_HDR_VERSION})')
+        sys.exit(1)
+
+    try:
+        validate_image_layout(img_size, load_addr, entry_addr)
+    except ValueError as e:
+        print(f'FAIL: {e}')
+        sys.exit(1)
+
+    if not flags & IMG_FLAG_HASH_SHA256:
+        print('FAIL: HASH_SHA256 flag is clear, so the bootloader would '
+              'check hash[] as a CRC32')
+        sys.exit(1)
+
+    if sig_type != SIG_TYPE_ED25519 or sig_len != EOS_SIG_MAX_SIZE:
+        print(f'FAIL: sig_type {sig_type} / sig_len {sig_len}, expected '
+              f'Ed25519 ({SIG_TYPE_ED25519}) / {EOS_SIG_MAX_SIZE}')
         sys.exit(1)
 
     payload_offset = EOS_IMG_STRUCT_SIZE
