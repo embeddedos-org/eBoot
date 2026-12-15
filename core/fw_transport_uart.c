@@ -234,6 +234,7 @@ static int xmodem_receive(eos_fw_transport_t *tp, eos_fw_update_ctx_t *ctx)
 {
     uint32_t timeout = tp->timeout_ms ? tp->timeout_ms : 60000;
     uint8_t expected_blk = 1;
+    bool have_block = false;
 
     /* Request CRC mode */
     uint8_t c = XMODEM_CRC;
@@ -268,8 +269,17 @@ static int xmodem_receive(eos_fw_transport_t *tp, eos_fw_update_ctx_t *ctx)
         rc = eos_hal_uart_recv(block, XMODEM_BLOCK_SIZE + 2, timeout);
         if (rc != EOS_OK) return rc;
 
+        /* A sender that missed our ACK retransmits the previous block. It
+         * must be ACKed again, not NAKed: a NAK asks for the same block once
+         * more, so the sender would repeat it until its retry limit and
+         * abort the transfer. The YMODEM path below does the same. */
+        bool duplicate = have_block &&
+                         blk_hdr[0] == (uint8_t)(expected_blk - 1u) &&
+                         blk_hdr[1] == (uint8_t)(~blk_hdr[0]);
+
         /* Verify block number */
-        if (blk_hdr[0] != expected_blk || blk_hdr[1] != (uint8_t)(~expected_blk)) {
+        if (!duplicate &&
+            (blk_hdr[0] != expected_blk || blk_hdr[1] != (uint8_t)(~expected_blk))) {
             c = XMODEM_NAK;
             eos_hal_uart_send(&c, 1);
             continue;
@@ -283,6 +293,14 @@ static int xmodem_receive(eos_fw_transport_t *tp, eos_fw_update_ctx_t *ctx)
         if (received_crc != computed_crc) {
             c = XMODEM_NAK;
             eos_hal_uart_send(&c, 1);
+            continue;
+        }
+
+        /* Already written: acknowledge it, but do not write it twice. */
+        if (duplicate) {
+            c = XMODEM_ACK;
+            eos_hal_uart_send(&c, 1);
+            eos_hal_watchdog_feed();
             continue;
         }
 
@@ -309,6 +327,7 @@ static int xmodem_receive(eos_fw_transport_t *tp, eos_fw_update_ctx_t *ctx)
         c = XMODEM_ACK;
         eos_hal_uart_send(&c, 1);
         expected_blk++;
+        have_block = true;
         eos_hal_watchdog_feed();
     }
 

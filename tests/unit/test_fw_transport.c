@@ -818,6 +818,50 @@ TEST(test_xmodem_eot_before_container_is_complete_is_rejected)
     ASSERT(eos_fw_update_finalize(&ctx, EOS_UPGRADE_TEST) == EOS_ERR_INVALID);
 }
 
+/*
+ * A sender that misses the receiver's ACK retransmits the same block. The
+ * receiver used to NAK it as out of sequence, and a NAK asks for that same
+ * block again, so the sender repeated it until its retry limit and aborted
+ * the transfer. The duplicate must be ACKed and not written a second time,
+ * on a middle block and on the final block alike.
+ */
+TEST(test_xmodem_duplicate_block_is_acked_not_written_twice)
+{
+    eos_fw_update_ctx_t ctx;
+
+    build_container();
+    push_block(1, &container[0], BLOCK);
+    push_block(1, &container[0], BLOCK);         /* retransmission of block 1 */
+    push_block(2, &container[BLOCK], BLOCK);
+    push_block(3, &container[2 * BLOCK], BLOCK);
+    push_block(4, &container[3 * BLOCK], CONT_LEN - 3 * BLOCK);
+    push_block(4, &container[3 * BLOCK], CONT_LEN - 3 * BLOCK); /* final block again */
+    rx_push_byte(XM_EOT);
+
+    ASSERT(run_xmodem(&ctx) == EOS_OK);
+    ASSERT(!tx_contains(XM_NAK));
+    ASSERT(!tx_contains(XM_CAN));
+    ASSERT(memcmp(&sim_flash[SIM_SLOT_B_ADDR], container, CONT_LEN) == 0);
+    ASSERT(eos_fw_update_bytes_wanted(&ctx) == 0);
+    ASSERT(eos_fw_update_finalize(&ctx, EOS_UPGRADE_TEST) == EOS_OK);
+}
+
+/* Before any block has been accepted there is no previous block, so a block
+ * numbered 0 is out of sequence and must still be NAKed, not ACKed. */
+TEST(test_xmodem_block_zero_before_first_block_is_nakd)
+{
+    eos_fw_update_ctx_t ctx;
+
+    build_container();
+    push_block(0, &container[0], BLOCK);
+    push_container_blocks();
+    rx_push_byte(XM_EOT);
+
+    ASSERT(run_xmodem(&ctx) == EOS_OK);
+    ASSERT(tx_contains(XM_NAK));
+    ASSERT(memcmp(&sim_flash[SIM_SLOT_B_ADDR], container, CONT_LEN) == 0);
+}
+
 /* ================================================================
  * Raw length-prefixed transport
  * ================================================================ */
@@ -927,6 +971,8 @@ int main(void)
     run_test_xmodem_padded_final_block_completes_and_finalizes();
     run_test_xmodem_data_block_after_container_is_rejected();
     run_test_xmodem_eot_before_container_is_complete_is_rejected();
+    run_test_xmodem_duplicate_block_is_acked_not_written_twice();
+    run_test_xmodem_block_zero_before_first_block_is_nakd();
     run_test_raw_valid_transfer_is_written();
     run_test_raw_transfer_shorter_than_container_is_rejected();
     run_test_raw_oversized_length_is_rejected();
