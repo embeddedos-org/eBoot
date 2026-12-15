@@ -24,7 +24,9 @@ before being searched.
 usage: check_no_dev_anchor.py [BUILD_DIR ...]      (default: build)
 
 Exit 0 and print one line when nothing under the directories embeds the key.
-Print one ::error per hit and exit 1 otherwise.
+Print one ::error per hit and exit 1 otherwise. A directory that does not
+exist, or that holds no file with a scanned suffix, is also exit 1: a scan
+that read nothing has not shown the key is absent.
 """
 
 import pathlib
@@ -133,24 +135,42 @@ def images_of(path):
     return [path.read_bytes()]
 
 
-def scan(roots):
-    hits, undecodable = [], []
+def artifacts(roots):
+    """Every file under roots whose suffix the scan reads."""
     for root in roots:
         for p in sorted(pathlib.Path(root).rglob("*")):
             # Case-folded: a .BIN or .HEX artifact is the same artifact, and
             # skipping it would report it clean without having read it.
-            if not p.is_file() or p.suffix.lower() not in SUFFIXES:
-                continue
-            try:
-                if any(DEV_KEY in img for img in images_of(p)):
-                    hits.append(str(p))
-            except (ValueError, UnicodeDecodeError, IndexError, struct.error) as e:
-                undecodable.append((str(p), f"{type(e).__name__}: {e}"))
+            if p.is_file() and p.suffix.lower() in SUFFIXES:
+                yield p
+
+
+def scan(roots):
+    hits, undecodable = [], []
+    for p in artifacts(roots):
+        try:
+            if any(DEV_KEY in img for img in images_of(p)):
+                hits.append(str(p))
+        except (ValueError, UnicodeDecodeError, IndexError, struct.error) as e:
+            undecodable.append((str(p), f"{type(e).__name__}: {e}"))
     return hits, undecodable
 
 
 def main(argv):
     roots = argv[1:] or ["build"]
+    # A root that does not exist, or holds no artifact, is a scan that read
+    # nothing. rglob over a missing directory yields nothing, so this used to
+    # print "no artifact ... contains the development key" and exit 0 -- a
+    # renamed build directory or a job that built nothing passed the gate.
+    missing = [r for r in roots if not pathlib.Path(r).is_dir()]
+    for r in missing:
+        print(f"::error::{r} is not a directory, so nothing under it was scanned")
+    if missing:
+        return 1
+    if next(artifacts(roots), None) is None:
+        print(f"::error::no artifact under {', '.join(roots)} has a scanned suffix "
+              f"({' '.join(sorted(SUFFIXES))}), so nothing was scanned")
+        return 1
     hits, undecodable = scan(roots)
     for h in hits:
         print(f"::error file={h}::embeds the development trust anchor")
