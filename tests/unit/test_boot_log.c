@@ -438,6 +438,64 @@ static void test_entry_layout_is_stable(void)
     ASSERT(LOG_BYTES <= EOS_BOOT_LOG_SECTOR_SIZE);
 }
 
+/* init() alone only makes the head right at the instant it runs. One read
+ * that fails during that walk leaves an erased slot with written slots after
+ * it, and a later boot -- for which the slot reads fine -- opens in that
+ * hole. Without a seek before each append, the append after the hole is
+ * filled lands on the entry the earlier boot wrote and programs a second
+ * record over it: the #254 collision this file exists to prevent, reached a
+ * different way. */
+static void test_append_does_not_march_into_entries_after_a_skipped_hole(void)
+{
+    eos_boot_log_entry_t entry;
+
+    nor_program_event(0, EOS_LOG_BOOT_START, 0);
+    nor_program_event(1, EOS_LOG_RECOVERY_ENTER, 0);
+
+    /* Boot A: the read of slot 2 fails, so the walk steps over it and the
+     * log opens at 3. Slot 2 is left erased with slot 3 written after it. */
+    fail_read_number = 1;
+    eos_boot_log_init(2);
+    ASSERT(eos_boot_log_get_head() == 3);
+    fail_read_number = 0;
+    eos_boot_log_append(EOS_LOG_BOOT_START, EOS_SLOT_A, 0xAAAA);
+    ASSERT(eos_boot_log_get_head() == 4);
+
+    /* Boot B: the control block never saved, so the persisted head is still
+     * 2, and slot 2 now reads as the erased slot it is. */
+    eos_boot_log_init(2);
+    ASSERT(eos_boot_log_get_head() == 2);
+
+    eos_boot_log_append(EOS_LOG_BOOT_START, EOS_SLOT_A, 0xB001);
+
+    /* The hole is filled; the next append must not take slot 3. */
+    eos_boot_log_append(EOS_LOG_RECOVERY_ENTER, EOS_SLOT_A, 0xB002);
+
+    ASSERT(eos_boot_log_read(3, &entry) == EOS_OK);
+    ASSERT(entry.event == EOS_LOG_BOOT_START);
+    ASSERT(entry.detail == 0xAAAA);
+
+    /* It went to the first erased slot after it, and the head followed. */
+    ASSERT(eos_boot_log_read(4, &entry) == EOS_OK);
+    ASSERT(entry.event == EOS_LOG_RECOVERY_ENTER);
+    ASSERT(entry.detail == 0xB002);
+    ASSERT(eos_boot_log_get_head() == 5);
+}
+
+/* The seek must not make a full ring unwritable: with nothing erased the
+ * walk comes back round and the append happens where it always did. */
+static void test_append_on_a_full_ring_still_writes_at_the_head(void)
+{
+    for (uint32_t i = 0; i < EOS_BOOT_LOG_MAX; i++)
+        nor_program_event(i, EOS_LOG_BOOT_START, i);
+
+    eos_boot_log_init(9);
+    ASSERT(eos_boot_log_get_head() == 9);
+
+    eos_boot_log_append(EOS_LOG_CONFIRM, EOS_SLOT_A, 777);
+    ASSERT(eos_boot_log_get_head() == 10);
+}
+
 int main(void)
 {
     printf("=== eBootloader Boot Log Tests ===\n");
@@ -459,6 +517,8 @@ int main(void)
     RUN(test_init_keeps_the_persisted_head_when_the_log_cannot_be_read);
     RUN(test_init_walks_past_a_written_slot_that_cannot_be_read);
     RUN(test_init_walks_from_the_persisted_head_not_from_slot_zero);
+    RUN(test_append_does_not_march_into_entries_after_a_skipped_hole);
+    RUN(test_append_on_a_full_ring_still_writes_at_the_head);
     RUN(test_entry_layout_is_stable);
     printf("\n%d/%d tests passed\n", tests_passed, tests_run);
     return 0;

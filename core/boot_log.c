@@ -34,6 +34,28 @@ static bool log_slot_is_erased(uint32_t index)
            0xFFFFFFFFu;
 }
 
+/* Move the head to the first erased slot at or after it, walking at most once
+ * round the ring. A slot that cannot be read is walked past like a written
+ * one: "cannot read" is not "erased". When no slot is erased the walk comes
+ * back round and leaves the head where it started, so a full ring still
+ * appends where it always did.
+ *
+ * Both entry points need this, not just init. init() runs once per boot, so
+ * on its own it only makes the head correct at that instant: if the walk
+ * steps over an unreadable slot, that slot is left erased with written slots
+ * after it, and a later boot -- for which the slot reads fine -- opens in
+ * that hole. The appends after it then march straight into the entries the
+ * first boot wrote. Seeking before each append closes that, and costs one
+ * read of an already-erased slot in the ordinary case. */
+static void log_seek_erased_slot(void)
+{
+    for (uint32_t walked = 0; walked < EOS_BOOT_LOG_MAX; walked++) {
+        if (log_slot_is_erased(log_head))
+            return;
+        log_head = (log_head + 1) % EOS_BOOT_LOG_MAX;
+    }
+}
+
 void eos_boot_log_init(uint32_t head)
 {
     log_head = head % EOS_BOOT_LOG_MAX;
@@ -54,11 +76,7 @@ void eos_boot_log_init(uint32_t head)
      * written one, so one failed read does not put the head on an entry;
      * a log that cannot be read at all costs 32 failed reads and opens at
      * the persisted head. */
-    for (uint32_t walked = 0; walked < EOS_BOOT_LOG_MAX; walked++) {
-        if (log_slot_is_erased(log_head))
-            break;
-        log_head = (log_head + 1) % EOS_BOOT_LOG_MAX;
-    }
+    log_seek_erased_slot();
 }
 
 void eos_boot_log_append(uint32_t event, uint32_t slot, uint32_t detail)
@@ -69,6 +87,11 @@ void eos_boot_log_append(uint32_t event, uint32_t slot, uint32_t detail)
     const eos_board_ops_t *ops = eos_hal_get_ops();
     if (!ops)
         return;
+
+    /* An earlier boot may have left an erased hole before entries it wrote
+     * (see log_seek_erased_slot). Filling the hole must not then advance onto
+     * those entries and program a second record over them without an erase. */
+    log_seek_erased_slot();
 
     eos_boot_log_entry_t entry;
     entry.timestamp = eos_hal_get_tick_ms();
