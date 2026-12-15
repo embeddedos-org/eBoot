@@ -272,6 +272,12 @@ class RecoveryClient:
         challenge = response[1:]
         response_digest = hashlib.sha256(challenge + shared_secret).digest()
 
+        # The device answers the first AUTH packet with the challenge and goes
+        # back to its command loop; it reads the 32-byte response only after a
+        # second AUTH packet (core/recovery.c, tests/unit/test_recovery.c
+        # script_auth). Writing the digest bare made the device parse it as
+        # four 8-byte command packets, so authentication never succeeded.
+        self._send_packet(CMD_AUTH)
         self.ser.write(response_digest)
 
         if self._read_ack():
