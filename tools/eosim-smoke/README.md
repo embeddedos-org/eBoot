@@ -1,7 +1,7 @@
 # EoSim smoke firmware
 
 A 16-byte ARM32 image for the EoSim native engine, used by the
-`real-firmware` job in `.github/workflows/eosim-sanity.yml`
+`real-firmware` job in `.github/workflows/scheduled.yml`
 (eBoot#147: the sanity gate must execute real firmware, not just assert
 the no-firmware contract).
 

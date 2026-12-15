@@ -42,29 +42,57 @@ REQUIRED_CHECKS = {
     # gated rather than excused. Listing it here does not enforce it:
     # this table is what a maintainer types into branch protection, and
     # master has no required status checks today
-    # (embeddedos-org/eos#448).
-    "linked-issue.yml": "Linked Issue Gate",
+    # (embeddedos-org/eos#448). linked-issue.yml is now part of
+    # pr-policy.yml, unchanged.
+    "pr-policy.yml": "Linked Issue Gate",
 }
 
 NO_GATE = {
-    "auto-assign.yml":
-        "assigns a reviewer; it verifies nothing, so requiring it would block "
-        "merges on a housekeeping step",
     "codeql.yml":
         "already reports a single stable name, `CodeQL`, which should be "
         "required directly rather than wrapped in a gate",
-    "book-build.yml":
+    # Was book-build.yml's entry; docs.yml also holds the Pages deploy and
+    # the promo video, which never run on a pull request.
+    "docs.yml":
         "builds documentation; a docs failure should not block a code merge",
-    "build.yml":
-        "produces `Host Build & Tests` and the cross-compile legs under "
-        "stable names that can be required directly; wrapping them adds a "
-        "layer without adding coverage",
-    "simulation-test.yml":
-        "its `Simulation Gate` job tests only needs.simulate.result and then "
-        "prints 'All simulation checks passed', so a red or skipped "
-        "cross-platform leg passes it. Requiring it today would assert more "
-        "than it checks -- fixed below rather than excused",
 }
+
+# The org allows a fixed set of workflow files (governance/workflows.json in
+# embeddedos-org/.github), so jobs that used to be separate pull-request
+# workflows now live in ci.yml. `CI Gate` covered ci.yml's own jobs before the
+# merge and still covers exactly those; these jobs stay outside it, each for
+# the reason its workflow was outside it before.
+_BUILD_YML = (
+    "was build.yml: produces `Host Build & Tests` and the cross-compile legs "
+    "under stable names that can be required directly; wrapping them adds a "
+    "layer without adding coverage")
+_SIMULATION_TEST_YML = (
+    "was simulation-test.yml, which `CI Gate` never covered; its own "
+    "`Simulation Gate` job aggregates the simulation jobs (and iterates "
+    "toJSON(needs), see test_no_aggregating_gate_ignores_part_of_its_needs)")
+OUTSIDE_THE_GATE = {
+    "test-host": _BUILD_YML,
+    "build-build-arm": _BUILD_YML,
+    "lint": _BUILD_YML,
+    "build-r5": _BUILD_YML,
+    "simulate": _SIMULATION_TEST_YML,
+    "cross-platform": _SIMULATION_TEST_YML,
+    "sanity-gate": _SIMULATION_TEST_YML,
+    "notify-dependents":
+        "was cross-repo-dispatch.yml: runs on pushes to master only, so on a "
+        "pull request it is skipped, and the gate fails on a skipped job",
+    "workflow-guard":
+        "the org's workflow-allowlist check; it reports under its own name "
+        "and is skipped on pull_request_review runs, which is exactly the "
+        "run that starts the gate after an approval -- inside the gate it "
+        "would fail every approved pull request",
+}
+
+#: The CI/CD approval gate. On a pull request, every job in these files except
+#: the review-stage ones waits for an approving review.
+APPROVAL_JOB = "approval"
+GATED_FILES = ("ci.yml", "codeql.yml", "docs.yml")
+REVIEW_STAGE_JOBS = {"workflow-guard"}
 
 
 def _load(path):
@@ -126,18 +154,33 @@ def test_gate_display_name_is_pinned(jobs):
 
 def test_gate_runs_even_when_an_earlier_job_fails(jobs):
     condition = str(jobs[GATE_ID].get("if", "")).strip()
-    assert condition == "always()", (
-        "the gate needs `if: always()`. Without it the gate is skipped when an "
-        "earlier job fails, and a skipped required check never reports -- the "
-        "pull request waits for a status that never arrives instead of showing "
-        "a failure"
+    assert re.match(r"always\(\)(\s|$)", condition), (
+        "the gate's `if:` must start with `always()`. Without it the gate is "
+        "skipped when an earlier job fails, and a skipped required check never "
+        "reports -- the pull request waits for a status that never arrives "
+        "instead of showing a failure"
     )
+    # always() is ANDed only with the approval gate and the events the
+    # workflow's own jobs run on -- nothing that looks at a job result.
+    assert not re.search(r"\b(success|failure|cancelled)\(\)|\.result\b", condition), (
+        "the gate's `if:` must not depend on an earlier job's result"
+    )
+
+
+def test_gate_waits_for_approval(jobs):
+    """On a pull request the gate runs only once CI/CD is approved; before
+    that every job it needs is skipped, and always() would turn that into a
+    red gate on every unreviewed pull request."""
+    gate = jobs[GATE_ID]
+    assert APPROVAL_JOB in gate.get("needs", [])
+    assert "needs.approval.outputs.approved == 'true'" in str(gate.get("if", ""))
 
 
 def test_gate_covers_every_job_that_runs_on_a_pull_request(jobs):
     expected = {
         name for name, job in jobs.items()
         if name != GATE_ID and not _only_runs_on_tags(job)
+        and name not in OUTSIDE_THE_GATE
     }
     declared = set(jobs[GATE_ID].get("needs", []))
 
@@ -156,13 +199,86 @@ def test_jobs_left_out_of_the_gate_are_genuinely_tag_only(jobs):
     """Excluding a job from the gate must be justified, not just convenient."""
     declared = set(jobs[GATE_ID].get("needs", []))
     for name, job in jobs.items():
-        if name == GATE_ID or name in declared:
+        if name == GATE_ID or name in declared or name in OUTSIDE_THE_GATE:
             continue
         assert _only_runs_on_tags(job), (
             f"job {name!r} is not in the gate and is not tag-only; either add "
-            f"it to `needs` or give it an `if:` that explains why it cannot run "
-            f"on a pull request"
+            f"it to `needs`, give it an `if:` that explains why it cannot run "
+            f"on a pull request, or list it in OUTSIDE_THE_GATE with the reason"
         )
+
+
+def test_outside_the_gate_lists_only_real_jobs_outside_it(jobs):
+    """A stale entry would excuse a job that no longer exists -- or one that
+    has since joined the gate, which makes the reason false."""
+    declared = set(jobs[GATE_ID].get("needs", []))
+    assert not set(OUTSIDE_THE_GATE) - set(jobs), (
+        f"OUTSIDE_THE_GATE names jobs ci.yml does not have: "
+        f"{sorted(set(OUTSIDE_THE_GATE) - set(jobs))}")
+    assert not set(OUTSIDE_THE_GATE) & declared, (
+        f"these jobs are in the gate and also excused from it: "
+        f"{sorted(set(OUTSIDE_THE_GATE) & declared)}")
+
+
+# ---- the CI/CD approval gate ------------------------------------------------
+#
+# "Only Approved PR's should go for CICD": on a pull request, every CI/CD job
+# waits for an approving review; only review-stage checks (pr-policy.yml and
+# workflow-guard) run before it. A job reaches the gate either by needing
+# `approval` and testing its output, or by needing another gated job.
+
+
+def _needs(job):
+    needs = job.get("needs", [])
+    return [needs] if isinstance(needs, str) else list(needs)
+
+
+def _gated(jobs, name, seen=()):
+    job = jobs[name]
+    cond = str(job.get("if", ""))
+    if APPROVAL_JOB in _needs(job) and "needs.approval.outputs.approved == 'true'" in cond:
+        return True
+    # A job that tests always()/!cancelled() runs whatever its needs did, so
+    # it must test the approval itself.
+    if re.search(r"always\(\)|cancelled\(\)", cond):
+        return False
+    return any(n not in seen and _gated(jobs, n, seen + (name,)) for n in _needs(job))
+
+
+@pytest.mark.parametrize("filename", GATED_FILES)
+def test_every_ci_cd_job_waits_for_approval(filename):
+    doc = _load(WORKFLOWS_DIR / filename)
+    jobs = doc["jobs"]
+    approval = jobs.get(APPROVAL_JOB)
+    assert approval, f"{filename} has no {APPROVAL_JOB!r} job"
+    assert approval.get("uses", "").startswith(
+        "embeddedos-org/.github/.github/workflows/reusable-approval-gate.yml@")
+    # A called workflow cannot exceed its caller's token; the gate reads reviews.
+    assert approval.get("permissions") == {"contents": "read", "pull-requests": "read"}
+    ungated = [name for name in jobs
+               if name != APPROVAL_JOB and name not in REVIEW_STAGE_JOBS
+               and not _gated(jobs, name)]
+    assert not ungated, (
+        f"{filename}: these jobs do not wait for an approving review on a pull "
+        f"request: {ungated}")
+
+
+@pytest.mark.parametrize("filename", GATED_FILES)
+def test_an_approving_review_starts_the_gated_jobs(filename):
+    on = _load(WORKFLOWS_DIR / filename)
+    on = on.get("on", on.get(True))
+    assert on.get("pull_request_review") == {"types": ["submitted"]}, (
+        f"{filename}: without pull_request_review the approval itself starts "
+        f"nothing, and an approved pull request waits for its next push")
+
+
+def test_workflow_guard_runs_on_every_pull_request():
+    jobs = _load(WORKFLOW)["jobs"]
+    guard = jobs["workflow-guard"]
+    assert guard["uses"].startswith(
+        "embeddedos-org/.github/.github/workflows/reusable-workflow-guard.yml@")
+    assert str(guard.get("if")) == "github.event_name != 'pull_request_review'"
+    assert "needs" not in guard
 
 
 def test_every_pull_request_workflow_is_accounted_for():
@@ -218,9 +334,9 @@ def test_no_aggregating_gate_ignores_part_of_its_needs():
                 continue
 
             # Only jobs that *adjudicate*. A job that writes a step summary
-            # and never claims a verdict -- book-build.yml's `summary` -- is
-            # reporting, not gating, and holding it to this rule would be
-            # noise. The tell is that it either fails the run or asserts that
+            # and never claims a verdict -- docs.yml's `summary`, once
+            # book-build.yml's -- is reporting, not gating, and holding it to
+            # this rule would be noise. The tell is that it either fails the run or asserts that
             # everything passed.
             gates = "exit 1" in script or re.search(
                 r"(all .*(check|test|job)s? .*(passed|succeeded))", script, re.I)

@@ -1,28 +1,94 @@
 name: CI — eBoot
 
-on:
-  push:
-    branches: [master, main, develop]
-    tags: ["v*"]
-  pull_request:
-    branches: [master, main]
-
+# Every push and pull-request check for this repository: build, test,
+# cross-compile, static analysis, fuzz-harness build, simulation, the CI Gate,
+# the tag-only GitHub release that needs those builds, the cross-repo dispatch
+# on master, and the workflow guard.
+#
+# governance/workflows.json in embeddedos-org/.github limits this repository to
+# a fixed set of workflow files; add a job to an existing file instead of
+# adding a file.
+#
+# Pull requests get CI/CD only after review. On a pull request only the
+# workflow guard (and pr-policy.yml) runs until the pull request has an
+# approving review from a maintainer or a trusted review bot
+# (embeddedos-org/.github reusable-approval-gate.yml); the approval itself
+# (pull_request_review) then starts the CI/CD jobs, and later pushes to an
+# approved pull request run them again. Push, tag, schedule and manual runs
+# are not gated.
+#
+# Each job keeps the events it had before it moved here, through its `if:`:
+#   * ci.yml's own jobs: pushes to master, main, develop and v* tags; pull
+#     requests into master or main.
+#   * build.yml's jobs: pushes to master or main; pull requests into master
+#     or main.
+#   * simulation-test.yml's jobs: pushes to master; pull requests into
+#     master; the 03:00 UTC schedule; manual runs.
+#   * cross-repo-dispatch.yml's job: pushes to master.
+# github.base_ref is empty on pull_request_review events, so conditions read
+# github.event.pull_request.base.ref instead.
+#
+# Concurrency is per job: simulation-test.yml never cancelled a running
+# simulation (cancel-in-progress: false) while ci.yml and build.yml cancelled
+# superseded runs, and one workflow-level group cannot do both. Each job keeps
+# its old setting. env is per job for the same reason.
+#
+# Was ci.yml's workflow-level concurrency comment (the group is now on each
+# of ci.yml's own jobs, as ci-<ref>-<job>):
 # Every other workflow in this repo declares a concurrency group; ci.yml,
 # the heaviest one, did not. Pushing twice to a PR left the earlier run
 # queued, and both competed for the same scarce windows/macos runners --
 # three superseded runs sat ahead of the current one for over an hour.
 # cancel-in-progress because a superseded commit's result is not wanted.
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
-env:
-  BUILD_TYPE: Release
+on:
+  push:
+    branches: [master, main, develop]
+    tags: ["v*"]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  pull_request_review:
+    types: [submitted]
+  schedule:
+    # Was simulation-test.yml.
+    - cron: '0 3 * * *'
+  workflow_dispatch:
 
 jobs:
+  # CI/CD gate: 'true' for every non-pull-request event, and for a pull
+  # request with an approving review (embeddedos-org/.github
+  # scripts/check_pr_approval.py). Every CI/CD job below depends on it.
+  approval:
+    if: github.event_name != 'pull_request_review' || github.event.review.state == 'approved'
+    # The gate reads the pull request's reviews; a called workflow cannot
+    # have more permissions than its caller grants.
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: embeddedos-org/.github/.github/workflows/reusable-approval-gate.yml@master
+
+  # Org policy: fails when .github/workflows/ holds a file that
+  # governance/workflows.json in embeddedos-org/.github does not allow.
+  # Runs on every pull request, approved or not, and on every push; not
+  # again for a review.
+  workflow-guard:
+    uses: embeddedos-org/.github/.github/workflows/reusable-workflow-guard.yml@master
+
   # ── Unit & Integration Tests ──────────────────────────────────────────────
   test:
     name: Build & Test (Linux x86_64)
+    needs: approval
+    if: >-
+      needs.approval.outputs.approved == 'true'
+      && (
+        github.event_name == 'push'
+        || ((github.event_name == 'pull_request' || github.event_name == 'pull_request_review')
+            && contains(fromJSON('["master","main"]'), github.event.pull_request.base.ref))
+      )
+    concurrency:
+      group: ci-${{ github.ref }}-test${{ github.event_name == 'pull_request_review' && github.event.review.state != 'approved' && format('-review-{0}', github.run_id) || '' }}
+      cancel-in-progress: true
+    env:
+      BUILD_TYPE: Release
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -89,8 +155,14 @@ jobs:
   # ── Cross-compile ARM Cortex-M4 ───────────────────────────────────────────
   build-arm:
     name: Cross-compile ARM Cortex-M4
+    if: needs.approval.outputs.approved == 'true'
+    concurrency:
+      group: ci-${{ github.ref }}-build-arm${{ github.event_name == 'pull_request_review' && github.event.review.state != 'approved' && format('-review-{0}', github.run_id) || '' }}
+      cancel-in-progress: true
+    env:
+      BUILD_TYPE: Release
     runs-on: ubuntu-22.04
-    needs: test
+    needs: [approval, test]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -148,6 +220,19 @@ jobs:
   # a scheduled workflow, not on every pull request.
   fuzz-build:
     name: Fuzz Harness Build
+    needs: approval
+    if: >-
+      needs.approval.outputs.approved == 'true'
+      && (
+        github.event_name == 'push'
+        || ((github.event_name == 'pull_request' || github.event_name == 'pull_request_review')
+            && contains(fromJSON('["master","main"]'), github.event.pull_request.base.ref))
+      )
+    concurrency:
+      group: ci-${{ github.ref }}-fuzz-build${{ github.event_name == 'pull_request_review' && github.event.review.state != 'approved' && format('-review-{0}', github.run_id) || '' }}
+      cancel-in-progress: true
+    env:
+      BUILD_TYPE: Release
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -177,6 +262,19 @@ jobs:
   # ── Static Analysis ───────────────────────────────────────────────────────
   static-analysis:
     name: Static Analysis (cppcheck + clang-tidy)
+    needs: approval
+    if: >-
+      needs.approval.outputs.approved == 'true'
+      && (
+        github.event_name == 'push'
+        || ((github.event_name == 'pull_request' || github.event_name == 'pull_request_review')
+            && contains(fromJSON('["master","main"]'), github.event.pull_request.base.ref))
+      )
+    concurrency:
+      group: ci-${{ github.ref }}-static-analysis${{ github.event_name == 'pull_request_review' && github.event.review.state != 'approved' && format('-review-{0}', github.run_id) || '' }}
+      cancel-in-progress: true
+    env:
+      BUILD_TYPE: Release
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -201,11 +299,12 @@ jobs:
       #
       # --inline-suppr honours the `cppcheck-suppress` comments in the tree.
       # Each sits on the line it covers and states its reason; no finding is
-      # suppressed from here. unmatchedSuppression is: build.yml's lint job
-      # runs a different cppcheck version over the same files, so a comment
-      # one version needs is unmatched for the other. That is scoped to the
-      # one file where it happens, not suppressed wholesale: cppcheck 2.13 in
-      # build.yml reports uninitvar in core/recovery.c, 2.7 here does not.
+      # suppressed from here. unmatchedSuppression is: the lint job below
+      # (was build.yml) runs a different cppcheck version over the same
+      # files, so a comment one version needs is unmatched for the other.
+      # That is scoped to the one file where it happens, not suppressed
+      # wholesale: cppcheck 2.13 in the lint job reports uninitvar in
+      # core/recovery.c, 2.7 here does not.
       - name: cppcheck
         run: |
           set -o pipefail
@@ -224,11 +323,18 @@ jobs:
           path: cppcheck.log
 
   # ── Release ───────────────────────────────────────────────────────────────
+  # Tag pushes only. Stays in this file rather than release.yml because it
+  # needs test and build-arm, and `needs:` cannot reach another workflow.
   release:
     name: Create GitHub Release
+    concurrency:
+      group: ci-${{ github.ref }}-release${{ github.event_name == 'pull_request_review' && github.event.review.state != 'approved' && format('-review-{0}', github.run_id) || '' }}
+      cancel-in-progress: true
+    env:
+      BUILD_TYPE: Release
     runs-on: ubuntu-22.04
-    needs: [test, build-arm]
-    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [approval, test, build-arm]
+    if: needs.approval.outputs.approved == 'true' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     steps:
       - uses: actions/checkout@v4
         with:
@@ -279,14 +385,444 @@ jobs:
   # A non-success result of any kind fails the gate, `skipped` included. A job
   # that did not run did not verify anything, and treating that as a pass is
   # the fail-open shape #38, #59 and #82 removed from the boot path.
+  #
+  # On a pull request the gate waits for approval like every CI/CD job:
+  # before an approving review it is skipped, and the approval run then
+  # runs it. `approval` is in `needs` for that condition and has
+  # succeeded whenever the gate runs. The jobs that came from build.yml,
+  # simulation-test.yml and cross-repo-dispatch.yml stay outside the
+  # gate, as they were before they moved here; so does workflow-guard,
+  # which is skipped on review runs. tests/unit/test_ci_gate.py lists
+  # each with its reason.
   ci-gate:
     name: CI Gate
+    concurrency:
+      group: ci-${{ github.ref }}-ci-gate${{ github.event_name == 'pull_request_review' && github.event.review.state != 'approved' && format('-review-{0}', github.run_id) || '' }}
+      cancel-in-progress: true
+    env:
+      BUILD_TYPE: Release
     runs-on: ubuntu-22.04
-    needs: [test, build-arm, fuzz-build, static-analysis]
-    if: always()
+    needs: [approval, test, build-arm, fuzz-build, static-analysis]
+    if: >-
+      always()
+      && needs.approval.outputs.approved == 'true'
+      && (
+        github.event_name == 'push'
+        || ((github.event_name == 'pull_request' || github.event_name == 'pull_request_review')
+            && contains(fromJSON('["master","main"]'), github.event.pull_request.base.ref))
+      )
     steps:
       - uses: actions/checkout@v4
       - name: Every job in this workflow must have succeeded
         env:
           RESULTS: ${{ toJSON(needs) }}
         run: printf '%s' "$RESULTS" | .github/scripts/ci-gate-check.sh
+
+  # Was build.yml.
+  test-host:
+    name: Host Build & Tests
+    needs: approval
+    if: >-
+      needs.approval.outputs.approved == 'true'
+      && (
+        (github.event_name == 'push' && contains(fromJSON('["refs/heads/master","refs/heads/main"]'), github.ref))
+        || ((github.event_name == 'pull_request' || github.event_name == 'pull_request_review')
+            && contains(fromJSON('["master","main"]'), github.event.pull_request.base.ref))
+      )
+    permissions:
+      contents: read
+    concurrency:
+      group: ci-${{ github.ref }}-test-host${{ github.event_name == 'pull_request_review' && github.event.review.state != 'approved' && format('-review-{0}', github.run_id) || '' }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y cmake gcc g++
+
+      - name: Configure (host, tests enabled)
+        run: cmake -B build -DEBLDR_BUILD_TESTS=ON -DEBLDR_BOARD=none
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Run tests
+        run: ctest --test-dir build --output-on-failure --no-tests=error
+
+  # Was build.yml (job id build-arm, renamed because ci.yml already had a
+  # build-arm job).
+  build-build-arm:
+    name: Cross-compile STM32F4
+    needs: approval
+    if: >-
+      needs.approval.outputs.approved == 'true'
+      && (
+        (github.event_name == 'push' && contains(fromJSON('["refs/heads/master","refs/heads/main"]'), github.ref))
+        || ((github.event_name == 'pull_request' || github.event_name == 'pull_request_review')
+            && contains(fromJSON('["master","main"]'), github.event.pull_request.base.ref))
+      )
+    permissions:
+      contents: read
+    concurrency:
+      group: ci-${{ github.ref }}-build-build-arm${{ github.event_name == 'pull_request_review' && github.event.review.state != 'approved' && format('-review-{0}', github.run_id) || '' }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ARM toolchain
+        run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi
+
+      - name: Configure
+        run: |
+          # A production key, not the dev-key opt-out. With the trust-anchor gate
+          # in place, every other pre-merge job that configures a real board
+          # passes -DEBLDR_ALLOW_DEV_KEY=ON, so the branch a real device takes --
+          # build/generated/production_key.c and the #ifdef EBLDR_PRODUCTION_KEY
+          # half of core/keystore.c -- was first cross-compiled inside release.yml,
+          # when a tag was pushed. A link or section-placement fault in the
+          # generated TU would have surfaced during a release, not a review.
+          # The key is RFC 8032 section 7.1 TEST 2's public key: a genuine curve
+          # point (the configure-time check runs on it), the same fixture the host
+          # tests use, and one whose secret is published -- this job's output
+          # reaches no device. ci.yml's ARM leg still compiles the dev-key branch.
+          cmake -B build-arm \
+            -DCMAKE_SYSTEM_NAME=Generic \
+            -DCMAKE_C_COMPILER=arm-none-eabi-gcc \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DEBLDR_BOARD=stm32f4 \
+            -DEBLDR_PRODUCTION_KEY=3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c \
+            -DCMAKE_C_FLAGS="-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 -specs=nosys.specs"
+
+      - name: Build
+        run: |
+          set -o pipefail
+          cmake --build build-arm --parallel 2>&1 | tee build-arm.log
+
+      # The headroom gate below needs an ELF, so it cannot reach the case
+      # where stage-0 overflows its region outright: that fails at link
+      # time and leaves nothing to measure, and CI would show only the
+      # linker error. This step reads the build log for that error and
+      # prints the same budget and policy the gate would have. `if:
+      # failure()` does not mask anything -- the Build step's own
+      # non-zero status is what fails the job, and this script exits 0.
+      - name: Explain a stage-0 overflow
+        if: failure()
+        run: |
+          python3 tools/check_stage0_size.py \
+            --explain-overflow build-arm.log --min-free 16
+
+      - name: The production-key branch was compiled, not the dev key
+        run: |
+          test -f build-arm/generated/production_key.c
+          # CMake names objects .obj, not .o, when CMAKE_SYSTEM_NAME=Generic;
+          # the first run of this step looked for .o and reported the TU
+          # uncompiled when the build log showed it compiling. Match both.
+          obj=$(find build-arm \( -name 'production_key.c.o' -o -name 'production_key.c.obj' \) | head -1)
+          test -n "$obj" || { echo '::error::generated/production_key.c was not compiled'; exit 1; }
+          # the object must carry the fixture key and must not carry the dev key
+          python3 - "$obj" <<'PY'
+          import sys
+          o = open(sys.argv[1], 'rb').read()
+          fixture = bytes.fromhex('3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c')
+          dev = bytes.fromhex('d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a')
+          assert fixture in o, 'the configured production key is not in the object'
+          assert dev not in o, 'the development key is in the production-key object'
+          print('production_key.c.o carries the fixture key and not the dev key')
+          PY
+
+      - name: Report size
+        run: arm-none-eabi-size build-arm/*.elf 2>/dev/null || true
+
+      # Stage-0 has almost no room in its 16 KiB flash region (12 bytes
+      # free on master at #207 filing, arm-none-eabi-gcc 14.2.1), so a
+      # small change fails to link with `region FLASH overflowed` -- and
+      # the failure mode is a cryptic linker error. Gate the headroom
+      # here instead: the script prints the figure and fails with a
+      # clear message when the free space drops under the 16-byte
+      # minimum. The minimum is the policy, set from the measured
+      # headroom at landing; do not lower it to make a change fit (see
+      # tools/check_stage0_size.py and #207).
+      - name: Gate stage-0 headroom
+        run: |
+          python3 tools/check_stage0_size.py --elf build-arm/ebldr_stage0.elf --min-free 16
+
+  # Was build.yml.
+  lint:
+    name: Static Analysis
+    needs: approval
+    if: >-
+      needs.approval.outputs.approved == 'true'
+      && (
+        (github.event_name == 'push' && contains(fromJSON('["refs/heads/master","refs/heads/main"]'), github.ref))
+        || ((github.event_name == 'pull_request' || github.event_name == 'pull_request_review')
+            && contains(fromJSON('["master","main"]'), github.event.pull_request.base.ref))
+      )
+    permissions:
+      contents: read
+    concurrency:
+      group: ci-${{ github.ref }}-lint${{ github.event_name == 'pull_request_review' && github.event.review.state != 'approved' && format('-review-{0}', github.run_id) || '' }}
+      cancel-in-progress: true
+    # Pinned, not ubuntu-latest: now that this job can fail (#208), an image
+    # refresh that ships a newer cppcheck would otherwise turn master red with
+    # no change in the repository. Bump deliberately.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install cppcheck
+        run: sudo apt-get update && sudo apt-get install -y cppcheck
+
+      # `|| true` after --error-exitcode=1 cancelled it: this step reported
+      # success on any finding. Dropped (#208). The findings it was hiding are
+      # fixed in the same change; --inline-suppr honours the per-line
+      # `cppcheck-suppress` comments, each with its reason.
+      #
+      # unmatchedSuppression: ci.yml's static-analysis job runs cppcheck 2.7
+      # with --enable=all over the same files and reports
+      # knownConditionTrueFalse in these two, where this job's 2.13 with
+      # --enable=warning,style does not. Scoped to those two files rather
+      # than suppressed wholesale.
+      - name: Run cppcheck
+        run: |
+          cppcheck --enable=warning,style --inline-suppr \
+            --suppress=missingIncludeSystem \
+            --suppress=missingInclude \
+            --suppress=unmatchedSuppression:core/bootloader_protect.c \
+            --suppress=unmatchedSuppression:core/debug_lock.c \
+            --error-exitcode=1 \
+            core/ hal/
+
+  # Was build.yml.
+  build-r5:
+    name: Cross-assemble Cortex-R5 stage-0
+    needs: approval
+    if: >-
+      needs.approval.outputs.approved == 'true'
+      && (
+        (github.event_name == 'push' && contains(fromJSON('["refs/heads/master","refs/heads/main"]'), github.ref))
+        || ((github.event_name == 'pull_request' || github.event_name == 'pull_request_review')
+            && contains(fromJSON('["master","main"]'), github.event.pull_request.base.ref))
+      )
+    permissions:
+      contents: read
+    concurrency:
+      group: ci-${{ github.ref }}-build-r5${{ github.event_name == 'pull_request_review' && github.event.review.state != 'approved' && format('-review-{0}', github.run_id) || '' }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ARM toolchain
+        run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi
+
+      - name: Assemble and link the R5 stage-0
+        run: |
+          # Regression guard for #137: r5_stage0_startup.S is the only emitter
+          # of the Cortex-R .vectors section (eight branch instructions).
+          # Before it existed, --gc-sections discarded stage-0 and the R5
+          # image linked to 0 bytes -- and no CI job ever assembled this file,
+          # so the defect was invisible. The two stage-0 entry points are
+          # stubbed here: this job verifies the startup code assembles, links
+          # against cortex_r5_stage0.ld, and keeps its vector table; the full
+          # stage-0 C build is the board build's job, not this smoke leg's.
+          cat > r5_stubs.c <<'STUB'
+          void ebldr_hw_init_minimal(void) {}
+          void ebldr_stage0_main(void) {}
+          STUB
+          arm-none-eabi-gcc -mcpu=cortex-r5 -marm -c boards/cortex_r5/r5_stage0_startup.S -o r5_stage0.o
+          arm-none-eabi-gcc -mcpu=cortex-r5 -marm -c r5_stubs.c -o r5_stubs.o
+          arm-none-eabi-gcc -mcpu=cortex-r5 -marm -nostdlib -T boards/cortex_r5/cortex_r5_stage0.ld -Wl,--gc-sections r5_stage0.o r5_stubs.o -o r5_stage0.elf
+
+      - name: The vector table survived the link (the #137 assertion)
+        run: |
+          arm-none-eabi-readelf -S r5_stage0.elf | tee sections.txt
+          python3 - <<'PY'
+          import re
+          txt = open('sections.txt').read()
+          m = re.search(r'\.vectors\s+PROGBITS\s+([0-9a-f]+)\s+[0-9a-f]+\s+([0-9a-f]+)', txt)
+          assert m, '.vectors section missing from the linked image'
+          addr, size = int(m.group(1), 16), int(m.group(2), 16)
+          assert addr == 0, f'.vectors at {addr:#x}, expected 0x0 (reset fetches there)'
+          assert size == 32, f'.vectors is {size} bytes, expected 32 (eight branch instructions)'
+          print('.vectors: 32 bytes at 0x0')
+          PY
+          arm-none-eabi-objcopy -O binary r5_stage0.elf r5_stage0.bin
+          test -s r5_stage0.bin || { echo '::error::r5_stage0.bin is empty -- the #137 defect is back'; exit 1; }
+          arm-none-eabi-size r5_stage0.elf
+
+  # Was simulation-test.yml.
+  simulate:
+    name: EoSim ${{ matrix.platform }}
+    needs: approval
+    if: >-
+      needs.approval.outputs.approved == 'true'
+      && (
+        (github.event_name == 'push' && github.ref == 'refs/heads/master')
+        || ((github.event_name == 'pull_request' || github.event_name == 'pull_request_review') && github.event.pull_request.base.ref == 'master')
+        || github.event_name == 'schedule'
+        || github.event_name == 'workflow_dispatch'
+      )
+    permissions:
+      contents: read
+    concurrency:
+      group: simulation-${{ github.ref }}-simulate-${{ matrix.platform }}${{ github.event_name == 'pull_request_review' && github.event.review.state != 'approved' && format('-review-{0}', github.run_id) || '' }}
+      cancel-in-progress: false
+    env:
+      EOSIM_VERSION: "3.0.2"
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - x86_64-linux
+          - arm64-linux
+          - riscv64-linux
+          - stm32f4
+          - raspi4
+          - vexpress-a9
+          - sifive_u
+          - esp32
+          - nrf52
+          - imx8m
+          - jetson-nano
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+      # EoSim v3.0.2 is a real tag. No release ships a wheel, so install from
+      # a git checkout; platforms ship in-package since v3.0.2 (no copy needed).
+      - name: Install EoSim
+        uses: embeddedos-org/.github/.github/actions/install-eosim@master
+        with:
+          version: ${{ env.EOSIM_VERSION }}
+      - name: Validate platform
+        run: eosim info ${{ matrix.platform }}
+      - name: Simulate ${{ matrix.platform }}
+        # Same honest contracts as the eosim-sanity jobs in scheduled.yml:
+        # - qemu engine: "via qemu" + "PASSED (dry run)", exit 0 (EoSim#38).
+        # - native engine: "NO FIRMWARE", exit 2 (no fake pass over zeroed
+        #   memory). Real firmware execution needs a built image (eBoot#147).
+        shell: bash
+        run: |
+          echo "=== EoSim: ${{ matrix.platform }} ==="
+          set +e
+          out=$(eosim run ${{ matrix.platform }} --headless --timeout 15 2>&1)
+          code=$?
+          set -e
+          echo "$out"
+          if echo "$out" | grep -q "via qemu"; then
+            echo "$out" | grep -q "PASSED (dry run)" || { echo "::error::expected the qemu dry-run message (EoSim#38)"; exit 1; }
+            [ "$code" -eq 0 ] || { echo "::error::expected exit 0, got $code"; exit 1; }
+            echo "${{ matrix.platform }}: PASSED (qemu dry-run; see EoSim#38)"
+          else
+            echo "$out" | grep -q "NO FIRMWARE" || { echo "::error::expected the NO FIRMWARE contract message"; exit 1; }
+            [ "$code" -eq 2 ] || { echo "::error::expected exit 2, got $code"; exit 1; }
+            echo "${{ matrix.platform }}: PASSED (no-firmware contract)"
+          fi
+      - name: Run platform tests
+        run: eosim test ${{ matrix.platform }}
+      - name: Collect artifacts
+        run: eosim artifact ${{ matrix.platform }}
+
+  # Was simulation-test.yml.
+  cross-platform:
+    name: Cross-Platform (${{ matrix.os }})
+    needs: approval
+    if: >-
+      needs.approval.outputs.approved == 'true'
+      && (
+        (github.event_name == 'push' && github.ref == 'refs/heads/master')
+        || ((github.event_name == 'pull_request' || github.event_name == 'pull_request_review') && github.event.pull_request.base.ref == 'master')
+        || github.event_name == 'schedule'
+        || github.event_name == 'workflow_dispatch'
+      )
+    permissions:
+      contents: read
+    concurrency:
+      group: simulation-${{ github.ref }}-cross-platform-${{ matrix.os }}${{ github.event_name == 'pull_request_review' && github.event.review.state != 'approved' && format('-review-{0}', github.run_id) || '' }}
+      cancel-in-progress: false
+    env:
+      EOSIM_VERSION: "3.0.2"
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+      - name: Install EoSim
+        uses: embeddedos-org/.github/.github/actions/install-eosim@master
+        with:
+          version: ${{ env.EOSIM_VERSION }}
+      - name: Validate all platforms
+        run: eosim list && eosim doctor
+      - name: List platforms
+        run: eosim list
+
+  # Was simulation-test.yml.
+  sanity-gate:
+    name: Simulation Gate
+    permissions:
+      contents: read
+    concurrency:
+      group: simulation-${{ github.ref }}-sanity-gate${{ github.event_name == 'pull_request_review' && github.event.review.state != 'approved' && format('-review-{0}', github.run_id) || '' }}
+      cancel-in-progress: false
+    env:
+      EOSIM_VERSION: "3.0.2"
+    if: >-
+      always()
+      && needs.approval.outputs.approved == 'true'
+      && (
+        (github.event_name == 'push' && github.ref == 'refs/heads/master')
+        || ((github.event_name == 'pull_request' || github.event_name == 'pull_request_review') && github.event.pull_request.base.ref == 'master')
+        || github.event_name == 'schedule'
+        || github.event_name == 'workflow_dispatch'
+      )
+    needs: [approval, simulate, cross-platform]
+    runs-on: ubuntu-latest
+    steps:
+      # Iterates toJSON(needs) rather than naming each dependency. The
+      # previous body printed both results and branched on `simulate` alone,
+      # so a red or skipped `cross-platform` -- three OS legs -- passed the
+      # gate and it still printed "All simulation checks passed". That is the
+      # fail-open shape ci.yml's gate was written to remove, in a job whose
+      # name a maintainer would plausibly require. This form cannot fall out
+      # of step with `needs:`.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Every job in this workflow must have succeeded
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: printf '%s' "$RESULTS" | .github/scripts/ci-gate-check.sh
+
+  # Was cross-repo-dispatch.yml. Pushes to master only.
+  notify-dependents:
+    name: Trigger dependent repos
+    needs: approval
+    if: needs.approval.outputs.approved == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/master'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch to dependents
+        env:
+          GH_TOKEN: ${{ secrets.CROSS_REPO_PAT }}
+        run: |
+          echo "========================================"
+          echo "  Cross-Repo CI Dispatch"
+          echo "  Source: eboot @ ${{ github.sha }}"
+          echo "========================================"
+          for repo in ebuild eos eApps eosim eai; do
+            echo "Dispatching to $repo..."
+            gh api repos/embeddedos-org/$repo/dispatches \
+              -X POST -f event_type=dependency-update \
+              -f client_payload[source]=eboot \
+              -f client_payload[sha]=${{ github.sha }} \
+              -f client_payload[ref]=${{ github.ref }} 2>&1 || echo "  (dispatch to $repo skipped — may need PAT)"
+          done
+          echo "All dispatches sent"

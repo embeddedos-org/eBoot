@@ -73,3 +73,7 @@ Follow Conventional Commits; new features need unit tests in `tests/unit/`
 See `SECURITY.md`. Report vulnerabilities to security@embeddedos.org — do NOT
 open public issues for vulnerabilities. Response SLA: acknowledgment within
 48 hours; 90-day coordinated disclosure.
+
+## Rules
+
+- Do not add GitHub Actions workflow files. This repository may only have the workflow files listed in governance/workflows.json in embeddedos-org/.github (ci.yml, pr-policy.yml, codeql.yml, scorecard.yml, scheduled.yml, release.yml, docs.yml). Add a job to one of those files; CI's workflow-guard job fails on any other file.

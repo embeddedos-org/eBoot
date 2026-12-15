@@ -23,7 +23,8 @@ Three independent guards, each of which alone would have caught it:
    nothing, and the link succeeds with an empty image and no warning.
 
 The stm32f4 image is ~13 KiB after the fix; the cross-compile jobs in
-ci.yml and build.yml exercise the real link.
+ci.yml (build-arm, and build-build-arm from the former build.yml) exercise
+the real link.
 """
 
 import re
