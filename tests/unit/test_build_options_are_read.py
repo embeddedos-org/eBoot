@@ -165,7 +165,6 @@ def test_no_option_offers_to_skip_verification_or_authentication():
 # programs and a -D inside a quoted flags string such as CMAKE_C_FLAGS are
 # not CMake cache variables. Variables that CMake or a standard module owns
 # are not the project's to declare and are skipped (NON_PROJECT_PREFIXES).
-# ci/ci_security.yml is not a workflow GitHub runs and is not scanned.
 
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
 NON_PROJECT_PREFIXES = ("CMAKE_", "FETCHCONTENT_", "Python3_", "IDF_")
@@ -316,9 +315,9 @@ def test_non_project_variables_are_not_required_to_be_declared(name):
 ], ids=["BUILD_TESTS", "EBLDR_BUILD_TEST", "spaced", "EBLDR_ENABLE_SECURITY_CHECKS"])
 def test_an_undeclared_define_is_caught(script):
     # The guard's negative control: the real ci.yml scripts plus one more --
-    # the way a dead flag would come back. EBLDR_ENABLE_SECURITY_CHECKS is
-    # declared, but only in cmake/security_checks.cmake, which CMakeLists.txt
-    # never includes, so passing it does nothing either.
+    # the way a dead flag would come back. EBLDR_ENABLE_SECURITY_CHECKS was
+    # once declared in a cmake module that CMakeLists.txt never included;
+    # passing it did nothing, and the guard must still say so.
     names = set()
     for s in list(_run_scripts(WORKFLOWS / "ci.yml")) + [script]:
         names |= _cmake_defines_in_script(s)
