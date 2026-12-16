@@ -22,7 +22,6 @@ by the corresponding Python model.
 
 import binascii
 import hashlib
-import hmac
 import os
 import random
 import struct
@@ -41,7 +40,6 @@ EOS_HDR_MAX_SIZE    = 4096
 EOS_IMG_MAX_SIZE    = 16 * 1024 * 1024  # 16 MB
 EOS_SIG_MAX_SIZE    = 64
 EOS_HASH_SIZE       = 32
-EOS_SHA256_DIGEST   = 32
 EOS_MAX_BOOT_ATTEMPTS = 3
 
 # Signature types
@@ -234,9 +232,6 @@ def check_rollback(candidate_version: int, hw_min_version: int) -> int:
     if candidate_version < hw_min_version:
         return EOS_ERR_ANTI_ROLLBACK
     return EOS_OK
-
-def bootctl_crc32(data: bytes) -> int:
-    return crc32_firmware(data)
 
 def make_bootctl(active_slot=SLOT_A, pending_slot=SLOT_NONE, boot_attempts=0,
                  max_attempts=EOS_MAX_BOOT_ATTEMPTS, flags=0, confirmed_slot=SLOT_NONE,
