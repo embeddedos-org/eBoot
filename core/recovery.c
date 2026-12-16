@@ -220,7 +220,6 @@ static int recovery_handle_auth(void)
         for (size_t i = 0; i < sizeof(shared_secret); i++) p[i] = 0;
 
         /* Constant-time comparison */
-        extern int eos_crypto_safe_compare(const uint8_t *a, const uint8_t *b, size_t len);
         if (eos_crypto_safe_compare(client_response, expected,
                                      EOS_SHA256_DIGEST_SIZE) == 0) {
             auth_state = RCVR_AUTH_AUTHENTICATED;
