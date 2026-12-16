@@ -67,8 +67,23 @@ The vendor tool names come from [`configs/flash_tools.yaml`](../../configs/flash
 | Fuzz harnesses | `-DEBLDR_BUILD_FUZZ=ON` with tests enabled | [`tests/fuzz/`](../../tests/fuzz/), `fuzz-build` job in [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) |
 | Board image | `-DEBLDR_BOARD=<port>` plus a toolchain file from [`toolchains/`](../../toolchains/); links `ebldr_stage0` and `eboot_firmware` with the port's linker scripts | [`CMakeLists.txt`](../../CMakeLists.txt) board dispatch; linker scripts exist only for [`boards/stm32f4/`](../../boards/stm32f4/) and [`boards/cortex_r5/`](../../boards/cortex_r5/) |
 | ebuild build | [`build.yaml`](../../build.yaml) declares `backend: cmake` for ebuild | [`build.yaml`](../../build.yaml) |
+| Cross builds exercised in CI | stm32f4 in `ci.yml` (`build-arm`) and `build.yml` (`build-arm`, with the stage-0 size gate); cortex_r5 stage-0 link in `build.yml` (`build-r5`); six release firmware jobs in `release.yml` | [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml), [`.github/workflows/build.yml`](../../.github/workflows/build.yml), [`.github/workflows/release.yml`](../../.github/workflows/release.yml) |
 
 Port maturity, from the repository's own records: 13 ports implement the `jump` operation and 3 implement `flash_write`; nothing in [`docs/board-ops-status.md`](../board-ops-status.md) has been run on hardware ([`README.md`](../../README.md) "Status"). A port in the tree is not a supported board.
+
+## Placement in the organisation design
+
+| Design element | eBoot's place | Source |
+| --- | --- | --- |
+| Layer | L2, firmware and platform adaptation | Adoption map |
+| Catalog clusters | Boot ROM/root/bootloader (home: vendor/eBoot); Firmware/OTA/flashing (home: eFirmware/eBoot) | Component catalog |
+| Register entries owned | HW15, HW18, HW19, V1040; B04 with eFirmware (and through it S2-02, S2-52) | Capability register |
+| Flow-matrix rows | flow F20 (receiver), flow F21 (producer); must deny flow F30 and, in its release lane, flow F31 | Flow matrix; end-to-end stage 11 |
+| End-to-end stages | 4, 5, 7, 8, 9, 11, 12 | End-to-end flow |
+| Diagram nodes | BOOT in `diagrams/09-storage-and-silicon.mmd`; RT in `diagrams/02-ownership-and-dependencies.mmd`; FW in `diagrams/05-build-dag.mmd`; TRIAL in `diagrams/07-update-feedback.mmd` | Ecosystem diagrams |
+| Trust zone | Not assigned for the boot path (EI30); Z4 for field installation (ADR-205 decision 1) | ADR-207, ADR-205 |
+
+The full traceability table with status and evidence for every row is in [README.md](README.md#design-flow-traceability). Subsystems that the design does not place (platform init hooks, publication media) are listed in [COMPONENT-DESIGN.md](COMPONENT-DESIGN.md#gaps).
 
 ## Current state
 
@@ -83,9 +98,9 @@ Port maturity, from the repository's own records: 13 ports implement the `jump` 
 ## Target state (v10.2.1)
 
 - eBoot is the boot, install and recovery owner at L2, and the producer of EC15 and EC16 (adoption map).
-- One authority each for EC15 and EC16 is named by the EI05 ADR (eBoot, eos and eFirmware). Until then both formats are frozen and covered by shared good and bad vectors (ADR-205 clause 7, ADR-207 clause 7).
+- One authority each for EC15 and EC16 is named by the EI05 ADR (eBoot, eos and eFirmware). Until then both formats are frozen and covered by shared good and bad vectors (ADR-205 decision 7, ADR-207 decision 7).
 - eBoot or an upstream boot loader is chosen per target by ADR; eBoot is a candidate only for stm32f4-class targets until hardware runs exist (EI05).
-- One owner for device programming is chosen among `tools/eflash.py`, `ebuild flash` and `eosim hil flash`; the others become thin wrappers (EI21, ADR-205 clause 6).
+- One owner for device programming is chosen among `tools/eflash.py`, `ebuild flash` and `eosim hil flash`; the others become thin wrappers (EI21, ADR-205 decision 6).
 - Board descriptors carry a board ID that resolves in ePhysicalAI-PCB-Hardware-Designs (ADR-206).
 - The boot HAL follows the HAL v2 rules: explicit status, bounded timeouts, EC17 status codes (EI23).
 - Public status statements use the organisation maturity scale and link evidence (EI16).
@@ -97,5 +112,6 @@ Port maturity, from the repository's own records: 13 ports implement the `jump` 
 | --- | --- | --- | --- |
 | No hardware run of any port; the design needs a physical boot for G1 | [`README.md`](../../README.md) "Status"; [`docs/board-ops-status.md`](../board-ops-status.md) | EI05 acceptance ("test actual board"), G1, OD-6 | EI05 |
 | No per-target boot ADR (eBoot versus MCUboot or another upstream boot loader) | [`docs/adr/`](../adr/) has no such record; a comparison page exists at [`docs/mcuboot_comparison.md`](../mcuboot_comparison.md) | EI05 acceptance criteria | EI05 |
-| The design names no trust zone for the stage-0 and stage-1 boot path itself; ADR-205 places only device-side installation in Z4 | ADR-205 decision table; architecture.md §5.3 | ADR-207 | [eBoot#280](https://github.com/embeddedos-org/eBoot/issues/280) |
+| The design names no trust zone for the stage-0 and stage-1 boot path itself; ADR-205 places only device-side installation in Z4 | ADR-205 decision table; architecture.md §5.3 | ADR-207 | EI30 ([.github#62](https://github.com/embeddedos-org/.github/issues/62)); also in [eBoot#280](https://github.com/embeddedos-org/eBoot/issues/280) |
 | eBoot's role in the gateway `eos-updated` unit is unclear: architecture.md §5.1 names "eFirmware and eBoot integration" but EI19 does not list eBoot as an owner, and this repository has no design record for it | architecture.md §5.1 unit table; backlog EI19 `owner_repo` | EI19 | EI19 |
+| Parts of the repository have no home in the organisation design: platform init hooks and OS helpers in `core/`, and the publication media in `docs/site/`, `docs/videos/` and `promo/` | [COMPONENT-DESIGN.md](COMPONENT-DESIGN.md#subsystems) subsystems 3.9, 3.10, 15, 18 | ADR-206 decision 3; diagram 02 | tracked in [eBoot#280](https://github.com/embeddedos-org/eBoot/issues/280) |
