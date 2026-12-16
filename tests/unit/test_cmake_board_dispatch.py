@@ -1,31 +1,42 @@
-"""Regression tests for the EBLDR_BOARD dispatch chain in CMakeLists.txt.
+"""Regression tests for the EBLDR_BOARD dispatch in CMakeLists.txt.
 
 A duplicated dispatch chain once left a stray message(FATAL_ERROR ...) inside
 the "kalimba" branch, so `cmake -DEBLDR_BOARD=kalimba` aborted configuration
-for a supported board. These parse the chain statically, so no cmake or
-cross-compiler is needed.
+for a supported board. The dispatch is now one EBLDR_BOARDS list and a single
+IN_LIST test. These parse it statically, so no cmake or cross-compiler is
+needed.
 """
 
 import re
 from pathlib import Path
 
-CMAKELISTS = Path(__file__).resolve().parents[2] / "CMakeLists.txt"
+ROOT = Path(__file__).resolve().parents[2]
+CMAKELISTS = ROOT / "CMakeLists.txt"
 
-BOARD_BRANCH_RE = re.compile(r'(?:if|elseif)\(EBLDR_BOARD STREQUAL "([^"]+)"\)')
+BOARD_LIST_RE = re.compile(r"^set\(EBLDR_BOARDS\b(.*?)^\)", re.M | re.S)
 
 
-def _read_dispatch_chain():
-    text = CMAKELISTS.read_text(encoding="utf-8")
-    start = text.index('if(EBLDR_BOARD STREQUAL "stm32f4")')
+def _cmake_text():
+    return CMAKELISTS.read_text(encoding="utf-8")
+
+
+def _board_list():
+    found = BOARD_LIST_RE.findall(_cmake_text())
+    assert len(found) == 1, "expected exactly one set(EBLDR_BOARDS ...) in CMakeLists.txt"
+    return found[0].split()
+
+
+def _read_dispatch():
+    text = _cmake_text()
+    start = text.index("if(EBLDR_BOARD IN_LIST EBLDR_BOARDS)")
     end = text.index("endif()", start)
     return text[start:end]
 
 
-def test_board_dispatch_has_no_duplicate_branches():
-    chain = _read_dispatch_chain()
-    boards = BOARD_BRANCH_RE.findall(chain)
+def test_board_list_has_no_duplicates():
+    boards = _board_list()
 
-    assert boards, "expected to find EBLDR_BOARD branches in CMakeLists.txt"
+    assert boards, "expected to find board names in EBLDR_BOARDS"
 
     seen = set()
     duplicates = set()
@@ -34,18 +45,31 @@ def test_board_dispatch_has_no_duplicate_branches():
             duplicates.add(board)
         seen.add(board)
 
-    assert not duplicates, (
-        f"duplicate EBLDR_BOARD branches found: {sorted(duplicates)}"
+    assert not duplicates, f"duplicate EBLDR_BOARDS entries found: {sorted(duplicates)}"
+
+
+def test_board_list_matches_the_ports_under_boards():
+    ports = {p.name for p in (ROOT / "boards").iterdir() if p.is_dir()}
+    listed = set(_board_list())
+    assert listed == ports, (
+        f"EBLDR_BOARDS and boards/ disagree; listed but missing: "
+        f"{sorted(listed - ports)}, present but unlisted: {sorted(ports - listed)}"
     )
 
 
+def test_every_listed_board_has_its_source_file():
+    missing = [b for b in _board_list()
+               if not (ROOT / "boards" / b / f"board_{b}.c").is_file()]
+    assert not missing, f"listed boards without boards/<name>/board_<name>.c: {missing}"
+
+
 def test_board_dispatch_only_errors_in_final_else():
-    chain = _read_dispatch_chain()
+    chain = _read_dispatch()
 
     fatal_error_count = chain.count("message(FATAL_ERROR")
     assert fatal_error_count == 1, (
-        f"expected exactly one message(FATAL_ERROR ...) in the board dispatch "
-        f"chain, found {fatal_error_count}"
+        f"expected exactly one message(FATAL_ERROR ...) in the board dispatch, "
+        f"found {fatal_error_count}"
     )
 
     else_index = chain.rindex("else()")
@@ -56,6 +80,4 @@ def test_board_dispatch_only_errors_in_final_else():
 
 
 def test_kalimba_board_is_reachable():
-    chain = _read_dispatch_chain()
-    boards = BOARD_BRANCH_RE.findall(chain)
-    assert boards.count("kalimba") == 1
+    assert _board_list().count("kalimba") == 1
