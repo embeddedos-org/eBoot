@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: MIT
 # eBootloader Fuzz Testing Targets
 #
-# Build with:
-#   cmake -B build -DEBLDR_BUILD_FUZZ=ON -DCMAKE_C_COMPILER=clang
+# Build with (this directory is added from tests/CMakeLists.txt, so the
+# unit-test build has to be on as well; EBLDR_BUILD_FUZZ is declared in the
+# root CMakeLists.txt):
+#   cmake -B build -DEBLDR_BUILD_TESTS=ON -DEBLDR_BUILD_FUZZ=ON -DCMAKE_C_COMPILER=clang
 # Run:
 #   ./build/tests/fuzz/fuzz_image_verify -max_total_time=60
-
-option(EBLDR_BUILD_FUZZ "Build libFuzzer fuzz targets for eBootloader" OFF)
 
 if(EBLDR_BUILD_FUZZ)
     if(NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
