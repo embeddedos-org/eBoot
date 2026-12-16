@@ -65,6 +65,12 @@ int eos_rtos_boot(const eos_rtos_boot_config_t *cfg);
  */
 const char *eos_rtos_type_name(eos_rtos_type_t type);
 
+/**
+ * Store the RTOS boot parameters where the RTOS expects to find them.
+ * Defined in core/rtos_params.c; called by eos_rtos_boot().
+ */
+int eos_rtos_params_store(const eos_rtos_boot_config_t *cfg);
+
 #ifdef __cplusplus
 }
 #endif
