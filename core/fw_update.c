@@ -15,6 +15,14 @@
 #include "eos_bootctl.h"
 #include <string.h>
 
+/* Put the update into the error state, record why, and return the reason. */
+static int fw_update_fail(eos_fw_update_ctx_t *ctx, int rc)
+{
+    ctx->state = EOS_FW_STATE_ERROR;
+    ctx->last_error = rc;
+    return rc;
+}
+
 int eos_fw_update_begin(eos_fw_update_ctx_t *ctx, eos_slot_t slot)
 {
     if (!ctx) return EOS_ERR_INVALID;
@@ -37,17 +45,13 @@ int eos_fw_update_begin(eos_fw_update_ctx_t *ctx, eos_slot_t slot)
     ctx->slot_size = eos_hal_slot_size(slot);
 
     if (ctx->target_addr == 0 || ctx->slot_size == 0) {
-        ctx->state = EOS_FW_STATE_ERROR;
-        ctx->last_error = EOS_ERR_INVALID;
-        return EOS_ERR_INVALID;
+        return fw_update_fail(ctx, EOS_ERR_INVALID);
     }
 
     /* Erase target slot */
     int rc = eos_hal_flash_erase(ctx->target_addr, ctx->slot_size);
     if (rc != EOS_OK) {
-        ctx->state = EOS_FW_STATE_ERROR;
-        ctx->last_error = rc;
-        return rc;
+        return fw_update_fail(ctx, rc);
     }
 
     ctx->state = EOS_FW_STATE_HEADER;
@@ -95,35 +99,25 @@ int eos_fw_update_write(eos_fw_update_ctx_t *ctx, const uint8_t *data, size_t le
             memcpy(&ctx->header, ctx->hdr_buf, sizeof(eos_image_header_t));
 
             if (ctx->header.magic != EOS_IMG_MAGIC) {
-                ctx->state = EOS_FW_STATE_ERROR;
-                ctx->last_error = EOS_ERR_NO_IMAGE;
-                return EOS_ERR_NO_IMAGE;
+                return fw_update_fail(ctx, EOS_ERR_NO_IMAGE);
             }
 
             /* header + payload + TLV must fit the slot, overflow-safe. */
             if (ctx->header.image_size == 0 ||
                 ctx->slot_size < sizeof(eos_image_header_t)) {
-                ctx->state = EOS_FW_STATE_ERROR;
-                ctx->last_error = EOS_ERR_FULL;
-                return EOS_ERR_FULL;
+                return fw_update_fail(ctx, EOS_ERR_FULL);
             }
 
             uint32_t remain = ctx->slot_size - (uint32_t)sizeof(eos_image_header_t);
             if (ctx->header.image_size > remain) {
-                ctx->state = EOS_FW_STATE_ERROR;
-                ctx->last_error = EOS_ERR_FULL;
-                return EOS_ERR_FULL;
+                return fw_update_fail(ctx, EOS_ERR_FULL);
             }
             remain -= ctx->header.image_size;
             if (ctx->header.tlv_len > remain) {
-                ctx->state = EOS_FW_STATE_ERROR;
-                ctx->last_error = EOS_ERR_FULL;
-                return EOS_ERR_FULL;
+                return fw_update_fail(ctx, EOS_ERR_FULL);
             }
             if (ctx->header.tlv_len > EOS_TLV_MAX_SIZE) {
-                ctx->state = EOS_FW_STATE_ERROR;
-                ctx->last_error = EOS_ERR_INVALID;
-                return EOS_ERR_INVALID;
+                return fw_update_fail(ctx, EOS_ERR_INVALID);
             }
 
             ctx->header_parsed = true;
@@ -136,9 +130,7 @@ int eos_fw_update_write(eos_fw_update_ctx_t *ctx, const uint8_t *data, size_t le
             int rc = eos_hal_flash_write(ctx->target_addr, ctx->hdr_buf,
                                           sizeof(eos_image_header_t));
             if (rc != EOS_OK) {
-                ctx->state = EOS_FW_STATE_ERROR;
-                ctx->last_error = rc;
-                return rc;
+                return fw_update_fail(ctx, rc);
             }
 
             ctx->write_addr = ctx->target_addr + sizeof(eos_image_header_t);
@@ -157,9 +149,7 @@ int eos_fw_update_write(eos_fw_update_ctx_t *ctx, const uint8_t *data, size_t le
         /* Write to flash */
         int rc = eos_hal_flash_write(ctx->write_addr, payload_data, payload_len);
         if (rc != EOS_OK) {
-            ctx->state = EOS_FW_STATE_ERROR;
-            ctx->last_error = rc;
-            return rc;
+            return fw_update_fail(ctx, rc);
         }
 
         /* Update integrity trackers */
@@ -184,9 +174,7 @@ int eos_fw_update_write(eos_fw_update_ctx_t *ctx, const uint8_t *data, size_t le
 
         int rc = eos_hal_flash_write(ctx->write_addr, data + offset, tlv_len);
         if (rc != EOS_OK) {
-            ctx->state = EOS_FW_STATE_ERROR;
-            ctx->last_error = rc;
-            return rc;
+            return fw_update_fail(ctx, rc);
         }
 
         ctx->write_addr += (uint32_t)tlv_len;
@@ -224,9 +212,7 @@ int eos_fw_update_finalize(eos_fw_update_ctx_t *ctx, eos_upgrade_mode_t mode)
      * context that was forced here without those bytes so finalize cannot
      * hash an erased or partial TLV region. */
     if (ctx->tlv_written != ctx->header.tlv_len) {
-        ctx->state = EOS_FW_STATE_ERROR;
-        ctx->last_error = EOS_ERR_INVALID;
-        return EOS_ERR_INVALID;
+        return fw_update_fail(ctx, EOS_ERR_INVALID);
     }
 
     /* Verify SHA-256 hash */
@@ -237,9 +223,7 @@ int eos_fw_update_finalize(eos_fw_update_ctx_t *ctx, eos_upgrade_mode_t mode)
         extern int eos_crypto_safe_compare(const uint8_t *a, const uint8_t *b, size_t len);
         if (eos_crypto_safe_compare(computed_hash, ctx->header.hash,
                                      EOS_SHA256_DIGEST_SIZE) != 0) {
-            ctx->state = EOS_FW_STATE_ERROR;
-            ctx->last_error = EOS_ERR_CRC;
-            return EOS_ERR_CRC;
+            return fw_update_fail(ctx, EOS_ERR_CRC);
         }
     } else {
         /* Verify CRC32 */
@@ -248,9 +232,7 @@ int eos_fw_update_finalize(eos_fw_update_ctx_t *ctx, eos_upgrade_mode_t mode)
         memcpy(&stored_crc, ctx->header.hash, sizeof(stored_crc));
 
         if (final_crc != stored_crc) {
-            ctx->state = EOS_FW_STATE_ERROR;
-            ctx->last_error = EOS_ERR_CRC;
-            return EOS_ERR_CRC;
+            return fw_update_fail(ctx, EOS_ERR_CRC);
         }
     }
 
@@ -270,9 +252,7 @@ int eos_fw_update_finalize(eos_fw_update_ctx_t *ctx, eos_upgrade_mode_t mode)
      * unsigned image can no longer be committed to a slot and marked bootable. */
     int sig_rc = eos_image_verify_signature(&ctx->header);
     if (sig_rc != EOS_OK) {
-        ctx->state = EOS_FW_STATE_ERROR;
-        ctx->last_error = sig_rc;
-        return sig_rc;
+        return fw_update_fail(ctx, sig_rc);
     }
 
     /* Persistent floor: authenticated TLV security counter, not image_version.
@@ -281,24 +261,18 @@ int eos_fw_update_finalize(eos_fw_update_ctx_t *ctx, eos_upgrade_mode_t mode)
     uint32_t img_counter = 0;
     int rb_rc = eos_rollback_read_image_counter(ctx->target_addr, &img_counter);
     if (rb_rc != EOS_OK) {
-        ctx->state = EOS_FW_STATE_ERROR;
-        ctx->last_error = rb_rc;
-        return rb_rc;
+        return fw_update_fail(ctx, rb_rc);
     }
 
     rb_rc = eos_rollback_verify(img_counter);
     if (rb_rc != EOS_OK) {
-        ctx->state = EOS_FW_STATE_ERROR;
-        ctx->last_error = rb_rc;
-        return rb_rc;
+        return fw_update_fail(ctx, rb_rc);
     }
 
     /* Request upgrade through firmware services */
     int rc = eos_fw_request_upgrade(ctx->target_slot, mode);
     if (rc != EOS_OK) {
-        ctx->state = EOS_FW_STATE_ERROR;
-        ctx->last_error = rc;
-        return rc;
+        return fw_update_fail(ctx, rc);
     }
 
     ctx->state = EOS_FW_STATE_COMPLETE;
