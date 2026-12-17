@@ -86,6 +86,12 @@ target_link_libraries(eboot_test_device_table PRIVATE eboot_core)
 add_test(NAME test_device_table COMMAND eboot_test_device_table)
 list(APPEND EBLDR_UNIT_TESTS test_device_table)
 
+# --- test_crc32_buf: CRC-32 shared by bootctl, device table, RTOS params ---
+add_executable(eboot_test_crc32_buf unit/test_crc32_buf.c)
+target_link_libraries(eboot_test_crc32_buf PRIVATE eboot_core)
+add_test(NAME test_crc32_buf COMMAND eboot_test_crc32_buf)
+list(APPEND EBLDR_UNIT_TESTS test_crc32_buf)
+
 # --- test_runtime_svc: Runtime variable store ---
 add_executable(eboot_test_runtime_svc unit/test_runtime_svc.c)
 target_link_libraries(eboot_test_runtime_svc PRIVATE eboot_core)

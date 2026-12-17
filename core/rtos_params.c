@@ -12,6 +12,7 @@
 
 #include "eos_rtos_boot.h"
 #include "eos_types.h"
+#include "eos_crc32_buf.h"
 #include <string.h>
 
 #define EOS_BOOT_PARAMS_MAGIC   0x45425041  /* "EBPA" */
@@ -70,21 +71,7 @@ static eos_boot_params_t boot_params;
 
 static uint32_t compute_params_crc(const eos_boot_params_t *p)
 {
-    const uint8_t *data = (const uint8_t *)p;
-    size_t len = sizeof(eos_boot_params_t) - sizeof(uint32_t);
-    uint32_t crc = 0xFFFFFFFF;
-
-    for (size_t i = 0; i < len; i++) {
-        crc ^= data[i];
-        for (int bit = 0; bit < 8; bit++) {
-            if (crc & 1) {
-                crc = (crc >> 1) ^ 0xEDB88320;
-            } else {
-                crc >>= 1;
-            }
-        }
-    }
-    return ~crc;
+    return eos_crc32_buf(p, sizeof(eos_boot_params_t) - sizeof(uint32_t));
 }
 
 int eos_rtos_params_store(const eos_rtos_boot_config_t *cfg)

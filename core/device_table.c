@@ -8,22 +8,12 @@
  */
 
 #include "eos_device_table.h"
+#include "eos_crc32_buf.h"
 #include <string.h>
 
 static uint32_t compute_table_crc(const eos_device_table_t *t)
 {
-    const uint8_t *data = (const uint8_t *)t;
-    size_t len = sizeof(eos_device_table_t) - sizeof(uint32_t);
-    uint32_t crc = 0xFFFFFFFF;
-
-    for (size_t i = 0; i < len; i++) {
-        crc ^= data[i];
-        for (int bit = 0; bit < 8; bit++) {
-            if (crc & 1) crc = (crc >> 1) ^ 0xEDB88320;
-            else         crc >>= 1;
-        }
-    }
-    return ~crc;
+    return eos_crc32_buf(t, sizeof(eos_device_table_t) - sizeof(uint32_t));
 }
 
 int eos_device_table_init(eos_device_table_t *table, const char *board_name)
