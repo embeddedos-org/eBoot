@@ -11,6 +11,7 @@ docs/board-ops-status.{json,md} to what the tool produces from the tree.
 """
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -153,6 +154,50 @@ def test_literal_contents_can_be_blanked_without_moving_anything():
     assert "{" not in blanked and "}" not in blanked
     assert blanked.startswith("a = ' '; s = \"")
     assert blanked.rstrip().endswith("b = '  ';")
+
+
+def _strip_comments_reference(text, literals=False):
+    """strip_comments() as it was before it was cached: one re.sub per
+    comment. The cached version must produce exactly this."""
+    def blank(match):
+        token = match.group(0)
+        if token[0] == "/":
+            return re.sub(r"[^\n]", " ", token)
+        if literals:
+            return token[0] + " " * (len(token) - 2) + token[-1]
+        return token
+    return bos._COMMENT_OR_LITERAL.sub(blank, text)
+
+
+@pytest.mark.parametrize("text", [
+    "a /* one\ntwo */ b // three\nc",
+    "x /* crlf\r\nline */ y // tail\r\nz",
+    'puts("http://x /* y */"); // c\n',
+    "a = '{'; s = \"}\\\"{\"; /* { */ b = '\\'';",
+    "/**/ //\n/*\n\n*/",
+])
+@pytest.mark.parametrize("literals", [False, True])
+def test_cached_strip_comments_matches_the_uncached_one(text, literals):
+    assert bos.strip_comments(text, literals=literals) \
+        == _strip_comments_reference(text, literals)
+
+
+def test_strip_comments_is_computed_once_per_text():
+    bos.strip_comments.cache_clear()
+    text = "int a; /* x */\n"
+    first = bos.strip_comments(text, literals=True)
+    assert bos.strip_comments(text, literals=True) is first
+    assert bos.strip_comments.cache_info().hits == 1
+
+
+def test_every_board_file_is_stripped_once_per_form():
+    """collect() asks for each board file in two forms (comments only, and
+    literals too). With the cache, that is two misses per board however many
+    operations the port names."""
+    bos.strip_comments.cache_clear()
+    status = bos.collect(ROOT)
+    info = bos.strip_comments.cache_info()
+    assert info.misses == 1 + 2 * len(status["boards"])    # + the HAL header
 
 
 def test_unbalanced_braces_are_an_error():
