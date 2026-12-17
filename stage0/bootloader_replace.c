@@ -38,8 +38,6 @@
 /* Copy chunk: matches the recovery transport's write chunk. */
 #define EBLDR_REPLACE_COPY_CHUNK  256
 
-extern void eos_boot_log_append(uint32_t event, uint32_t slot, uint32_t detail);
-
 static uint32_t stage1_base(const eos_board_ops_t *ops)
 {
     return ops->flash_base + ops->app_vector_offset;
