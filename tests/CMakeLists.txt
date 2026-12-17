@@ -136,6 +136,15 @@ target_link_libraries(eboot_test_ed25519 PRIVATE eboot_core)
 add_test(NAME test_ed25519 COMMAND eboot_test_ed25519)
 list(APPEND EBLDR_UNIT_TESTS test_ed25519)
 
+# --- test_ed25519_point_double: scalarmult's doubling formula ---
+# #includes core/ed25519_verify.c: point_double() and point_add() are
+# file-static. Linking eboot_core supplies SHA-512 only; the library's own
+# ed25519_verify.o is not pulled in, as nothing leaves its symbols unresolved.
+add_executable(eboot_test_ed25519_point_double unit/test_ed25519_point_double.c)
+target_link_libraries(eboot_test_ed25519_point_double PRIVATE eboot_core)
+add_test(NAME test_ed25519_point_double COMMAND eboot_test_ed25519_point_double)
+list(APPEND EBLDR_UNIT_TESTS test_ed25519_point_double)
+
 # --- test_ed25519_contract: the corpus shared byte-for-byte with eos ---
 # tests/vectors/ed25519_contract_vectors.h is committed, not generated at
 # build time. What the TCB's signature verifier was tested against belongs in
