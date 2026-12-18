@@ -317,6 +317,23 @@ def test_sha256_method_verifies_as_sha256(tmp_path):
     assert "CRC32:" not in r.stdout
 
 
+def test_signing_refuses_a_truncated_payload(tmp_path):
+    """A slice past the end of the file returns fewer bytes without error, so
+    a truncated image used to be hashed over what was present and reported
+    signed while image_size still named the full length -- an image the
+    bootloader, hashing image_size bytes, then refused."""
+    image = _pack_unsigned(tmp_path, b"\xA5" * 1024)
+    full = image.read_bytes()
+    image.write_bytes(full[:-512])
+    before = image.read_bytes()
+    for method in ("crc32", "sha256"):
+        r = _run(TOOLS / "sign_image.py", "--image", image, "--method", method)
+        assert r.returncode != 0, f"{method} signed a truncated image"
+        assert "truncated" in r.stderr, r.stderr
+        assert "Traceback" not in r.stderr
+        assert image.read_bytes() == before  # nothing written on failure
+
+
 def test_verify_requires_a_signature_when_a_key_is_given(tmp_path):
     """An unsigned image must not pass --verify just because its CRC is fine."""
     (tmp_path / "fw.bin").write_bytes(b"\xA5" * 512)

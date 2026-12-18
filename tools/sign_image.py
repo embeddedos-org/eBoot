@@ -88,6 +88,23 @@ def verify_header(data: bytes) -> dict:
     }
 
 
+def signed_payload(data, hdr: dict) -> bytes:
+    """The image_size payload bytes after the header, or ValueError.
+
+    A slice past the end of the file silently returns fewer bytes, so a
+    truncated image was hashed and signed over what was present while
+    image_size still named the full length; the tool reported success and
+    the bootloader, hashing image_size bytes of flash, refused the image.
+    verify_image already refuses a short file; signing must too."""
+    hdr_size = hdr['hdr_size']
+    image_size = hdr['image_size']
+    if len(data) < hdr_size + image_size:
+        raise ValueError(
+            f"Image truncated: file is {len(data)} bytes, header declares "
+            f"{hdr_size + image_size}")
+    return bytes(data[hdr_size:hdr_size + image_size])
+
+
 def sign_crc32(image_path: Path):
     """Update the CRC32 in the image header hash field."""
     data = bytearray(image_path.read_bytes())
@@ -96,10 +113,7 @@ def sign_crc32(image_path: Path):
         raise ValueError(
             f"File too small for image header (need {HEADER_SIZE} bytes, "
             f"got {len(data)})")
-    hdr_size = hdr['hdr_size']
-    image_size = hdr['image_size']
-
-    payload = data[hdr_size:hdr_size + image_size]
+    payload = signed_payload(data, hdr)
     crc = zlib.crc32(bytes(payload)) & 0xFFFFFFFF
 
     struct.pack_into('<I', data, HASH_OFFSET, crc)
@@ -119,10 +133,7 @@ def sign_sha256(image_path: Path):
         raise ValueError(
             f"File too small for image header (need {HEADER_SIZE} bytes, "
             f"got {len(data)})")
-    hdr_size = hdr['hdr_size']
-    image_size = hdr['image_size']
-
-    payload = data[hdr_size:hdr_size + image_size]
+    payload = signed_payload(data, hdr)
     sha = hashlib.sha256(bytes(payload)).digest()
 
     data[HASH_OFFSET:HASH_OFFSET + EOS_HASH_SIZE] = sha
@@ -166,11 +177,8 @@ def sign_ed25519(image_path: Path, key_path: Path):
         raise ValueError(
             f"File too small for image header (need {HEADER_SIZE} bytes, "
             f"got {len(data)})")
-    hdr_size = hdr['hdr_size']
-    image_size = hdr['image_size']
-
     # Compute SHA-256 hash of payload
-    payload = data[hdr_size:hdr_size + image_size]
+    payload = signed_payload(data, hdr)
     sha = hashlib.sha256(bytes(payload)).digest()
 
     # Store SHA-256 hash in header
