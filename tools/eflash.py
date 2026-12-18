@@ -314,6 +314,14 @@ def cmd_flash(args):
             print(f"  Install: {cfg['install_hint']}", file=sys.stderr)
         sys.exit(1)
 
+    # --verify runs the board's verify_command. A board without one used to
+    # drop the flag silently and still print "Flash complete.", so a caller
+    # who asked for verification could not tell it never happened.
+    if args.verify and not cfg.get("verify_command"):
+        print(f"Error: --verify is not supported for board '{board}' "
+              f"(no verify_command in configs/flash_tools.yaml)", file=sys.stderr)
+        sys.exit(1)
+
     # Custom handler?
     handler_name = cfg.get("custom_handler")
     if handler_name and handler_name in CUSTOM_HANDLERS:
