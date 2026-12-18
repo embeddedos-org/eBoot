@@ -25,7 +25,7 @@ a change that does not fit needs a slimmer verify path or a larger
 stage-0 (moving the stage-0/stage-1 boundary, which needs its own
 decision), not a smaller number here.
 
-Usage (from the Cross-compile STM32F4 job in .github/workflows/build.yml):
+Usage (from the Cross-compile STM32F4 job in .github/workflows/ci.yml):
 
     python3 tools/check_stage0_size.py --elf build-arm/ebldr_stage0.elf
 
