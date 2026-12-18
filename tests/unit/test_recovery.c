@@ -885,6 +885,52 @@ TEST(test_factory_command_feeds_the_watchdog_before_each_erase_and_the_save)
     ASSERT(saved.boot_count == 0);
 }
 
+/* ---- The boot after a session (#254) ---- */
+
+static int log_entries_with_event(uint32_t event)
+{
+    int entries = 0;
+    for (uint32_t i = 0; i < EOS_BOOT_LOG_MAX; i++) {
+        eos_boot_log_entry_t e;
+        if (eos_boot_log_read(i, &e) == EOS_OK && e.event == event)
+            entries++;
+    }
+    return entries;
+}
+
+/* A session's entries are written after its last control-block save, and a
+ * factory reset saves the defaults, head 0, over a log that keeps them. The
+ * next boot opens the log at that head and used to write its first entry on
+ * top of the session's. Here: a FACTORY command, then what a boot does --
+ * load the block, open the log, log the start. */
+TEST(test_the_boot_after_a_factory_command_keeps_the_session_entries)
+{
+    eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    eos_boot_log_init(0);
+
+    script_factory_command();
+    if (setjmp(exit_jmp) == 0) {
+        eos_recovery_enter(&bctl);
+    }
+    ASSERT(out_buf[FACTORY_VERDICT_AT] == RCVR_ACK);
+    uint32_t session_end = eos_boot_log_get_head();
+    ASSERT(session_end == 3);
+
+    eos_bootctl_t saved;
+    ASSERT(eos_bootctl_load(&saved) == EOS_OK);
+    ASSERT(saved.log_head == 0);
+
+    eos_boot_log_init(saved.log_head);
+    eos_boot_log_append(EOS_LOG_BOOT_START, EOS_SLOT_NONE, 0);
+
+    ASSERT(log_entries_with_event(EOS_LOG_RECOVERY_ENTER) == 1);
+    ASSERT(log_entries_with_event(EOS_LOG_AUTH_SUCCESS) == 1);
+    ASSERT(factory_reset_logged_once_with(0));
+    ASSERT(log_entries_with_event(EOS_LOG_BOOT_START) == 1);
+    ASSERT(eos_boot_log_get_head() == session_end + 1);
+}
+
 /* A FACTORY command whose erase fails stops at that step. It used to go on:
  * slot B was erased after slot A had failed, and the default control block
  * was saved either way, before the client was told NACK. */
@@ -1429,6 +1475,7 @@ int main(void)
     run_test_factory_reset_feeds_the_watchdog_without_a_transport_too();
     run_test_factory_reset_stops_when_the_first_slot_erase_fails();
     run_test_factory_command_feeds_the_watchdog_before_each_erase_and_the_save();
+    run_test_the_boot_after_a_factory_command_keeps_the_session_entries();
     run_test_factory_command_feeds_the_watchdog_before_it_logs_a_failure();
     run_test_factory_command_stops_when_the_first_slot_erase_fails();
     run_test_factory_command_saves_no_defaults_when_the_second_slot_erase_fails();
