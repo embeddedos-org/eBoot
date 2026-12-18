@@ -13,6 +13,7 @@
 #include "eos_multicore.h"
 #include "eos_hal.h"
 #include "eos_image.h"
+#include "eos_rollback.h"
 #include "eos_os_adapter.h"
 #include <string.h>
 
@@ -86,10 +87,29 @@ int eos_multicore_start(const eos_core_config_t *cfg)
         int rc = eos_image_parse_header(slot_addr, &hdr);
         if (rc != EOS_OK) return rc;
 
+        /* The whole image, TLVs included, must lie inside the slot before
+         * integrity verification reads it, as in stage1/jump_app.c. */
+        uint32_t slot_size = eos_hal_slot_size(cfg->image_slot);
+        if (slot_size == 0 || !eos_image_fits_slot(&hdr, slot_size))
+            return EOS_ERR_INVALID;
+
         rc = eos_image_verify_integrity(&hdr, slot_addr);
         if (rc != EOS_OK) return rc;
 
         rc = eos_image_verify_signature(&hdr);
+        if (rc != EOS_OK) return rc;
+
+        /* A genuinely signed image can still be one the device has moved
+         * past. The primary jump refuses it against the monotonic counter;
+         * a secondary core must not run it either. Checked against the
+         * authenticated EOS_TLV_MIN_SEC_VER, after the signature that binds
+         * the TLV area. Nothing is staged: a secondary core's image does
+         * not move the floor. */
+        uint32_t img_counter = 0;
+        rc = eos_rollback_read_image_counter(slot_addr, &img_counter);
+        if (rc != EOS_OK) return rc;
+
+        rc = eos_rollback_verify(img_counter);
         if (rc != EOS_OK) return rc;
 
         if (cfg->entry_addr != hdr.entry_addr) return EOS_ERR_INVALID;
