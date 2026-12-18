@@ -147,6 +147,45 @@ def test_board_macros_come_from_the_file_and_its_own_headers(tmp_path):
         "DEMO_BASE": ("0x1000",), "DEMO_SIZE": ("0x400",)}
 
 
+def test_board_macros_from_given_text_match_reading_the_file(tmp_path):
+    board = tmp_path / "boards" / "demo"
+    board.mkdir(parents=True)
+    (board / "board_demo.h").write_text("#define DEMO_BASE 0x1000\n",
+                                        encoding="utf-8")
+    source = ('#include "board_demo.h"\n/* #define DEMO_SIZE 1 */\n'
+              "#define DEMO_SIZE 0x400\n")
+    (board / "board_demo.c").write_text(source, encoding="utf-8")
+    assert bmm.board_macros(board / "board_demo.c",
+                            bos.strip_comments(source)) \
+        == bmm.board_macros(board / "board_demo.c")
+
+
+def test_collect_reads_each_board_file_once(monkeypatch):
+    """collect() hands the board text it already read to board_macros();
+    only a board's own headers are opened a second time."""
+    boards = sorted((ROOT / "boards").glob("*/board_*.c"))
+    # The findings as they were computed when board_macros() read the file
+    # itself, before read_text is counted.
+    expected = []
+    for board_file in boards:
+        text = bos.strip_comments(board_file.read_text(encoding="utf-8",
+                                                       errors="replace"))
+        expected.extend(
+            (board_file.parent.name,) + finding for finding in bmm.findings(
+                bos.ops_table(text)[1], bmm.board_macros(board_file)))
+
+    opened = []
+    real = Path.read_text
+
+    def counting(self, *args, **kwargs):
+        opened.append(self)
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", counting)
+    assert bmm.collect(ROOT) == expected
+    assert [path for path in boards if opened.count(path) != 1] == []
+
+
 # ---- findings ------------------------------------------------------------
 
 def test_a_coherent_map_has_no_findings():
