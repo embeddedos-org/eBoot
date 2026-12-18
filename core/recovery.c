@@ -19,6 +19,8 @@
 #include "eos_image.h"
 #include "eos_hal.h"
 #include "eos_crypto_boot.h"
+#include "eos_slot_manager.h"
+#include "eos_boot_log.h"
 #include <string.h>
 #include <stdint.h>
 
@@ -80,16 +82,6 @@ typedef enum {
 static rcvr_auth_state_t auth_state = RCVR_AUTH_NONE;
 static uint8_t challenge[RCVR_CHALLENGE_SIZE];
 static uint32_t auth_fail_count = 0;
-
-/* Forward declarations from slot_manager */
-extern int  eos_slot_scan_all(void);
-extern bool eos_slot_is_valid(eos_slot_t slot);
-extern int  eos_slot_erase(eos_slot_t slot);
-
-/* Forward declarations from boot_log */
-extern void eos_boot_log_append(uint32_t event, uint32_t slot, uint32_t detail);
-extern int eos_boot_log_read(uint32_t index, eos_boot_log_entry_t *out);
-extern uint32_t eos_boot_log_get_head(void);
 
 static int recovery_send_ack(void)
 {

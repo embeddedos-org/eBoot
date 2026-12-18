@@ -10,13 +10,8 @@
 #include "eos_bootctl.h"
 #include "eos_image.h"
 #include "eos_hal.h"
-
-/* Forward declarations from slot_manager */
-extern int  eos_slot_scan_all(void);
-extern bool eos_slot_is_valid(eos_slot_t slot);
-
-/* Forward declarations from boot_log */
-extern void eos_boot_log_append(uint32_t event, uint32_t slot, uint32_t detail);
+#include "eos_slot_manager.h"
+#include "eos_boot_log.h"
 
 int eos_boot_policy_select(eos_bootctl_t *bctl, eos_slot_t *selected)
 {
