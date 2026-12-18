@@ -227,6 +227,38 @@ def test_a_truncated_hex_record_is_reported_not_raised(tmp_path):
     assert "truncated" in undecodable[0][1]
 
 
+def _with_start_record(hex_text, rtype, payload):
+    """Insert a start-address record before EOF, as objcopy -O ihex does."""
+    body = bytes([len(payload), 0, 0, rtype]) + payload
+    rec = ":" + (body + bytes([(-sum(body)) & 0xFF])).hex().upper()
+    lines = hex_text.splitlines()
+    return "\n".join(lines[:-1] + [rec, lines[-1]]) + "\n"
+
+
+def test_a_hex_file_with_a_start_address_record_is_scanned(tmp_path):
+    """objcopy -O ihex ends every image built from an ELF with an entry point
+    with a type 05 start-linear-address record (03, start-segment, for
+    segmented images). Neither carries image bytes. The decoder refused both
+    as unsupported, so a genuine firmware .hex came back undecodable and was
+    never searched: the gate failed every such release instead of scanning
+    it. A malformed start record is still refused."""
+    tool = scan_tool()
+    build = tmp_path / "build"; build.mkdir()
+    (build / "keyed.hex").write_text(_with_start_record(
+        _intel_hex(bytes(40) + tool.DEV_KEY), 0x05, (0x08000189).to_bytes(4, "big")))
+    (build / "clean.hex").write_text(_with_start_record(
+        _intel_hex(bytes(range(64))), 0x03, bytes([0x10, 0x00, 0x01, 0x23])))
+    hits, undecodable = tool.scan([build])
+    assert undecodable == [], undecodable
+    assert [Path(h).name for h in hits] == ["keyed.hex"], hits
+
+    bad = tmp_path / "bad"; bad.mkdir()
+    (bad / "short_start.hex").write_text(_with_start_record(
+        _intel_hex(bytes(16)), 0x05, b"\x08\x00"))
+    hits, undecodable = tool.scan([bad])
+    assert hits == [] and len(undecodable) == 1, (hits, undecodable)
+
+
 def test_cross_target_object_files_are_scanned(tmp_path):
     """CMake names objects .obj under CMAKE_SYSTEM_NAME=Generic -- every cross
     target. The .o entry existed to scan object files, which is where the key
