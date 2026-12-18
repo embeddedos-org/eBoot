@@ -44,11 +44,6 @@ NOT_ANALYSED = {
         "poc/tlv_downgrade_poc.c reproduces a vulnerability on purpose. It is "
         "meant to stay as it is, so a static analyser has nothing to tell us "
         "about it",
-    "build_sim":
-        "a CMake build directory that is committed to the repository by "
-        "mistake; its one .c file is CMake's own generated "
-        "CMakeCCompilerId.c. That it is tracked at all is a separate problem "
-        "from #208",
 }
 
 #: Every `--suppress=` a cppcheck step may pass, and why. An entry naming a
@@ -124,7 +119,7 @@ def _command_words(line):
 
 
 def _tracked_c_sources():
-    """Tracked .c files, from git. Not a glob: build/ and build_sim/ hold
+    """Tracked .c files, from git. Not a glob: build directories hold
     generated sources that are not part of the repository."""
     listed = subprocess.run(
         ["git", "ls-files", "-z", "*.c"], cwd=ROOT, check=True,
