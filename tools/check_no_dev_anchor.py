@@ -54,7 +54,8 @@ def decode_intel_hex(text):
     """Return the contiguous byte runs an Intel HEX file describes.
 
     Only the record types a firmware image uses: 00 data, 01 EOF, 02
-    extended segment, 04 extended linear. Anything else stops the decode
+    extended segment, 04 extended linear, and 03/05 start address (read
+    for well-formedness, no data). Anything else stops the decode
     rather than being skipped, so an unexpected format is a failure, not a
     quiet gap in coverage.
     """
@@ -86,6 +87,12 @@ def decode_intel_hex(text):
             upper = ((data[0] << 8) | data[1]) << 4
         elif rtype == 0x04:
             upper = ((data[0] << 8) | data[1]) << 16
+        elif rtype in (0x03, 0x05):
+            # Start segment / start linear address: the entry point, which
+            # objcopy -O ihex writes for every ELF that has one. No image
+            # bytes, so nothing to search -- but it must be well-formed.
+            if length != 4:
+                raise ValueError(f"Intel HEX start-address record is not 4 bytes: {line[:20]!r}")
         else:
             raise ValueError(f"unsupported Intel HEX record type {rtype:#04x}")
     return _runs(chunks)
