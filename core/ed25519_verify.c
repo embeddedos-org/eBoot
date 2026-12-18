@@ -185,9 +185,24 @@ static void fe_mul(gf o, const gf a, const gf b)
     car25519(o);
 }
 
+/* o = a^2. The same column sums as fe_mul(o, a, a), with each cross product
+ * a[i]*a[j] (i != j) computed once and doubled instead of twice: 136
+ * multiplications instead of 256. The integers in t[] are identical, so o
+ * is bit-for-bit the fe_mul result. Squarings are the inner loop of
+ * inv25519() and pow2523(). */
 static void fe_sq(gf o, const gf a)
 {
-    fe_mul(o, a, a);
+    int64_t t[31];
+    for (int i = 0; i < 31; i++) t[i] = 0;
+    for (int i = 0; i < 16; i++) {
+        t[2 * i] += a[i] * a[i];
+        for (int j = i + 1; j < 16; j++) t[i + j] += 2 * (a[i] * a[j]);
+    }
+    /* Fold the upper half back in: 2^256 == 38 (mod p). */
+    for (int i = 0; i < 15; i++) t[i] += 38 * t[i + 16];
+    for (int i = 0; i < 16; i++) o[i] = t[i];
+    car25519(o);
+    car25519(o);
 }
 
 /* o = a^(p-2) = a^-1, by the standard 254-step addition chain. */
@@ -245,6 +260,41 @@ static void point_add(gf p[4], const gf q[4])
     fe_mul(p[3], e, h);
 }
 
+/* p = [2]p. Extended-coordinates doubling for a = -1 (Hisil-Wong-Carter-
+ * Dawson 2008, "dbl-2008-hwcd"): 4 multiplications and 4 squarings, where
+ * point_add(p, p) spends 9 multiplications and needs no curve constant.
+ * Both formulas hold for every point, the identity and the points of small
+ * order included, and give the same affine point; only the projective
+ * scaling (X:Y:Z:T) differs, and nothing reads a point except through
+ * point_pack(), which divides that scaling out.
+ *
+ *   A = X^2, B = Y^2, C = 2 Z^2, E = (X + Y)^2 - A - B
+ *   G = B - A, F = G - C, H = -(A + B)
+ *   X3 = E F, Y3 = G H, Z3 = F G, T3 = E H
+ */
+static void point_double(gf p[4])
+{
+    gf a, b, c, e, f, g, h;
+
+    fe_sq(a, p[0]);
+    fe_sq(b, p[1]);
+    fe_sq(c, p[2]);
+    fe_add(c, c, c);
+    fe_add(e, p[0], p[1]);
+    fe_sq(e, e);
+    fe_sub(e, e, a);
+    fe_sub(e, e, b);
+    fe_sub(g, b, a);
+    fe_sub(f, g, c);
+    fe_add(h, a, b);
+    fe_sub(h, gf0, h);
+
+    fe_mul(p[0], e, f);
+    fe_mul(p[1], g, h);
+    fe_mul(p[2], f, g);
+    fe_mul(p[3], e, h);
+}
+
 static void point_cswap(gf p[4], gf q[4], uint8_t b)
 {
     for (int i = 0; i < 4; i++) sel25519(p[i], q[i], (int64_t)b);
@@ -272,7 +322,7 @@ static void scalarmult(gf r[4], gf q[4], const uint8_t *s)
         uint8_t b = (uint8_t)((s[i / 8] >> (i & 7)) & 1);
         point_cswap(r, q, b);
         point_add(q, (const gf *)r);
-        point_add(r, (const gf *)r);
+        point_double(r);
         point_cswap(r, q, b);
     }
 }

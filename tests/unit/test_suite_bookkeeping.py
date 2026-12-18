@@ -39,6 +39,9 @@ NO_TEST_MACRO = {
     "test_image_abi.c": "compile-time _Static_asserts; nothing runs per test",
     "test_ed25519_contract.c": "one loop over the generated vector table; "
                                "counts accepted/refused/wrong per vector",
+    "test_ed25519_point_double.c": "loops over field elements and points; "
+                                   "check() counts failures, and the exit "
+                                   "code says whether there were any",
     "test_eos_sign_boot_path.c": "CHECK() counts failures, not tests; the "
                                  "exit code is the failure count",
     "test_fdt_loader.c": "RUN() macro with exit(1) on the first failed "
