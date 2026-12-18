@@ -122,6 +122,21 @@ TEST(test_register_null)
     ASSERT(eos_board_register(NULL) != EOS_OK);
 }
 
+TEST(test_register_duplicate_name)
+{
+    /* A different board_info carrying a name that is already registered. */
+    static const eos_board_info_t board_a_again = {
+        .name = "board-a", .platform = EOS_PLATFORM_RISCV64,
+        .board_id = 0x00AA, .get_ops = get_ops_b, .detect = NULL,
+    };
+    eos_board_register(&board_a);
+    uint32_t before = eos_board_count();
+
+    ASSERT(eos_board_register(&board_a_again) == EOS_ERR_INVALID);
+    ASSERT(eos_board_count() == before);
+    ASSERT(eos_board_find("board-a") == &board_a);
+}
+
 int main(void)
 {
     printf("=== eBootloader: Board Registry Unit Tests ===\n\n");
@@ -134,6 +149,7 @@ int main(void)
     run_test_activate_nonexistent();
     run_test_get_by_index();
     run_test_register_null();
+    run_test_register_duplicate_name();
 
     printf("\n%d/%d tests passed\n", tests_passed, tests_run);
     return (tests_passed == tests_run) ? 0 : 1;
