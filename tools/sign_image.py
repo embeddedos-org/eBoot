@@ -88,14 +88,24 @@ def verify_header(data: bytes) -> dict:
     }
 
 
-def sign_crc32(image_path: Path):
-    """Update the CRC32 in the image header hash field."""
-    data = bytearray(image_path.read_bytes())
+def _read_header(data: bytes) -> dict:
+    """verify_header(), then insist the buffer holds the whole header.
+
+    The magic and field checks come first, so a short buffer with the
+    wrong magic still reports the bad magic.
+    """
     hdr = verify_header(data)
     if len(data) < HEADER_SIZE:
         raise ValueError(
             f"File too small for image header (need {HEADER_SIZE} bytes, "
             f"got {len(data)})")
+    return hdr
+
+
+def sign_crc32(image_path: Path):
+    """Update the CRC32 in the image header hash field."""
+    data = bytearray(image_path.read_bytes())
+    hdr = _read_header(data)
     hdr_size = hdr['hdr_size']
     image_size = hdr['image_size']
 
@@ -114,11 +124,7 @@ def sign_crc32(image_path: Path):
 def sign_sha256(image_path: Path):
     """Compute SHA-256 hash and store in the header."""
     data = bytearray(image_path.read_bytes())
-    hdr = verify_header(data)
-    if len(data) < HEADER_SIZE:
-        raise ValueError(
-            f"File too small for image header (need {HEADER_SIZE} bytes, "
-            f"got {len(data)})")
+    hdr = _read_header(data)
     hdr_size = hdr['hdr_size']
     image_size = hdr['image_size']
 
@@ -161,11 +167,7 @@ def sign_ed25519(image_path: Path, key_path: Path):
         sys.exit(1)
 
     data = bytearray(image_path.read_bytes())
-    hdr = verify_header(data)
-    if len(data) < HEADER_SIZE:
-        raise ValueError(
-            f"File too small for image header (need {HEADER_SIZE} bytes, "
-            f"got {len(data)})")
+    hdr = _read_header(data)
     hdr_size = hdr['hdr_size']
     image_size = hdr['image_size']
 
@@ -208,7 +210,7 @@ def _load_public_key(key_path: Path):
     """Load a verification key from either a public or a private PEM."""
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric.ed25519 import (
-        Ed25519PrivateKey, Ed25519PublicKey,
+        Ed25519PrivateKey,
     )
 
     key_data = key_path.read_bytes()
@@ -234,11 +236,7 @@ def verify_image(image_path: Path, key_path: Path) -> int:
         return 1
 
     data = image_path.read_bytes()
-    hdr = verify_header(data)
-    if len(data) < HEADER_SIZE:
-        raise ValueError(
-            f"File too small for image header (need {HEADER_SIZE} bytes, "
-            f"got {len(data)})")
+    hdr = _read_header(data)
     hdr_size = hdr['hdr_size']
     image_size = hdr['image_size']
 
