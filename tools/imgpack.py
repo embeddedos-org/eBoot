@@ -17,6 +17,8 @@ Input limits (the same rules core/image_verify.c applies at boot):
       Its size is checked before it is read.
     - --load-addr, --entry-addr and --flags are hexadecimal and must fit
       32 bits.
+    - --flags must not set 0x40 (HASH_SHA256): the header carries a CRC32.
+      Use sign_image.py --method sha256 or ed25519 for a SHA-256 image.
     - With a non-zero load address, load address + size must not pass
       0xFFFFFFFF, and the entry address must lie in
       [load address, load address + size).
@@ -49,6 +51,25 @@ MAX_IMAGE_SIZE = 16 * 1024 * 1024
 # Signature types
 SIG_NONE = 0
 SIG_CRC32 = 1
+
+# EOS_IMG_FLAG_HASH_SHA256 (include/eos_types.h). It tells the bootloader that
+# hash[] holds a SHA-256 digest; this tool writes a CRC32 there.
+IMG_FLAG_HASH_SHA256 = 1 << 6
+
+
+def validate_flags(flags: int) -> None:
+    """Refuse flags this packer cannot honour.
+
+    The header always carries a CRC32 in hash[]. With the SHA-256 flag set
+    the bootloader compares that CRC against a SHA-256 of the payload and
+    refuses the image, so the packer used to report success for an image
+    that could never boot. SHA-256 is applied by tools/sign_image.py
+    --method sha256 (or ed25519), which sets the flag itself."""
+    if flags & IMG_FLAG_HASH_SHA256:
+        raise ValueError(
+            "flags 0x40 (HASH_SHA256) cannot be set here: imgpack writes a "
+            "CRC32 into hash[]; sign the image with sign_image.py --method "
+            "sha256 or ed25519 instead")
 
 
 def parse_version(version_str: str) -> int:
@@ -130,6 +151,7 @@ def build_header(
         raise ValueError("image version must fit uint32")
     if not 0 <= image_crc <= UINT32_MAX or not 0 <= flags <= UINT32_MAX:
         raise ValueError("image CRC and flags must fit uint32")
+    validate_flags(flags)
 
     # Hash field: store CRC32 in first 4 bytes, rest zeroed
     hash_field = struct.pack('<I', image_crc) + b'\x00' * (EOS_HASH_SIZE - 4)
@@ -234,6 +256,7 @@ def main():
         load_addr = parse_uint32(args.load_addr, "load address")
         entry_addr = parse_uint32(args.entry_addr, "entry address")
         flags = parse_uint32(args.flags, "flags")
+        validate_flags(flags)
         image_version = parse_version(args.version)
         validate_image_layout(image_size, load_addr, entry_addr)
     except ValueError as e:

@@ -134,6 +134,36 @@ def test_empty_firmware_is_rejected(tmp_path):
     assert "image size" in r.stderr
 
 
+def _pack_flags(tmp_path, flags):
+    (tmp_path / "fw.bin").write_bytes(b"\x5A" * 256)
+    return subprocess.run(
+        [sys.executable, str(TOOLS / "imgpack.py"),
+         "--input", str(tmp_path / "fw.bin"),
+         "--output", str(tmp_path / "fw.eimg"),
+         "--version=1.2.3", "--load-addr", "0x08010000",
+         "--entry-addr", "0x08010010", "--flags", flags],
+        capture_output=True, text=True)
+
+
+@pytest.mark.parametrize("flags", ["40", "41", "FFFFFFFF"])
+def test_sha256_flag_is_refused_because_hash_holds_a_crc(tmp_path, flags):
+    """imgpack writes a CRC32 into hash[]. With EOS_IMG_FLAG_HASH_SHA256 set
+    the bootloader checks that field as a SHA-256 digest and refuses the
+    image, so packing used to succeed for an image that could never boot."""
+    r = _pack_flags(tmp_path, flags)
+    assert r.returncode != 0
+    assert not (tmp_path / "fw.eimg").exists()
+    assert "HASH_SHA256" in r.stderr
+    assert "Traceback" not in r.stderr
+
+
+def test_other_flags_are_still_written(tmp_path):
+    r = _pack_flags(tmp_path, "8")      # EOS_IMG_FLAG_RTOS
+    assert r.returncode == 0, r.stderr
+    data = (tmp_path / "fw.eimg").read_bytes()
+    assert struct.unpack_from("<I", data, 24)[0] == 0x8
+
+
 def test_image_of_exactly_16_mib_is_accepted(tmp_path):
     r = _pack(tmp_path, "1.2.3", firmware=b"\x5A" * MAX_IMAGE_SIZE)
     assert r.returncode == 0, r.stderr
