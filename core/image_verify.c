@@ -17,9 +17,6 @@
 #include "eos_hal.h"
 #include <string.h>
 
-/* Forward declaration */
-extern int eos_crypto_safe_compare(const uint8_t *a, const uint8_t *b, size_t len);
-
 /* CRC32 computation — no lookup table needed */
 static uint32_t crc32_byte(uint32_t crc, uint8_t byte)
 {

@@ -81,6 +81,13 @@ int eos_crypto_hash(const uint8_t *data, size_t len,
                      uint8_t digest[EOS_SHA256_DIGEST_SIZE]);
 
 /**
+ * Compare two buffers in constant time.
+ * Returns 0 if the first len bytes are equal, -1 if they differ or either
+ * pointer is NULL.
+ */
+int eos_crypto_safe_compare(const uint8_t *a, const uint8_t *b, size_t len);
+
+/**
  * Verify an image's integrity using its embedded hash.
  */
 int eos_crypto_verify_image(uint32_t image_addr, uint32_t image_size,

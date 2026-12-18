@@ -234,7 +234,6 @@ int eos_fw_update_finalize(eos_fw_update_ctx_t *ctx, eos_upgrade_mode_t mode)
         uint8_t computed_hash[EOS_SHA256_DIGEST_SIZE];
         eos_sha256_final(&ctx->sha_ctx, computed_hash);
 
-        extern int eos_crypto_safe_compare(const uint8_t *a, const uint8_t *b, size_t len);
         if (eos_crypto_safe_compare(computed_hash, ctx->header.hash,
                                      EOS_SHA256_DIGEST_SIZE) != 0) {
             ctx->state = EOS_FW_STATE_ERROR;
