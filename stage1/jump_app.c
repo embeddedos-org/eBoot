@@ -16,9 +16,7 @@
 #include "eos_image.h"
 #include "eos_rollback.h"
 #include "eos_mpu_boot.h"
-
-/* Forward declarations from boot_log */
-extern void eos_boot_log_append(uint32_t event, uint32_t slot, uint32_t detail);
+#include "eos_boot_log.h"
 
 int eboot_jump_to_app(eos_bootctl_t *bctl, eos_slot_t slot)
 {
@@ -89,7 +87,6 @@ int eboot_jump_to_app(eos_bootctl_t *bctl, eos_slot_t slot)
     eos_bootctl_increment_attempts(bctl);
 
     /* Update log head in boot control */
-    extern uint32_t eos_boot_log_get_head(void);
     bctl->log_head = eos_boot_log_get_head();
     eos_bootctl_save(bctl);
 
