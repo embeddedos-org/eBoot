@@ -39,7 +39,6 @@ Supports Ed25519 signatures (default) and SHA-256 integrity hashes.
 
 import argparse
 import hashlib
-import os
 import struct
 import sys
 
@@ -223,7 +222,6 @@ def cmd_keygen(args):
 def cmd_sign(args):
     """Sign a firmware binary."""
     try:
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
         from cryptography.hazmat.primitives import serialization
     except ImportError:
         print("Error: pip install cryptography")
@@ -293,7 +291,6 @@ def cmd_sign(args):
 def cmd_verify(args):
     """Verify a signed firmware image."""
     try:
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
         from cryptography.hazmat.primitives import serialization
     except ImportError:
         print("Error: pip install cryptography")
