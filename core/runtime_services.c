@@ -81,7 +81,7 @@ int eos_rtsvc_delete_variable(const char *name)
 {
     if (!name) return EOS_ERR_INVALID;
 
-    eos_runtime_var_t *var = find_var(name);
+    const eos_runtime_var_t *var = find_var(name);
     if (!var) return EOS_ERR_NOT_FOUND;
 
     for (uint32_t j = (uint32_t)(var - var_store); j < var_count - 1; j++) {
