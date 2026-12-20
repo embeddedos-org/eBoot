@@ -482,7 +482,15 @@ static int recovery_handle_factory_reset(eos_bootctl_t *bctl)
  * The walk starts at the head for every ring, full or not: the head is the
  * slot the next append takes, so the slot there is the oldest entry of a full
  * ring and an erased slot of a partly filled one. One rule gives oldest-first
- * in both cases, and also when the written slots do not start at slot 0. */
+ * in both cases, and also when the written slots do not start at slot 0.
+ *
+ * That holds while the head is the slot after the newest entry. A head that
+ * lags the written entries (a session appended past the head the last save
+ * persisted, #254) still starts the walk inside them, as it did before this
+ * function was rewritten: the entries past the head come back first.
+ *
+ * The test is on the event word alone, so a slot whose append was cut off
+ * after the timestamp and before the event is skipped too. */
 static int recovery_collect_boot_log_entries(
     eos_boot_log_entry_t *entries_out,
     uint16_t *entry_count_out

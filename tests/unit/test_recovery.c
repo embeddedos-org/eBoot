@@ -1464,6 +1464,11 @@ TEST(test_log_returns_only_written_entries_from_a_partly_filled_ring)
     ASSERT(entries != NULL);
     ASSERT(log_answer_entry(entries, 0).event == EOS_LOG_BOOT_START);
     ASSERT(log_answer_entry(entries, 0).detail == 0x51);
+    ASSERT(log_answer_entry(entries, 0).slot == EOS_SLOT_A);
+    ASSERT(log_answer_entry(entries, 1).slot == EOS_SLOT_NONE);
+    /* sim_get_tick() counts calls, so the three timestamps differ and rise. */
+    ASSERT(log_answer_entry(entries, 0).timestamp < log_answer_entry(entries, 1).timestamp);
+    ASSERT(log_answer_entry(entries, 1).timestamp < log_answer_entry(entries, 2).timestamp);
     ASSERT(log_answer_entry(entries, 1).event == EOS_LOG_RECOVERY_ENTER);
     ASSERT(log_answer_entry(entries, 2).event == EOS_LOG_AUTH_SUCCESS);
 }
@@ -1510,6 +1515,27 @@ TEST(test_log_returns_a_full_ring_oldest_first)
         ASSERT(log_answer_entry(entries, i).event == EOS_LOG_BOOT_START);
         ASSERT(log_answer_entry(entries, i).detail == 7u + i);
     }
+}
+
+/* A page that starts past index 0 carries the entries from that index on. */
+TEST(test_log_pages_from_a_start_index)
+{
+    eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    eos_boot_log_init(0);
+    for (uint32_t i = 0; i < EOS_BOOT_LOG_MAX; i++)
+        eos_boot_log_append(EOS_LOG_BOOT_START, EOS_SLOT_A, i);
+    eos_boot_log_init(5);        /* as above: oldest entry is slot 7 */
+
+    script_log_command(4, 3);
+    if (setjmp(exit_jmp) == 0) {
+        eos_recovery_enter(&bctl);
+    }
+
+    const uint8_t *entries = log_answer_with(3);
+    ASSERT(entries != NULL);
+    for (uint16_t i = 0; i < 3; i++)
+        ASSERT(log_answer_entry(entries, i).detail == 11u + i);
 }
 
 /* Written slots that do not start at slot 0 (the ring wrapped past the end
@@ -1592,6 +1618,7 @@ int main(void)
     run_test_log_returns_only_written_entries_from_a_partly_filled_ring();
     run_test_log_has_no_page_past_the_written_entries();
     run_test_log_returns_a_full_ring_oldest_first();
+    run_test_log_pages_from_a_start_index();
     run_test_log_orders_entries_that_wrap_past_the_end_of_a_partly_filled_ring();
     run_test_log_skips_a_zero_filled_slot();
     printf("%d/%d tests passed\n", tests_passed, tests_run);
