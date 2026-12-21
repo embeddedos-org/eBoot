@@ -1424,14 +1424,21 @@ static void script_log_command(uint32_t start_index, uint16_t count)
     script_append(pkt, sizeof(pkt));
 }
 
-/* The LOG answer is the last thing sent: ACK, a 16-bit little-endian count,
- * then that many entries. Returns the entries, or NULL if the tail of the
- * output is not an answer carrying `want` entries. */
+/* What script_auth() draws from the server before the LOG answer: ACK, the
+ * 32-byte challenge, and the ACK for the response. */
+#define LOG_ANSWER_AT 34u
+
+/* The LOG answer is everything sent after the authentication exchange: ACK, a
+ * 16-bit little-endian count, then that many entries. Returns the entries, or
+ * NULL if the output is not that exchange followed by exactly one answer
+ * carrying `want` entries -- a byte sent before the answer, or after it, is a
+ * different answer to the client, which reads from the first byte. */
 static const uint8_t *log_answer_with(uint16_t want)
 {
     size_t answer_len = 3 + (size_t)want * sizeof(eos_boot_log_entry_t);
-    if (out_len < answer_len) return NULL;
-    const uint8_t *answer = &out_buf[out_len - answer_len];
+    if (out_len != LOG_ANSWER_AT + answer_len) return NULL;
+    if (out_buf[0] != RCVR_ACK || out_buf[LOG_ANSWER_AT - 1] != RCVR_ACK) return NULL;
+    const uint8_t *answer = &out_buf[LOG_ANSWER_AT];
     if (answer[0] != RCVR_ACK || answer[1] != (uint8_t)want || answer[2] != 0)
         return NULL;
     return answer + 3;
@@ -1486,9 +1493,9 @@ TEST(test_log_has_no_page_past_the_written_entries)
         eos_recovery_enter(&bctl);
     }
 
+    /* A count of 0 is the whole answer: 3 bytes, no entry bytes. */
     ASSERT(log_answer_with(0) != NULL);
-    /* ...and that count of 0 is the whole answer: 3 bytes, no entry bytes. */
-    ASSERT(out_buf[out_len - 3] == RCVR_ACK);
+    ASSERT(out_len == LOG_ANSWER_AT + 3);
 }
 
 /* A full ring is returned from the head: the slot the next append takes holds
