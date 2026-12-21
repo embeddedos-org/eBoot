@@ -109,6 +109,11 @@ static int sim_monotonic_read(uint32_t *value)
 }
 static int sim_monotonic_increment(void) { sim_counter++; return EOS_OK; }
 static void sim_noop(void) {}
+
+/* Counts the feeds a receive loop makes: the watchdog is the bound on a
+ * transfer that makes no progress, so what feeds it is behaviour (#258). */
+static unsigned sim_watchdog_feeds;
+static void sim_watchdog_feed(void) { sim_watchdog_feeds++; }
 static void sim_noop_u32(uint32_t x) { (void)x; }
 static void sim_jump(uint32_t addr) { (void)addr; }
 static eos_reset_reason_t sim_reset_reason(void) { return EOS_RESET_POWER_ON; }
@@ -158,7 +163,7 @@ static const eos_board_ops_t sim_ops = {
     .otp_read            = sim_otp_read,
 
     .watchdog_init       = sim_noop_u32,
-    .watchdog_feed       = sim_noop,
+    .watchdog_feed       = sim_watchdog_feed,
     .get_reset_reason    = sim_reset_reason,
     .system_reset        = sim_system_reset,
     .recovery_pin_asserted = sim_recovery_pin,
@@ -184,6 +189,7 @@ static void setup(void)
     tx_len = 0;
     sim_tick_val = 0;
     sim_counter = 0;
+    sim_watchdog_feeds = 0;
     eos_hal_init(&sim_ops);
 }
 
@@ -507,6 +513,65 @@ TEST(test_ymodem_duplicate_block_is_not_written_twice)
 
     ASSERT(run_ymodem() == EOS_OK);
     ASSERT(flash_matches_image());
+}
+
+/* The watchdog is fed once for each block the receiver accepts. */
+TEST(test_ymodem_feeds_the_watchdog_once_per_accepted_block)
+{
+    build_image();
+    push_header_block("fw.bin", "384");
+    push_image_block(0);
+    push_image_block(1);
+    push_image_block(2);
+    rx_push_byte(XM_EOT);
+    rx_push_byte(XM_EOT);
+
+    ASSERT(run_ymodem() == EOS_OK);
+    ASSERT(sim_watchdog_feeds == 3);
+}
+
+/*
+ * Regression (#258): each copy of the previous block was acknowledged AND fed
+ * the watchdog, so a sender repeating one valid block held the receive loop
+ * open for ever with the watchdog fed. A copy is still acknowledged and still
+ * not written; it no longer feeds. The sender here accepts block 1, repeats
+ * it, and then falls silent: one feed, for the one block accepted.
+ */
+#define YMODEM_COPIES 20
+TEST(test_ymodem_copy_of_a_block_does_not_feed_the_watchdog)
+{
+    int i;
+    size_t acks = 0;
+
+    build_image();
+    push_header_block("fw.bin", "384");
+    push_image_block(0);
+    for (i = 0; i < YMODEM_COPIES; i++) push_image_block(0);
+
+    ASSERT(run_ymodem() != EOS_OK);          /* the script ends: timeout */
+    ASSERT(sim_watchdog_feeds == 1);
+
+    /* Every copy was acknowledged: block 0, block 1 and the copies. */
+    for (size_t k = 0; k < tx_len; k++) if (tx_capture[k] == XM_ACK) acks++;
+    ASSERT(acks == 2u + YMODEM_COPIES);
+}
+
+/* A lost ACK in an otherwise good transfer costs nothing: the copy is
+ * acknowledged, the transfer completes, and the feeds count the blocks. */
+TEST(test_ymodem_transfer_with_one_copy_feeds_once_per_block)
+{
+    build_image();
+    push_header_block("fw.bin", "384");
+    push_image_block(0);
+    push_image_block(0);      /* retransmission of block 1 */
+    push_image_block(1);
+    push_image_block(2);
+    rx_push_byte(XM_EOT);
+    rx_push_byte(XM_EOT);
+
+    ASSERT(run_ymodem() == EOS_OK);
+    ASSERT(flash_matches_image());
+    ASSERT(sim_watchdog_feeds == 3);
 }
 
 /* An out-of-sequence block must be rejected, not written. */
@@ -914,6 +979,9 @@ int main(void)
 
     run_test_ymodem_valid_transfer_is_written();
     run_test_ymodem_duplicate_block_is_not_written_twice();
+    run_test_ymodem_feeds_the_watchdog_once_per_accepted_block();
+    run_test_ymodem_copy_of_a_block_does_not_feed_the_watchdog();
+    run_test_ymodem_transfer_with_one_copy_feeds_once_per_block();
     run_test_ymodem_out_of_sequence_block_is_nakd();
     run_test_ymodem_bad_block_complement_is_nakd();
     run_test_ymodem_header_without_nul_is_bounded();
