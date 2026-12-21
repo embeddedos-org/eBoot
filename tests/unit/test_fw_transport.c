@@ -574,6 +574,30 @@ TEST(test_ymodem_transfer_with_one_copy_feeds_once_per_block)
     ASSERT(sim_watchdog_feeds == 3);
 }
 
+/* Nothing the receiver refuses feeds the watchdog: a byte that starts no
+ * block, and a block whose CRC is wrong, are answered (or skipped) and the
+ * feeds still count the three accepted blocks. Together with the copy, the
+ * out-of-sequence and the bad-complement cases, this is every path of the
+ * loop that makes no progress. */
+TEST(test_ymodem_refused_input_does_not_feed_the_watchdog)
+{
+    build_image();
+    push_header_block("fw.bin", "384");
+    push_image_block(0);
+    rx_push_byte(0x55);                 /* neither SOH, STX, EOT nor CAN */
+    push_image_block(1);
+    rx_script[rx_len - 1] ^= 0xFF;      /* same block, CRC low byte wrong */
+    push_image_block(1);
+    push_image_block(2);
+    rx_push_byte(XM_EOT);
+    rx_push_byte(XM_EOT);
+
+    ASSERT(run_ymodem() == EOS_OK);
+    ASSERT(tx_contains(XM_NAK));
+    ASSERT(flash_matches_image());
+    ASSERT(sim_watchdog_feeds == 3);
+}
+
 /* An out-of-sequence block must be rejected, not written. */
 TEST(test_ymodem_out_of_sequence_block_is_nakd)
 {
@@ -588,6 +612,7 @@ TEST(test_ymodem_out_of_sequence_block_is_nakd)
 
     ASSERT(run_ymodem() == EOS_OK);
     ASSERT(tx_contains(XM_NAK));
+    ASSERT(sim_watchdog_feeds == 3);   /* the refused block fed nothing (#258) */
     ASSERT(flash_matches_image());
 }
 
@@ -605,6 +630,7 @@ TEST(test_ymodem_bad_block_complement_is_nakd)
 
     ASSERT(run_ymodem() == EOS_OK);
     ASSERT(tx_contains(XM_NAK));
+    ASSERT(sim_watchdog_feeds == 3);   /* the refused block fed nothing (#258) */
     ASSERT(flash_matches_image());
 }
 
@@ -982,6 +1008,7 @@ int main(void)
     run_test_ymodem_feeds_the_watchdog_once_per_accepted_block();
     run_test_ymodem_copy_of_a_block_does_not_feed_the_watchdog();
     run_test_ymodem_transfer_with_one_copy_feeds_once_per_block();
+    run_test_ymodem_refused_input_does_not_feed_the_watchdog();
     run_test_ymodem_out_of_sequence_block_is_nakd();
     run_test_ymodem_bad_block_complement_is_nakd();
     run_test_ymodem_header_without_nul_is_bounded();
