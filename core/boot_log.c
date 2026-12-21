@@ -13,6 +13,7 @@
 #include "eos_types.h"
 #include "eos_boot_log.h"
 #include "eos_hal.h"
+#include "eos_boot_log.h"
 #include <string.h>
 
 static uint32_t log_head = 0;

@@ -11,29 +11,12 @@
 #include "eos_hal.h"
 #include "eos_image.h"
 #include "eos_rollback.h"
+#include "eos_crc32_buf.h"
 #include <string.h>
-
-/* Compute CRC32 over a byte buffer (software implementation) */
-static uint32_t crc32_buf(const void *data, size_t len)
-{
-    const uint8_t *p = (const uint8_t *)data;
-    uint32_t crc = 0xFFFFFFFF;
-
-    for (size_t i = 0; i < len; i++) {
-        crc ^= p[i];
-        for (int j = 0; j < 8; j++) {
-            if (crc & 1)
-                crc = (crc >> 1) ^ 0xEDB88320;
-            else
-                crc >>= 1;
-        }
-    }
-    return ~crc;
-}
 
 static void bootctl_update_crc(eos_bootctl_t *bctl)
 {
-    bctl->crc32 = crc32_buf(bctl, offsetof(eos_bootctl_t, crc32));
+    bctl->crc32 = eos_crc32_buf(bctl, offsetof(eos_bootctl_t, crc32));
 }
 
 /* ---- Boot control v1 layout (EOS_BOOTCTL_VERSION 1) ----
@@ -116,7 +99,7 @@ static bool bootctl_v1_validate(const eos_bootctl_v1_t *old)
         return false;
     if (old->version != 1)
         return false;
-    uint32_t computed = crc32_buf(old, offsetof(eos_bootctl_v1_t, crc32));
+    uint32_t computed = eos_crc32_buf(old, offsetof(eos_bootctl_v1_t, crc32));
     return computed == old->crc32;
 }
 
@@ -154,7 +137,7 @@ bool eos_bootctl_validate(const eos_bootctl_t *bctl)
     if (bctl->magic != EOS_BOOTCTL_MAGIC)
         return false;
 
-    uint32_t computed = crc32_buf(bctl, offsetof(eos_bootctl_t, crc32));
+    uint32_t computed = eos_crc32_buf(bctl, offsetof(eos_bootctl_t, crc32));
     return computed == bctl->crc32;
 }
 

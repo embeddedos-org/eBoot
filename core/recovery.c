@@ -19,6 +19,8 @@
 #include "eos_image.h"
 #include "eos_hal.h"
 #include "eos_crypto_boot.h"
+#include "eos_slot_manager.h"
+#include "eos_boot_log.h"
 #include <string.h>
 #include <stdint.h>
 
@@ -80,16 +82,6 @@ typedef enum {
 static rcvr_auth_state_t auth_state = RCVR_AUTH_NONE;
 static uint8_t challenge[RCVR_CHALLENGE_SIZE];
 static uint32_t auth_fail_count = 0;
-
-/* Forward declarations from slot_manager */
-extern int  eos_slot_scan_all(void);
-extern bool eos_slot_is_valid(eos_slot_t slot);
-extern int  eos_slot_erase(eos_slot_t slot);
-
-/* Forward declarations from boot_log */
-extern void eos_boot_log_append(uint32_t event, uint32_t slot, uint32_t detail);
-extern int eos_boot_log_read(uint32_t index, eos_boot_log_entry_t *out);
-extern uint32_t eos_boot_log_get_head(void);
 
 static int recovery_send_ack(void)
 {
@@ -482,39 +474,48 @@ static int recovery_handle_factory_reset(eos_bootctl_t *bctl)
     return recovery_send_ack();
 }
 
+/* Collect the log's entries, oldest first.
+ *
+ * A slot is an entry only if it was written. An erased NOR slot reads all
+ * ones and a zero-filled slot reads 0; neither is an event code, and
+ * counting them handed the client 32 "entries" on any ring, erased slots
+ * first (#257).
+ *
+ * The walk starts at the head for every ring, full or not: the head is the
+ * slot the next append takes, so the slot there is the oldest entry of a full
+ * ring and an erased slot of a partly filled one. One rule gives oldest-first
+ * in both cases, and also when the written slots do not start at slot 0.
+ *
+ * That holds while the head is the slot after the newest entry. A head that
+ * lags the written entries (a session appended past the head the last save
+ * persisted, #254) still starts the walk inside them, as it did before this
+ * function was rewritten: the entries past the head come back first.
+ *
+ * The test is on the event word alone, so a slot whose append was cut off
+ * after the timestamp and before the event is skipped too. */
 static int recovery_collect_boot_log_entries(
     eos_boot_log_entry_t *entries_out,
     uint16_t *entry_count_out
 )
 {
-    eos_boot_log_entry_t raw_entries[EOS_BOOT_LOG_MAX];
-    uint32_t valid_entry_count = 0;
     uint32_t log_head;
     uint16_t written_count = 0;
 
     if (!entries_out || !entry_count_out)
         return EOS_ERR_INVALID;
 
+    log_head = eos_boot_log_get_head() % EOS_BOOT_LOG_MAX;
+
     for (uint32_t i = 0; i < EOS_BOOT_LOG_MAX; i++) {
-        int rc = eos_boot_log_read(i, &raw_entries[i]);
+        eos_boot_log_entry_t entry;
+        int rc = eos_boot_log_read((log_head + i) % EOS_BOOT_LOG_MAX, &entry);
         if (rc != EOS_OK)
             return rc;
 
-        if (raw_entries[i].event != 0)
-            valid_entry_count++;
-    }
-
-    log_head = eos_boot_log_get_head() % EOS_BOOT_LOG_MAX;
-
-    for (uint32_t i = 0; i < valid_entry_count; i++) {
-        uint32_t entry_index = (valid_entry_count == EOS_BOOT_LOG_MAX) ?
-                               ((log_head + i) % EOS_BOOT_LOG_MAX) : i;
-
-        /* cppcheck-suppress uninitvar  // the loop above writes every element of raw_entries and returns on the first eos_boot_log_read() that fails, so entry_index is initialised here; cppcheck cannot see the out-parameter being written. Zeroing the array instead would add a memset to stage-0, which has no flash headroom (#207). */
-        if (raw_entries[entry_index].event == 0)
+        if (entry.event == 0 || entry.event == 0xFFFFFFFFu)
             continue;
 
-        entries_out[written_count++] = raw_entries[entry_index];
+        entries_out[written_count++] = entry;
     }
 
     *entry_count_out = written_count;

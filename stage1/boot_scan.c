@@ -13,16 +13,9 @@
 #include "eos_bootctl.h"
 #include "eos_image.h"
 #include "eos_hal.h"
+#include "eos_slot_manager.h"
+#include "eos_boot_log.h"
 #include <string.h>
-
-/* Forward declarations from slot_manager */
-extern int  eos_slot_scan_all(void);
-extern bool eos_slot_is_valid(eos_slot_t slot);
-extern uint32_t eos_slot_get_version(eos_slot_t slot);
-extern int  eos_slot_get_header(eos_slot_t slot, eos_image_header_t *out);
-
-/* Forward declarations from boot_log */
-extern void eos_boot_log_append(uint32_t event, uint32_t slot, uint32_t detail);
 
 int eboot_scan_images(eos_bootctl_t *bctl)
 {

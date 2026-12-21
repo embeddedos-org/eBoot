@@ -7,7 +7,6 @@ that were not covered in the basic comprehensive test suite.
 """
 
 import sys
-import os
 import time
 import struct
 import hashlib
@@ -354,7 +353,6 @@ test_case("Integration-FW", "Firmware update: oversized image rejected", not ok 
 print("\n=== [8/8] Fuzz: Extended Randomized Input Testing (2000 iterations) ===")
 
 fuzz_crashes = 0
-fuzz_false_accepts = 0
 
 for _ in range(2000):
     size = random.randint(0, 256)

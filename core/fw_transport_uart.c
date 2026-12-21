@@ -349,6 +349,39 @@ const eos_fw_transport_ops_t *eos_fw_transport_uart_xmodem(void)
 #define YMODEM_STX  0x02
 #define YMODEM_BLOCK_SIZE 1024
 
+/*
+ * The file size declared in YMODEM block 0: a NUL-terminated filename
+ * followed by a decimal size. The block holds untrusted bytes and is not
+ * guaranteed to contain a NUL, so both scans are explicitly bounded; the
+ * previous strlen() ran off the end of the buffer.
+ *
+ * Returns the size, or 0 when there is no filename, no room for a size, no
+ * leading digit, or a digit run that would overflow uint32_t.
+ */
+static uint32_t ymodem_block0_file_size(const uint8_t *block, size_t block_size)
+{
+    uint32_t file_size = 0;
+    size_t name_len = 0;
+    while (name_len < block_size && block[name_len] != '\0') {
+        name_len++;
+    }
+
+    if (name_len > 0 && name_len + 1 < block_size) {
+        for (size_t i = name_len + 1; i < block_size; i++) {
+            uint8_t digit = block[i];
+            if (digit < '0' || digit > '9') break;
+            /* Guard the accumulation: a long digit run would
+             * otherwise wrap and yield a nonsense size. */
+            if (file_size > (UINT32_MAX - (uint32_t)(digit - '0')) / 10u) {
+                file_size = 0;
+                break;
+            }
+            file_size = file_size * 10u + (uint32_t)(digit - '0');
+        }
+    }
+    return file_size;
+}
+
 static int ymodem_receive(eos_fw_transport_t *tp, eos_fw_update_ctx_t *ctx)
 {
     uint32_t timeout = tp->timeout_ms ? tp->timeout_ms : 60000;
@@ -388,7 +421,7 @@ static int ymodem_receive(eos_fw_transport_t *tp, eos_fw_update_ctx_t *ctx)
         if (soh == XMODEM_CAN) return EOS_ERR_GENERIC;
 
         size_t block_size;
-        if (soh == XMODEM_SOH) block_size = 128;
+        if (soh == XMODEM_SOH) block_size = XMODEM_BLOCK_SIZE;
         else if (soh == YMODEM_STX) block_size = YMODEM_BLOCK_SIZE;
         else continue;
 
@@ -422,35 +455,14 @@ static int ymodem_receive(eos_fw_transport_t *tp, eos_fw_update_ctx_t *ctx)
         }
 
         if (first_block) {
-            /* Block 0 = NUL-terminated filename followed by a decimal size.
-             * The block holds untrusted bytes and is not guaranteed to
-             * contain a NUL, so both scans are explicitly bounded; the
-             * previous strlen() ran off the end of the buffer. */
+            /* Block 0 = NUL-terminated filename followed by a decimal size. */
             if (blk_num != 0) {
                 c = XMODEM_NAK;
                 eos_hal_uart_send(&c, 1);
                 continue;
             }
 
-            size_t name_len = 0;
-            while (name_len < block_size && block[name_len] != '\0') {
-                name_len++;
-            }
-
-            if (name_len > 0 && name_len + 1 < block_size) {
-                file_size = 0;
-                for (size_t i = name_len + 1; i < block_size; i++) {
-                    uint8_t digit = block[i];
-                    if (digit < '0' || digit > '9') break;
-                    /* Guard the accumulation: a long digit run would
-                     * otherwise wrap and yield a nonsense size. */
-                    if (file_size > (UINT32_MAX - (uint32_t)(digit - '0')) / 10u) {
-                        file_size = 0;
-                        break;
-                    }
-                    file_size = file_size * 10u + (uint32_t)(digit - '0');
-                }
-            }
+            file_size = ymodem_block0_file_size(block, block_size);
 
             /* Without a usable size the receiver cannot tell image bytes
              * from block padding, and the padding would reach

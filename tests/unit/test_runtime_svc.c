@@ -70,6 +70,26 @@ TEST(test_delete_variable)
     ASSERT(eos_rtsvc_get_variable("temp", &out, &size) != EOS_OK);
 }
 
+TEST(test_delete_middle_variable_keeps_the_others)
+{
+    uint32_t a = 1, b = 2, c = 3;
+    eos_rtsvc_set_variable("a", &a, sizeof(a));
+    eos_rtsvc_set_variable("b", &b, sizeof(b));
+    eos_rtsvc_set_variable("c", &c, sizeof(c));
+
+    ASSERT(eos_rtsvc_delete_variable("b") == EOS_OK);
+    ASSERT(eos_rtsvc_delete_variable("b") == EOS_ERR_NOT_FOUND);
+    ASSERT(eos_rtsvc_delete_variable("never-set") == EOS_ERR_NOT_FOUND);
+
+    uint32_t out = 0;
+    uint32_t size = sizeof(out);
+    ASSERT(eos_rtsvc_get_variable("a", &out, &size) == EOS_OK && out == 1);
+    size = sizeof(out);
+    ASSERT(eos_rtsvc_get_variable("c", &out, &size) == EOS_OK && out == 3);
+    size = sizeof(out);
+    ASSERT(eos_rtsvc_get_variable("b", &out, &size) != EOS_OK);
+}
+
 TEST(test_get_nonexistent)
 {
     uint32_t out = 0;
@@ -134,6 +154,7 @@ int main(void)
     run_test_set_get_variable();
     run_test_overwrite_variable();
     run_test_delete_variable();
+    run_test_delete_middle_variable_keeps_the_others();
     run_test_get_nonexistent();
     run_test_null_args();
     run_test_string_variable();

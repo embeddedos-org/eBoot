@@ -1457,6 +1457,184 @@ TEST(test_a_port_with_no_uart_recv_still_feeds_and_is_not_yet_no_transport)
     ASSERT(out_len == 0);          /* and nothing is ever answered */
 }
 
+/* ---- LOG command (#257) ---- */
+
+#define RCVR_CMD_LOG 0x07
+
+/* Authenticate, then send one LOG command. */
+static void script_log_command(uint32_t start_index, uint16_t count)
+{
+    uint8_t pkt[8];
+    script_auth(SIM_SHARED_SECRET);
+    put_pkt(pkt, RCVR_CMD_LOG, 0, count, start_index);
+    script_append(pkt, sizeof(pkt));
+}
+
+/* What script_auth() draws from the server before the LOG answer: ACK, the
+ * 32-byte challenge, and the ACK for the response. */
+#define LOG_ANSWER_AT 34u
+
+/* The LOG answer is everything sent after the authentication exchange: ACK, a
+ * 16-bit little-endian count, then that many entries. Returns the entries, or
+ * NULL if the output is not that exchange followed by exactly one answer
+ * carrying `want` entries -- a byte sent before the answer, or after it, is a
+ * different answer to the client, which reads from the first byte. */
+static const uint8_t *log_answer_with(uint16_t want)
+{
+    size_t answer_len = 3 + (size_t)want * sizeof(eos_boot_log_entry_t);
+    if (out_len != LOG_ANSWER_AT + answer_len) return NULL;
+    if (out_buf[0] != RCVR_ACK || out_buf[LOG_ANSWER_AT - 1] != RCVR_ACK) return NULL;
+    const uint8_t *answer = &out_buf[LOG_ANSWER_AT];
+    if (answer[0] != RCVR_ACK || answer[1] != (uint8_t)want || answer[2] != 0)
+        return NULL;
+    return answer + 3;
+}
+
+static eos_boot_log_entry_t log_answer_entry(const uint8_t *entries, uint16_t i)
+{
+    eos_boot_log_entry_t e;
+    memcpy(&e, entries + (size_t)i * sizeof(e), sizeof(e));
+    return e;
+}
+
+/* A device with a few entries: the default call (8 from index 0) must return
+ * those entries, oldest first, and no erased slot. Before #257 it returned
+ * eight erased slots and none of the entries. */
+TEST(test_log_returns_only_written_entries_from_a_partly_filled_ring)
+{
+    eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    eos_boot_log_init(0);
+    eos_boot_log_append(EOS_LOG_BOOT_START, EOS_SLOT_A, 0x51);
+
+    script_log_command(0, 8);
+    if (setjmp(exit_jmp) == 0) {
+        eos_recovery_enter(&bctl);
+    }
+
+    /* BOOT_START from before the session, then the session's own two. */
+    const uint8_t *entries = log_answer_with(3);
+    ASSERT(entries != NULL);
+    ASSERT(log_answer_entry(entries, 0).event == EOS_LOG_BOOT_START);
+    ASSERT(log_answer_entry(entries, 0).detail == 0x51);
+    ASSERT(log_answer_entry(entries, 0).slot == EOS_SLOT_A);
+    ASSERT(log_answer_entry(entries, 1).slot == EOS_SLOT_NONE);
+    /* sim_get_tick() counts calls, so the three timestamps differ and rise. */
+    ASSERT(log_answer_entry(entries, 0).timestamp < log_answer_entry(entries, 1).timestamp);
+    ASSERT(log_answer_entry(entries, 1).timestamp < log_answer_entry(entries, 2).timestamp);
+    ASSERT(log_answer_entry(entries, 1).event == EOS_LOG_RECOVERY_ENTER);
+    ASSERT(log_answer_entry(entries, 2).event == EOS_LOG_AUTH_SUCCESS);
+}
+
+/* A start index past the last written entry is answered with a count of 0:
+ * the erased slots are not a second page. */
+TEST(test_log_has_no_page_past_the_written_entries)
+{
+    eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    eos_boot_log_init(0);
+
+    script_log_command(2, 8);    /* the session writes entries 0 and 1 */
+    if (setjmp(exit_jmp) == 0) {
+        eos_recovery_enter(&bctl);
+    }
+
+    /* A count of 0 is the whole answer: 3 bytes, no entry bytes. */
+    ASSERT(log_answer_with(0) != NULL);
+    ASSERT(out_len == LOG_ANSWER_AT + 3);
+}
+
+/* A full ring is returned from the head: the slot the next append takes holds
+ * the oldest entry. */
+TEST(test_log_returns_a_full_ring_oldest_first)
+{
+    eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    eos_boot_log_init(0);
+    for (uint32_t i = 0; i < EOS_BOOT_LOG_MAX; i++)
+        eos_boot_log_append(EOS_LOG_BOOT_START, EOS_SLOT_A, i);
+    /* The simulated flash replaces what a write lands on, so the session's
+     * two entries take slots 5 and 6 and the head ends at 7. */
+    eos_boot_log_init(5);
+
+    script_log_command(0, 8);
+    if (setjmp(exit_jmp) == 0) {
+        eos_recovery_enter(&bctl);
+    }
+
+    const uint8_t *entries = log_answer_with(8);
+    ASSERT(entries != NULL);
+    for (uint16_t i = 0; i < 8; i++) {
+        ASSERT(log_answer_entry(entries, i).event == EOS_LOG_BOOT_START);
+        ASSERT(log_answer_entry(entries, i).detail == 7u + i);
+    }
+}
+
+/* A page that starts past index 0 carries the entries from that index on. */
+TEST(test_log_pages_from_a_start_index)
+{
+    eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    eos_boot_log_init(0);
+    for (uint32_t i = 0; i < EOS_BOOT_LOG_MAX; i++)
+        eos_boot_log_append(EOS_LOG_BOOT_START, EOS_SLOT_A, i);
+    eos_boot_log_init(5);        /* as above: oldest entry is slot 7 */
+
+    script_log_command(4, 3);
+    if (setjmp(exit_jmp) == 0) {
+        eos_recovery_enter(&bctl);
+    }
+
+    const uint8_t *entries = log_answer_with(3);
+    ASSERT(entries != NULL);
+    for (uint16_t i = 0; i < 3; i++)
+        ASSERT(log_answer_entry(entries, i).detail == 11u + i);
+}
+
+/* Written slots that do not start at slot 0 (the ring wrapped past the end
+ * with erased slots in between) still come back oldest first. */
+TEST(test_log_orders_entries_that_wrap_past_the_end_of_a_partly_filled_ring)
+{
+    eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    eos_boot_log_init(EOS_BOOT_LOG_MAX - 2);
+    eos_boot_log_append(EOS_LOG_BOOT_START, EOS_SLOT_A, 0x61);   /* slot 30 */
+    eos_boot_log_append(EOS_LOG_IMAGE_VALID, EOS_SLOT_A, 0x62);  /* slot 31 */
+
+    script_log_command(0, 8);    /* the session writes slots 0 and 1 */
+    if (setjmp(exit_jmp) == 0) {
+        eos_recovery_enter(&bctl);
+    }
+
+    const uint8_t *entries = log_answer_with(4);
+    ASSERT(entries != NULL);
+    ASSERT(log_answer_entry(entries, 0).detail == 0x61);
+    ASSERT(log_answer_entry(entries, 1).detail == 0x62);
+    ASSERT(log_answer_entry(entries, 2).event == EOS_LOG_RECOVERY_ENTER);
+    ASSERT(log_answer_entry(entries, 3).event == EOS_LOG_AUTH_SUCCESS);
+}
+
+/* A zero-filled slot (a RAM-backed log that was never written) is not an
+ * entry either; the rule before #257 skipped it, and still does. */
+TEST(test_log_skips_a_zero_filled_slot)
+{
+    eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    memset(&sim_flash[SIM_LOG_ADDR], 0x00,
+           EOS_BOOT_LOG_MAX * sizeof(eos_boot_log_entry_t));
+    eos_boot_log_init(0);
+
+    script_log_command(0, 8);
+    if (setjmp(exit_jmp) == 0) {
+        eos_recovery_enter(&bctl);
+    }
+
+    const uint8_t *entries = log_answer_with(2);
+    ASSERT(entries != NULL);
+    ASSERT(log_answer_entry(entries, 0).event == EOS_LOG_RECOVERY_ENTER);
+    ASSERT(log_answer_entry(entries, 1).event == EOS_LOG_AUTH_SUCCESS);
+}
+
 int main(void)
 {
     printf("=== test_recovery ===\n");
@@ -1491,6 +1669,12 @@ int main(void)
     run_test_a_no_transport_reset_loop_does_not_erase_the_control_block();
     run_test_a_no_transport_entry_clears_a_persisted_recovery_request_once();
     run_test_an_entry_with_a_transport_still_saves_the_log_head();
+    run_test_log_returns_only_written_entries_from_a_partly_filled_ring();
+    run_test_log_has_no_page_past_the_written_entries();
+    run_test_log_returns_a_full_ring_oldest_first();
+    run_test_log_pages_from_a_start_index();
+    run_test_log_orders_entries_that_wrap_past_the_end_of_a_partly_filled_ring();
+    run_test_log_skips_a_zero_filled_slot();
     printf("%d/%d tests passed\n", tests_passed, tests_run);
     return (tests_passed == tests_run) ? 0 : 1;
 }
