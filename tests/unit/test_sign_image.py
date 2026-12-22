@@ -422,3 +422,27 @@ def test_docs_only_show_sign_image_flags_that_exist(rel):
         shown |= set(re.findall(r"(--[a-z-]+)", block))
     phantom = sorted(shown - _sign_image_flags())
     assert not phantom, f"{rel} documents sign_image.py flags that do not exist: {phantom}"
+
+
+@pytest.mark.parametrize("kind", ["rsa", "ec"])
+def test_verify_with_a_public_key_that_is_not_ed25519_is_an_error(
+        signed_image, tmp_path, kind):
+    """A non-Ed25519 private key was refused as "not an Ed25519 key", but a
+    public one was returned as-is and then called with Ed25519's verify()
+    arguments: RSA and EC verify() take more, so --verify died with a
+    TypeError traceback instead of the error message."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec, rsa
+    if kind == "rsa":
+        private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    else:
+        private = ec.generate_private_key(ec.SECP256R1())
+    pem = tmp_path / f"{kind}_public.pem"
+    pem.write_bytes(private.public_key().public_bytes(
+        serialization.Encoding.PEM,
+        serialization.PublicFormat.SubjectPublicKeyInfo))
+
+    r = _verify(signed_image["image"], pem)
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "Traceback" not in r.stderr, r.stderr
+    assert "not an Ed25519 key" in r.stderr, r.stderr
