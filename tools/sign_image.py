@@ -240,6 +240,28 @@ def verify_image(image_path: Path, key_path: Path) -> int:
     hdr_size = hdr['hdr_size']
     image_size = hdr['image_size']
 
+    # What eos_image_parse_header() (core/image_verify.c) refuses before any
+    # hash or signature is looked at. Neither the CRC nor the hash covers
+    # these fields, so without this an image the device never boots passes.
+    problem = None
+    if not 1 <= hdr['hdr_version'] <= EOS_IMAGE_HDR_VERSION:
+        problem = f"header version {hdr['hdr_version']} is not 1..{EOS_IMAGE_HDR_VERSION}"
+    elif not HEADER_SIZE <= hdr_size <= 4096:
+        problem = f"hdr_size {hdr_size} is outside [{HEADER_SIZE}, 4096]"
+    elif not 1 <= image_size <= 16 * 1024 * 1024:
+        problem = f"image_size {image_size} is outside [1, 16 MiB]"
+    elif hdr['load_addr'] != 0:
+        load, entry = hdr['load_addr'], hdr['entry_addr']
+        if image_size > 0xFFFFFFFF - load:
+            problem = "load_addr + image_size overflows 32 bits"
+        elif not load <= entry < load + image_size:
+            problem = (f"entry_addr 0x{entry:08X} is outside the image "
+                       f"[0x{load:08X}, 0x{load + image_size:08X})")
+    if problem:
+        print(f"FAIL: the bootloader refuses this header: {problem}",
+              file=sys.stderr)
+        return 1
+
     if len(data) < hdr_size + image_size:
         print(f"FAIL: file is {len(data)} bytes, header declares "
               f"{hdr_size + image_size}", file=sys.stderr)

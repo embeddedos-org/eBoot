@@ -292,6 +292,46 @@ def _pack_unsigned(tmp_path, payload=None):
     return tmp_path / "fw.eimg"
 
 
+def _with_header_field(image, fmt, offset, value):
+    data = bytearray(image.read_bytes())
+    struct.pack_into(fmt, data, offset, value)
+    image.write_bytes(bytes(data))
+    return image
+
+
+@pytest.mark.parametrize("case", ["empty", "hdr_version", "entry_addr"])
+def test_verify_refuses_a_header_the_bootloader_refuses(tmp_path, case):
+    """eos_image_parse_header() refuses image_size 0, an hdr_version outside
+    1..2 and (with a load address) an entry point outside the image. --verify
+    applied none of these, so a CRC-only image the device will never boot
+    printed "CRC32: OK" and exited 0 -- the CRC covers the payload, not the
+    header, and the CRC of no bytes is 0."""
+    if case == "empty":
+        header = bytearray(HEADER_SIZE)
+        struct.pack_into("<IHH", header, 0, 0x454F5349, 2, HEADER_SIZE)
+        image = tmp_path / "empty.eimg"
+        image.write_bytes(bytes(header))
+    elif case == "hdr_version":
+        image = _with_header_field(_pack_unsigned(tmp_path), "<H",
+                                   HDR_VERSION_OFFSET, 7)
+    else:
+        image = _with_header_field(_pack_unsigned(tmp_path), "<I",
+                                   ENTRY_ADDR_OFFSET, 0x08000000)
+
+    r = _run(TOOLS / "sign_image.py", "--image", image, "--verify")
+    assert r.returncode == 1, f"{case}: accepted\n{r.stdout}"
+    assert "FAIL" in r.stderr and "Traceback" not in r.stderr, r.stderr
+
+
+def test_verify_still_accepts_an_unset_load_address(tmp_path):
+    """load_addr 0 means "unset": the bootloader skips the entry check."""
+    image = _pack_unsigned(tmp_path)
+    _with_header_field(image, "<I", LOAD_ADDR_OFFSET, 0)
+    _with_header_field(image, "<I", ENTRY_ADDR_OFFSET, 0)
+    r = _run(TOOLS / "sign_image.py", "--image", image, "--verify")
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
 def test_sha256_method_sets_the_integrity_flag(tmp_path):
     """--method sha256 must set EOS_IMG_FLAG_HASH_SHA256."""
     image = _pack_unsigned(tmp_path)
