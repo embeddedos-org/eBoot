@@ -54,6 +54,14 @@ SIGNED_LEN = SIGNATURE_OFFSET
 
 IMG_FLAG_HASH_SHA256 = (1 << 6)
 
+# The authenticated TLV area after the payload (include/eos_image.h,
+# include/eos_image_tlv.h): tlv_len and tlv_hash sit in the signed prefix.
+TLV_LEN_OFFSET = 62
+TLV_HASH_OFFSET = 64
+EOS_IMG_TLV_HASH_LEN = 28
+EOS_TLV_INFO_SIZE = 4
+EOS_TLV_MAX_SIZE = 512
+
 SIG_NONE = 0
 SIG_CRC32 = 1
 SIG_SHA256 = 2
@@ -269,6 +277,29 @@ def verify_image(image_path: Path, key_path: Path) -> int:
                   f"computed 0x{computed:08X})", file=sys.stderr)
             return 1
         print(f"CRC32:          OK (0x{computed:08X})")
+
+    # The TLV area carries the anti-rollback counter and nothing but tlv_hash
+    # binds it to the signature, so the bootloader refuses an image whose area
+    # does not match (core/rollback.c, eos_rollback_read_image_counter). Apply
+    # the same rule; tlv_len == 0 means the image claims no area.
+    tlv_len = struct.unpack_from('<H', data, TLV_LEN_OFFSET)[0]
+    if tlv_len:
+        tlv_offset = hdr_size + image_size
+        tlv = data[tlv_offset:tlv_offset + tlv_len]
+        if not EOS_TLV_INFO_SIZE <= tlv_len <= EOS_TLV_MAX_SIZE:
+            print(f"FAIL: TLV area length {tlv_len} is outside "
+                  f"[{EOS_TLV_INFO_SIZE}, {EOS_TLV_MAX_SIZE}]", file=sys.stderr)
+            return 1
+        if len(tlv) != tlv_len:
+            print(f"FAIL: header declares a {tlv_len}-byte TLV area but the "
+                  f"file holds {len(tlv)} bytes after the payload", file=sys.stderr)
+            return 1
+        stored_tlv_hash = data[TLV_HASH_OFFSET:TLV_HASH_OFFSET + EOS_IMG_TLV_HASH_LEN]
+        if hashlib.sha256(tlv).digest()[:EOS_IMG_TLV_HASH_LEN] != stored_tlv_hash:
+            print("FAIL: TLV area does not match tlv_hash in the header",
+                  file=sys.stderr)
+            return 1
+        print(f"TLV area:       OK ({tlv_len} bytes)")
 
     # 2. Signature.
     #

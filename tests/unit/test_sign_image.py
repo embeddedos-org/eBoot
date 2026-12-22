@@ -183,6 +183,52 @@ def test_verify_rejects_a_signed_image_under_the_wrong_key(signed_image, tmp_pat
 
 
 
+TLV_LEN_OFFSET = 62
+
+
+@pytest.fixture(scope="module")
+def tlv_image(tmp_path_factory):
+    """An image signed by eos_sign.py, which writes an authenticated TLV
+    area after the payload and binds it with tlv_len/tlv_hash."""
+    work = tmp_path_factory.mktemp("tlv")
+    (work / "fw.bin").write_bytes(b"\xA5" * 256)
+    r = _run(TOOLS / "eos_sign.py", "keygen", "--output", work / "kp")
+    assert r.returncode == 0, r.stderr
+    r = _run(TOOLS / "eos_sign.py", "sign", "--key", work / "kp_private.pem",
+             "--input", work / "fw.bin", "--output", work / "fw.img")
+    assert r.returncode == 0, r.stderr
+    data = (work / "fw.img").read_bytes()
+    tlv_len = struct.unpack_from("<H", data, TLV_LEN_OFFSET)[0]
+    assert tlv_len and len(data) == HEADER_SIZE + 256 + tlv_len
+    return {"image": work / "fw.img", "public": work / "kp_public.pem",
+            "work": work}
+
+
+def test_an_image_with_an_intact_tlv_area_verifies(tlv_image):
+    r = _verify(tlv_image["image"], tlv_image["public"])
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("damage", ["flip", "truncate"])
+def test_a_tlv_area_that_does_not_match_the_header_is_rejected(tlv_image, damage):
+    """The bootloader (eos_rollback_read_image_counter) refuses an image whose
+    TLV area does not match tlv_len/tlv_hash: the area carries the anti-rollback
+    counter, and the signature covers it only through tlv_hash. --verify never
+    read either field, so it passed images the device then refused to boot."""
+    data = bytearray(tlv_image["image"].read_bytes())
+    if damage == "flip":
+        data[-1] ^= 0xFF
+    else:
+        data = data[:HEADER_SIZE + 256 + 10]
+    bad = tlv_image["work"] / f"bad_{damage}.img"
+    bad.write_bytes(bytes(data))
+
+    r = _verify(bad, tlv_image["public"])
+    assert r.returncode != 0, f"{damage}: accepted\n{r.stdout}"
+    assert "TLV" in r.stderr, r.stderr
+    assert "Traceback" not in r.stderr
+
+
 def _load_sign_image():
     """Import tools/sign_image.py as a module, without running main()."""
     import importlib.util
