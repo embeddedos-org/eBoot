@@ -291,6 +291,26 @@ TEST(test_oversized_tlv_len_is_rejected)
     ASSERT(eos_rollback_read_image_counter(SLOT_A_ADDR, &counter) == EOS_ERR_INVALID);
 }
 
+TEST(test_tlv_entries_past_the_authenticated_length_are_rejected)
+{
+    build_image(7, true, true);
+
+    /* Authenticate only the 4-byte info header. It still claims the whole
+     * 12-byte area, so the parser would walk on into the MIN_SEC_VER entry,
+     * which no hash covers -- and report whatever counter is written there. */
+    eos_image_header_t hdr;
+    memcpy(&hdr, &sim_flash[SLOT_A_ADDR], sizeof(hdr));
+    uint8_t digest[EOS_SHA256_DIGEST_SIZE];
+    eos_sha256(&sim_flash[tlv_offset()], sizeof(eos_tlv_info_t), digest);
+    hdr.tlv_len = (uint16_t)sizeof(eos_tlv_info_t);
+    memcpy(hdr.tlv_hash, digest, EOS_IMG_TLV_HASH_LEN);
+    memcpy(&sim_flash[SLOT_A_ADDR], &hdr, sizeof(hdr));
+    tamper_sec_ver(12345);
+
+    uint32_t counter = 0;
+    ASSERT(eos_rollback_read_image_counter(SLOT_A_ADDR, &counter) == EOS_ERR_INVALID);
+}
+
 TEST(test_tlv_area_must_fit_in_slot)
 {
     build_image(3, true, true);
@@ -359,6 +379,7 @@ int main(void)
     run_test_image_without_tlv_area_still_reports_zero();
     run_test_tlv_binding_fields_are_inside_the_signed_prefix();
     run_test_oversized_tlv_len_is_rejected();
+    run_test_tlv_entries_past_the_authenticated_length_are_rejected();
     run_test_tlv_area_must_fit_in_slot();
     run_test_hw_floor_uses_tlv_counter_not_image_version();
 
