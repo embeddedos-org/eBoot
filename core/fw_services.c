@@ -125,7 +125,13 @@ int eos_fw_read_boot_log(void *buf, size_t len)
     size_t max_bytes = EOS_BOOT_LOG_MAX * sizeof(eos_boot_log_entry_t);
     size_t read_len = (len < max_bytes) ? len : max_bytes;
 
-    return eos_hal_flash_read(ops->log_addr, buf, read_len);
+    /* eos_fwsvc.h promises the byte count, not the HAL status: the read is
+     * capped, so the caller cannot know how much was filled otherwise.
+     * read_len is at most max_bytes (512), so it fits an int. */
+    int rc = eos_hal_flash_read(ops->log_addr, buf, read_len);
+    if (rc != EOS_OK)
+        return rc;
+    return (int)read_len;
 }
 
 int eos_fw_get_slot_version(eos_slot_t slot, uint32_t *version)
