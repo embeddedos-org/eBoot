@@ -106,3 +106,32 @@ def test_existing_image_path_is_used_as_given(tmp_path):
     lines = _dry_run_lines(proc.stdout)
     assert len(lines) == 1, proc.stdout
     assert str(image) in lines[0]
+
+
+@posix_only
+def test_a_directory_is_not_accepted_as_the_image(tmp_path):
+    """Path.exists() is true for a directory, so `--image somedir` passed the
+    "image file not found" check, printed the directory's size as the image
+    size and handed the directory to the flash tool ("Flash complete.", exit
+    0 under --dry-run). It must be refused as no image at all."""
+    (tmp_path / "app.eimg").mkdir()
+
+    proc = _run_flash(tmp_path, "app.eimg")
+
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    assert "image file not found: app.eimg" in proc.stderr
+    assert _dry_run_lines(proc.stdout) == [], proc.stdout
+
+
+@posix_only
+def test_a_directory_does_not_hide_the_image_under_build(tmp_path):
+    """A directory named like the image in the working directory must not
+    stop the lookup from finding the real file under build/."""
+    (tmp_path / "app.eimg").mkdir()
+    _build_file(tmp_path, "app.eimg")
+
+    proc = _run_flash(tmp_path, "app.eimg")
+
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    lines = _dry_run_lines(proc.stdout)
+    assert len(lines) == 1 and " build/app.eimg" in lines[0], proc.stdout

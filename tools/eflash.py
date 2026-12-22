@@ -97,14 +97,14 @@ def resolve_image_path(image: str, board: str) -> str:
     returned unchanged so the caller reports it, rather than flashing some
     other build output in its place.
     """
-    if Path(image).exists():
+    if Path(image).is_file():
         return image
     candidates = [
         f"build/{image}",
         f"cmake-build-debug/{image}",
     ]
     for candidate in candidates:
-        if Path(candidate).exists():
+        if Path(candidate).is_file():
             return candidate
     return image
 
@@ -301,7 +301,7 @@ def cmd_flash(args):
     cfg = get_board_config(boards, board)
     image = resolve_image_path(args.image, board)
 
-    if not Path(image).exists():
+    if not Path(image).is_file():
         print(f"Error: image file not found: {image}", file=sys.stderr)
         sys.exit(1)
 
