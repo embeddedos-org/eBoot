@@ -93,7 +93,7 @@ static void car25519(gf o)
         o[i] += (int64_t)1 << 16;
         int64_t c = o[i] >> 16;
         o[(i + 1) * (i < 15)] += c - 1 + 37 * (c - 1) * (i == 15);
-        o[i] -= c << 16;
+        o[i] -= c * 65536;  /* c may be negative: c << 16 would be undefined */
     }
 }
 
@@ -384,7 +384,7 @@ static void mod_l(uint8_t r[32], int64_t x[64])
         for (j = i - 32; j < i - 12; j++) {
             x[j] += carry - 16 * x[i] * ORDER_L[j - (i - 32)];
             carry = (x[j] + 128) >> 8;
-            x[j] -= carry << 8;
+            x[j] -= carry * 256;  /* carry may be negative, as above */
         }
         x[j] += carry;
         x[i] = 0;
