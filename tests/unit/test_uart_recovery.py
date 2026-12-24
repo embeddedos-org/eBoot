@@ -56,7 +56,12 @@ def test_auth_success_sends_expected_digest(monkeypatch):
     assert fake_serial.writes[0] == struct.pack(
         "<BBHI", uart_recovery.CMD_AUTH, 0, 0, 0
     )
-    assert fake_serial.writes[1] == hashlib.sha256(challenge + secret).digest()
+    # Second AUTH packet: the device reads the response only after it.
+    assert fake_serial.writes[1] == struct.pack(
+        "<BBHI", uart_recovery.CMD_AUTH, 0, 0, 0
+    )
+    assert fake_serial.writes[2] == hashlib.sha256(challenge + secret).digest()
+    assert len(fake_serial.writes) == 3
 
 
 def test_auth_rejects_invalid_secret_length(monkeypatch, capsys):
