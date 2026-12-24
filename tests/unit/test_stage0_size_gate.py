@@ -12,8 +12,9 @@ gate that replaced the linker error with a clear message:
     and fails when the free space drops under the stated minimum;
   * the budget it gates on is the region length in the stage-0 linker
     script, not a second copy of the number;
-  * the Cross-compile STM32F4 job in `.github/workflows/build.yml`
-    actually runs it, with the minimum the landing measured.
+  * the Cross-compile STM32F4 job (`build-build-arm`, formerly
+    build.yml's `build-arm`) in `.github/workflows/ci.yml` actually
+    runs it, with the minimum the landing measured.
 
 No ARM toolchain is needed here: the script is driven with a fake
 `size` that prints canned output, and the budget is read from the
@@ -154,9 +155,9 @@ def test_budget_matches_the_linker_script():
 
 def _build_arm_job():
     doc = yaml.safe_load(
-        (REPO_ROOT / ".github" / "workflows" / "build.yml")
+        (REPO_ROOT / ".github" / "workflows" / "ci.yml")
         .read_text(encoding="utf-8"))
-    job = doc["jobs"]["build-arm"]
+    job = doc["jobs"]["build-build-arm"]
     assert job["name"] == "Cross-compile STM32F4"
     return job
 

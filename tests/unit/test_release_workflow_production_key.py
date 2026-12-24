@@ -231,8 +231,8 @@ def test_cross_target_object_files_are_scanned(tmp_path):
     """CMake names objects .obj under CMAKE_SYSTEM_NAME=Generic -- every cross
     target. The .o entry existed to scan object files, which is where the key
     actually lives after keystore.c compiles, and on those builds it matched
-    nothing. The proof step in build.yml learned this first; the scanner
-    had not."""
+    nothing. The proof step in ci.yml's build-build-arm job (formerly
+    build.yml) learned this first; the scanner had not."""
     tool = scan_tool()
     assert ".obj" in tool.SUFFIXES and ".o" in tool.SUFFIXES
     build = tmp_path / "build"; build.mkdir()
