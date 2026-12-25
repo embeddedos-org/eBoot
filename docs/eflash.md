@@ -86,9 +86,9 @@ Before anything is written, `flash` looks at the start of the image (also with `
 | The file | What happens |
 |----------|--------------|
 | is empty | refused |
-| has the eBoot image magic, or is named `.eimg` | its header must parse and the file must hold every byte the header declares; otherwise refused |
-| is an ELF, on a board flashed at an address, to a disk or to an SD card | refused; convert it with `objcopy -O binary` |
-| is an ELF, on any other board (QEMU, GDB, ...) | flashed |
+| has the eBoot image magic, or is named `.eimg` | its header must be one the bootloader accepts (version, sizes, entry address) and the file must hold every byte the header declares; otherwise refused |
+| is an ELF, on a board flashed to a disk, to an SD card, or at an address other than 0 | refused; convert it with `objcopy -O binary` |
+| is an ELF, on any other board (QEMU, GDB, address 0, ...) | flashed |
 | is anything else, such as `eboot_firmware.bin` | flashed, and reported as not checked: the bootloader itself carries no header |
 
 The check reads the header only. It does not compute the payload hash or verify the signature; the bootloader does that at boot.
@@ -173,7 +173,7 @@ Boards that don't use a simple CLI flash command (like RPi4's SD card copy or QE
 | Problem | Solution |
 |---------|----------|
 | "tool is not installed" | Run `eflash.py check --board <name>` for install instructions |
-| "refusing to flash" | The file is empty, truncated, an ELF for a raw-byte board, or not the `.eimg` its name says. Rebuild it, or pass `--force` if that is what you want |
+| "refusing to flash" | The file is empty, truncated, an ELF the board cannot take, or not the `.eimg` its name says. Rebuild it, or pass `--force` if that is what you want |
 | "image file not found" | Build first: `cmake --build build` |
 | Flash fails on STM32 | Ensure ST-Link is connected and drivers installed |
 | ESP32 won't enter bootloader | Hold BOOT button while pressing RESET, then flash |

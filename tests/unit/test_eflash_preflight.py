@@ -24,11 +24,13 @@ RAW_BOARD = {"flash_command": "tool {image} {address}"}
 MAGIC = 0x454F5349
 
 
-def _image(magic=MAGIC, version=2, hdr_size=156, payload=64, present=None):
+def _image(magic=MAGIC, version=2, hdr_size=156, payload=64, present=None,
+           load=0, entry=0):
     """An image whose header declares `payload` bytes and holds `present`."""
-    head = struct.pack("<IHHIIIII", magic, version, hdr_size, payload, 0, 0, 1, 0)
+    head = struct.pack("<IHHIIIII", magic, version, hdr_size, payload,
+                       load, entry, 1, 0)
     present = payload if present is None else present
-    return head.ljust(156, b"\0") + b"\xA5" * present
+    return head.ljust(max(hdr_size, 156), b"\0") + b"\xA5" * present
 
 
 def _write(tmp_path, name, data):
@@ -44,6 +46,18 @@ def test_whole_image_passes(tmp_path, name, version):
     assert "header OK" in eflash.check_image(path, RAW_BOARD)
 
 
+@pytest.mark.parametrize("fields", [
+    {"hdr_size": 4096},
+    {"payload": 16 * 1024 * 1024},
+    {"load": 0x08020000, "entry": 0x08020000},
+    {"load": 0x08020000, "entry": 0x0802003F},
+    {"load": 0, "entry": 0xDEADBEEF},
+])
+def test_limits_the_bootloader_accepts_pass(tmp_path, fields):
+    path = _write(tmp_path, "app.eimg", _image(**fields))
+    assert "header OK" in eflash.check_image(path, RAW_BOARD)
+
+
 def test_padding_after_the_payload_passes(tmp_path):
     path = _write(tmp_path, "app.eimg", _image() + b"\xFF" * 100)
     assert "header OK" in eflash.check_image(path, RAW_BOARD)
@@ -53,6 +67,10 @@ def test_padding_after_the_payload_passes(tmp_path):
     (b"", "empty"),
     (_image(present=63), "truncated"),
     (_image()[:100], "truncated"),
+    (_image(hdr_size=512, present=63), "truncated"),
+    (_image(load=0x08020000, entry=0x0801FFFF), "entry address"),
+    (_image(load=0x08020000, entry=0x08020040), "entry address"),
+    (_image(load=0xFFFFFFC0, entry=0xFFFFFFC0), "entry address"),
     (_image()[:20], "too small"),
     (_image(version=0), "header version 0"),
     (_image(version=3), "header version 3"),
@@ -78,17 +96,31 @@ def test_bootloader_binary_passes_and_is_reported_as_unchecked(tmp_path):
     assert "not checked" in eflash.check_image(path, RAW_BOARD)
 
 
-def test_elf_is_refused_only_where_raw_bytes_are_written(tmp_path):
+def test_elf_is_refused_only_where_it_would_be_misplaced(tmp_path):
     path = _write(tmp_path, "eboot_firmware.elf", b"\x7fELF" + b"\0" * 60)
     refused, accepted = set(), set()
     for name, cfg in eflash.load_board_configs().items():
         try:
-            eflash.check_image(path, cfg)
+            eflash.check_image(path, cfg, cfg.get("flash_address", ""))
             accepted.add(name)
         except ValueError:
             refused.add(name)
     assert {"stm32f4", "esp32", "x86", "x86_64_efi", "rpi4"} <= refused
-    assert {"qemu_arm64", "riscv64_virt", "frv", "h8300", "mn103"} <= accepted
+    # No address, or address 0: the ELF's own load addresses stand.
+    assert {"qemu_arm64", "riscv64_virt", "frv", "h8300", "mn103",
+            "samd51", "m68k"} <= accepted
+
+
+@pytest.mark.parametrize("extra, code", [((), 1), (("--address", "0"), 0)])
+def test_elf_check_uses_the_address_given(tmp_path, monkeypatch, extra, code):
+    image = _write(tmp_path, "fw.elf", b"\x7fELF" + b"\0" * 60)
+    monkeypatch.setattr(eflash, "check_tool_installed", lambda check: True)
+    monkeypatch.setattr(sys, "argv", [
+        "eflash.py", "flash", "--board", "stm32f4", "--image", image,
+        "--dry-run", *extra])
+    with pytest.raises(SystemExit) as done:
+        eflash.main()
+    assert done.value.code == code
 
 
 def _flash(image, *extra):
@@ -119,3 +151,13 @@ def test_force_flashes_it_and_says_so(tmp_path):
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert "truncated" in proc.stderr
     assert written.read_bytes() == data
+
+
+def test_a_directory_is_refused_without_a_traceback(tmp_path):
+    image = tmp_path / "out"
+    image.mkdir()
+    proc, written = _flash(str(image))
+    assert proc.returncode == 1
+    assert "refusing to flash" in proc.stderr
+    assert "Traceback" not in proc.stderr
+    assert not written.exists()

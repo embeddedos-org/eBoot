@@ -121,19 +121,21 @@ def resolve_image_path(image: str, board: str) -> str:
     return image
 
 
-def _writes_bytes_as_given(config: dict) -> bool:
-    """True if the board's tool puts the file at a fixed place.
+def _elf_would_be_misplaced(config: dict, address: str) -> bool:
+    """True if an ELF file cannot end up where this board needs it.
 
-    A template with an {address} or a {device}, and the SD card copy, all say
-    where the first byte goes. The rest (QEMU, GDB `load`, ...) may read the
-    load addresses out of an ELF themselves.
+    dd, and the SD card copy, write the file as it is. A tool given an
+    address either writes the file there as it is (esptool) or adds the
+    address to the ones the ELF already carries (OpenOCD); only address 0
+    leaves those alone. The rest (QEMU, GDB `load`, ...) are given no address.
     """
     command = config.get("flash_command") or ""
-    return ("{address}" in command or "{device}" in command
-            or config.get("custom_handler") == "rpi4")
+    if "{device}" in command or config.get("custom_handler") == "rpi4":
+        return True
+    return "{address}" in command and int(address or "0", 0) != 0
 
 
-def check_image(image: str, config: dict) -> str:
+def check_image(image: str, config: dict, address: str = "") -> str:
     """Look at an image before it is flashed; return what it is.
 
     Raises ValueError for a file that cannot be what it claims to be. The
@@ -152,10 +154,10 @@ def check_image(image: str, config: dict) -> str:
         raise ValueError("the file is empty")
 
     if head.startswith(ELF_MAGIC):
-        if _writes_bytes_as_given(config):
+        if _elf_would_be_misplaced(config, address):
             raise ValueError(
-                "this is an ELF file, and this board is flashed with raw "
-                "bytes; convert it with objcopy -O binary")
+                "this is an ELF file, which this board's flash command would "
+                "not put in the right place; convert it with objcopy -O binary")
         return "ELF file"
 
     has_magic = head[:4] == EOS_IMG_MAGIC.to_bytes(4, "little")
@@ -169,6 +171,12 @@ def check_image(image: str, config: dict) -> str:
         raise ValueError(f"bad header size {hdr['hdr_size']}")
     if not 1 <= hdr["image_size"] <= MAX_IMAGE_SIZE:
         raise ValueError(f"bad payload size {hdr['image_size']}")
+    load, entry = hdr["load_addr"], hdr["entry_addr"]
+    if load != 0 and not (load + hdr["image_size"] <= 0xFFFFFFFF
+                          and load <= entry < load + hdr["image_size"]):
+        raise ValueError(
+            f"entry address 0x{entry:08X} is outside the payload loaded at "
+            f"0x{load:08X}")
     declared = hdr["hdr_size"] + hdr["image_size"]
     if size < declared:
         raise ValueError(
@@ -373,8 +381,9 @@ def cmd_flash(args):
         print(f"Error: image file not found: {image}", file=sys.stderr)
         sys.exit(1)
 
+    address = args.address or cfg.get("flash_address", "")
     try:
-        print(f"Image check: {check_image(image, cfg)}")
+        print(f"Image check: {check_image(image, cfg, address)}")
     except (OSError, ValueError) as exc:
         if not args.force:
             print(f"Error: refusing to flash {image}: {exc}", file=sys.stderr)
@@ -404,8 +413,6 @@ def cmd_flash(args):
         print(f"Error: no flash command configured for board '{board}'", file=sys.stderr)
         print(f"  See: python eflash.py info --board {board}", file=sys.stderr)
         sys.exit(1)
-
-    address = args.address or cfg.get("flash_address", "")
 
     # Every command this run will execute takes the same template values:
     # filling in only flash_command left reset_command running with a
