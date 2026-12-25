@@ -15,17 +15,13 @@
 #include "eos_bootctl.h"
 #include "eos_crypto_boot.h"
 #include "bootloader_replace.h"
+#include "eos_recovery.h"
+#include "eos_boot_log.h"
 
 /* Forward declarations */
 extern void ebldr_watchdog_init(void);
 extern void ebldr_watchdog_feed(void);
 extern bool ebldr_recovery_triggered(const eos_bootctl_t *bctl);
-extern int  eos_recovery_enter(eos_bootctl_t *bctl);
-
-/* Forward declarations from boot_log */
-extern void eos_boot_log_init(uint32_t head);
-extern void eos_boot_log_append(uint32_t event, uint32_t slot, uint32_t detail);
-extern uint32_t eos_boot_log_get_head(void);
 
 /**
  * @brief Stage-0 main entry point.

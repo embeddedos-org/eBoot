@@ -81,16 +81,14 @@ int eos_rtsvc_delete_variable(const char *name)
 {
     if (!name) return EOS_ERR_INVALID;
 
-    for (uint32_t i = 0; i < var_count; i++) {
-        if (strcmp(var_store[i].name, name) == 0) {
-            for (uint32_t j = i; j < var_count - 1; j++) {
-                var_store[j] = var_store[j + 1];
-            }
-            memset(&var_store[--var_count], 0, sizeof(eos_runtime_var_t));
-            return EOS_OK;
-        }
+    const eos_runtime_var_t *var = find_var(name);
+    if (!var) return EOS_ERR_NOT_FOUND;
+
+    for (uint32_t j = (uint32_t)(var - var_store); j < var_count - 1; j++) {
+        var_store[j] = var_store[j + 1];
     }
-    return EOS_ERR_NOT_FOUND;
+    memset(&var_store[--var_count], 0, sizeof(eos_runtime_var_t));
+    return EOS_OK;
 }
 
 void eos_rtsvc_reset_system(eos_reset_type_t type)

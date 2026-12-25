@@ -18,12 +18,7 @@ int eos_board_register(const eos_board_info_t *info)
     if (!info || !info->name || !info->get_ops) return EOS_ERR_INVALID;
     if (board_count >= EOS_MAX_BOARDS) return EOS_ERR_FULL;
 
-    /* Check for duplicate */
-    for (uint32_t i = 0; i < board_count; i++) {
-        if (strcmp(registry[i]->name, info->name) == 0) {
-            return EOS_ERR_INVALID;
-        }
-    }
+    if (eos_board_find(info->name)) return EOS_ERR_INVALID;  /* duplicate */
 
     registry[board_count++] = info;
     return EOS_OK;

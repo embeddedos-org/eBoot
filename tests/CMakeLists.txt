@@ -86,6 +86,12 @@ target_link_libraries(eboot_test_device_table PRIVATE eboot_core)
 add_test(NAME test_device_table COMMAND eboot_test_device_table)
 list(APPEND EBLDR_UNIT_TESTS test_device_table)
 
+# --- test_crc32_buf: CRC-32 shared by bootctl, device table, RTOS params ---
+add_executable(eboot_test_crc32_buf unit/test_crc32_buf.c)
+target_link_libraries(eboot_test_crc32_buf PRIVATE eboot_core)
+add_test(NAME test_crc32_buf COMMAND eboot_test_crc32_buf)
+list(APPEND EBLDR_UNIT_TESTS test_crc32_buf)
+
 # --- test_runtime_svc: Runtime variable store ---
 add_executable(eboot_test_runtime_svc unit/test_runtime_svc.c)
 target_link_libraries(eboot_test_runtime_svc PRIVATE eboot_core)
@@ -185,6 +191,23 @@ add_executable(eboot_test_storage unit/test_storage.c)
 target_link_libraries(eboot_test_storage PRIVATE eboot_core)
 add_test(NAME test_storage COMMAND eboot_test_storage)
 list(APPEND EBLDR_UNIT_TESTS test_storage)
+
+# --- test_storage_dump: eos_storage_dump() type-name bounds ---
+# The body of eos_storage_dump() is inside #ifdef EBOOT_ENABLE_PRINTF, which
+# eboot_core is not built with, so in test_storage above the function is
+# `(void)dev;` and calling it proves nothing -- measured: with the bounds
+# check reverted, test_storage still reported 7/7 passed. This target
+# #includes core/storage.c (one translation unit, as test_x86_flash_range
+# does with its board file) and defines EBOOT_ENABLE_PRINTF, so the printing
+# path is compiled and its output can be asserted. It deliberately does not
+# link eboot_core, which carries its own copy of storage.c.
+add_executable(eboot_test_storage_dump unit/test_storage_dump.c)
+target_compile_definitions(eboot_test_storage_dump PRIVATE EBOOT_ENABLE_PRINTF)
+target_include_directories(eboot_test_storage_dump PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../include
+)
+add_test(NAME test_storage_dump COMMAND eboot_test_storage_dump)
+list(APPEND EBLDR_UNIT_TESTS test_storage_dump)
 
 # --- test_ecc: ECC memory range validation ---
 add_executable(eboot_test_ecc unit/test_ecc.c)

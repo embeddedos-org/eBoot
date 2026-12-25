@@ -183,6 +183,103 @@ def test_verify_rejects_a_signed_image_under_the_wrong_key(signed_image, tmp_pat
 
 
 
+def _load_sign_image():
+    """Import tools/sign_image.py as a module, without running main()."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("sign_image", TOOLS / "sign_image.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize("size", [24, 25, 26, 27])
+def test_verify_header_rejects_short_buffers_cleanly(size):
+    """#234: buffers of 24-27 bytes passed the old 24-byte guard and crashed
+    in struct.unpack_from with struct.error. A buffer shorter than the 28
+    bytes verify_header reads is not a header; it must fail with the clean
+    ValueError, never a struct.error."""
+    sign_image = _load_sign_image()
+    # Valid magic, so the old code got past the magic check and crashed in
+    # the field unpack; the length guard must fire before any of that.
+    buf = struct.pack("<I", sign_image.EOS_IMG_MAGIC) + b"\x00" * (size - 4)
+    with pytest.raises(ValueError, match="too small"):
+        sign_image.verify_header(buf)
+
+
+def test_verify_cli_rejects_short_image_cleanly(tmp_path):
+    """End to end: the tool exits non-zero with the clean message, and no
+    struct.error traceback, when handed a 25-byte file."""
+    short = tmp_path / "short.eimg"
+    short.write_bytes(struct.pack("<I", 0x454F5349) + b"\x00" * 21)
+    r = _run(TOOLS / "sign_image.py", "--image", short, "--verify")
+    assert r.returncode != 0
+    assert "File too small for image header" in r.stderr
+    assert "struct.error" not in r.stderr
+    # #240: verify_header's ValueError used to escape main() as a traceback;
+    # the message assertion above passed while the traceback was printed.
+    assert "Traceback" not in r.stderr
+
+
+def _pack_header_only(tmp_path, size=28):
+    """A valid-magic header with no payload: hdr_size/image_size 0."""
+    data = struct.pack("<IHHIIIII", 0x454F5349, 2, 0, 0, 0, 0, 0, 0)
+    assert len(data) == 28
+    path = tmp_path / f"hdr{size}.eimg"
+    path.write_bytes(data + b"\x00" * (size - 28))
+    return path
+
+
+def test_verify_cli_rejects_header_only_image_cleanly(tmp_path):
+    """#241: a 28-byte valid-magic file passes verify_header (28 >= 28) and
+    the hdr_size+image_size guard (0 + 0), then crashed at data[60]."""
+    image = _pack_header_only(tmp_path)
+    r = _run(TOOLS / "sign_image.py", "--image", image, "--verify")
+    assert r.returncode != 0
+    assert "File too small for image header" in r.stderr
+    assert "Traceback" not in r.stderr
+    assert "IndexError" not in r.stderr
+
+
+@pytest.mark.parametrize("method,size", [("crc32", 28), ("crc32", 32), ("sha256", 28)])
+def test_sign_cli_rejects_header_only_image_cleanly(tmp_path, method, size):
+    """#242: sign_crc32 died with struct.error at pack_into (28 bytes) and
+    IndexError at data[60] (32 bytes); sign_sha256 died with IndexError."""
+    image = _pack_header_only(tmp_path, size)
+    before = image.read_bytes()
+    r = _run(TOOLS / "sign_image.py", "--image", image, "--method", method)
+    assert r.returncode != 0
+    assert "File too small for image header" in r.stderr
+    assert "Traceback" not in r.stderr
+    assert image.read_bytes() == before  # nothing written on failure
+
+
+def test_sign_ed25519_cli_rejects_header_only_image_cleanly(tmp_path):
+    """#242, ed25519 path: same IndexError at data[60] as sha256."""
+    keys = tmp_path / "keys"
+    assert _run(TOOLS / "sign_image.py", "--genkey", "--output", keys).returncode == 0
+    image = _pack_header_only(tmp_path)
+    before = image.read_bytes()
+    r = _run(TOOLS / "sign_image.py", "--image", image,
+             "--method", "ed25519", "--key", keys / "private.pem")
+    assert r.returncode != 0
+    assert "File too small for image header" in r.stderr
+    assert "Traceback" not in r.stderr
+    assert image.read_bytes() == before
+
+
+def test_verify_and_sign_reject_short_buffers_at_the_function_level(tmp_path):
+    """#241/#242 at the function level: the HEADER_SIZE guard raises
+    ValueError before any indexing past offset 28."""
+    sign_image = _load_sign_image()
+    image = _pack_header_only(tmp_path)
+    with pytest.raises(ValueError, match="too small"):
+        sign_image.verify_image(image, None)
+    with pytest.raises(ValueError, match="too small"):
+        sign_image.sign_crc32(image)
+    with pytest.raises(ValueError, match="too small"):
+        sign_image.sign_sha256(image)
+
+
 def _pack_unsigned(tmp_path, payload=None):
     """Pack a raw payload into an unsigned .eimg via imgpack.py."""
     payload = payload if payload is not None else b"\xA5" * 512
