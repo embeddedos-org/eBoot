@@ -178,6 +178,19 @@ def test_a_value_wider_than_the_field_is_truncated():
     assert kinds({"flash_base": "-1"}) == [("truncated", "flash_base")]
 
 
+@pytest.mark.parametrize("flash_base, kind", [
+    ("vendor_flash_base()", "unevaluated"),
+    ("0x108000000", "truncated"),
+])
+def test_a_flash_base_with_no_usable_value_is_not_taken_as_zero(flash_base, kind):
+    """A flash_base the table leaves out is 0, as in C. One it names but that
+    cannot be evaluated or does not fit has no value, and used to be read as 0
+    anyway: every region and block was then checked against [0, flash_size)
+    and reported outside flash. The field gets its one finding and nothing is
+    derived from a value the tool made up."""
+    assert kinds(changed(flash_base=flash_base)) == [(kind, "flash_base")]
+
+
 def test_flash_may_end_exactly_at_4_gib_but_not_past_it():
     top = {"flash_base": "0xFF000000", "flash_size": "0x01000000"}
     assert kinds(top) == []
