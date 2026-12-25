@@ -20,19 +20,26 @@ An image in a slot is laid out contiguously from the slot base address:
 
 ```
 slot base
-  ├── 156-byte header  (eos_image_header_t; EOS_IMAGE_HDR_VERSION 2)
+  ├── header           (hdr_size bytes; the first 156 are eos_image_header_t,
+  │                     EOS_IMAGE_HDR_VERSION 2)
   ├── payload          (image_size bytes, starting at base + hdr_size)
   └── TLV area         (tlv_len bytes, following the payload; 0 = none)
 ```
 
-`hdr_size` is 156. The signature covers the first 92 bytes of the header
+`sizeof(eos_image_header_t)` is 156; `eos_image_parse_header()` accepts a
+`hdr_size` from 156 to 4096, and the payload starts at `base + hdr_size`.
+`image_size` must be non-zero and at most 16 MiB. When `load_addr` is
+non-zero, `entry_addr` must lie in `[load_addr, load_addr + image_size)`,
+or the header is rejected. The signature covers the first 92 bytes of the header
 (`EOS_IMG_SIGNED_LEN`) — magic through `tlv_hash` — not `hash[]` alone.
 `hash[]` holds the SHA-256 of exactly `image_size` payload bytes when
 `EOS_IMG_FLAG_HASH_SHA256` is set; when the flag is clear it holds the
 CRC32 of the payload instead (see §2 step 3). `tlv_hash[]`
 is the truncated SHA-256 (224-bit) of the TLV area and sits inside the signed
 prefix, so a TLV-declared value such as `EOS_TLV_MIN_SEC_VER` is
-trustworthy enough to gate anti-rollback on. v1 images, which signed
+trustworthy enough to gate anti-rollback on: `eos_rollback_read_image_counter()`
+re-hashes the TLV area and fails if it does not match `tlv_hash[]`. An image
+with `tlv_len` 0 declares no counter and reads as counter 0. v1 images, which signed
 `hash[]` only, do not verify under v2 and must be re-signed.
 
 ## 2. Pre-jump gates, in order
@@ -51,7 +58,10 @@ order. Any failure returns an error and no jump happens (see §5).
    verification reads beyond the slot.
 3. **Integrity** — `eos_image_verify_integrity(&hdr, slot_base)` checks the
    payload hash (SHA-256 when `EOS_IMG_FLAG_HASH_SHA256` is set; clearing
-   that flag downgrades integrity checking to forgeable CRC32).
+   that flag downgrades integrity checking to forgeable CRC32). The SHA-256
+   comparison runs twice as a fault-injection measure. `flags` is inside the
+   signed prefix, so the flag cannot be cleared without breaking the
+   signature checked in step 4.
 4. **Signature** — `eos_image_verify_signature(&hdr)` verifies the Ed25519
    signature over the 92-byte signed prefix. Only Ed25519 has a
    verification path in this build: `EOS_SIG_ECDSA` (value 4) exists as a
@@ -63,7 +73,10 @@ order. Any failure returns an error and no jump happens (see §5).
    authenticated TLV counter (`EOS_TLV_MIN_SEC_VER`, *not* `image_version`:
    firmware versions and OTP security counters are different scales), and
    `eos_rollback_verify()` compares it against the device monotonic
-   counter. Below the floor is rejected.
+   counter. Below the floor is rejected with `EOS_ERR_ANTI_ROLLBACK`. A
+   board with no monotonic counter fails this gate with
+   `EOS_ERR_NOT_SUPPORTED` unless the build defines
+   `EBLDR_ALLOW_NO_ROLLBACK_COUNTER`.
 6. **Jump-op pre-flight** — `eos_hal_has_jump()` must report a registered
    `jump` op. A board without one fails the handoff here with
    `EOS_ERR_NOT_SUPPORTED`, before any handoff mutation: no counter
@@ -74,22 +87,28 @@ order. Any failure returns an error and no jump happens (see §5).
    returns `EOS_ERR_NOT_SUPPORTED` when no jump op is registered, so
    the fall-through after teardown reports the jump's own outcome
    instead of an unconditional `EOS_ERR_GENERIC`.
-7. **Stage** — `eos_rollback_stage()` raises the staged counter, once the
-   image is confirmed good and not before. Staging is not confirming: the
-   staged counter only becomes the committed floor when the payload
-   confirms the boot (see §4); until then a later rollback can still
-   reject this image.
-8. **Bookkeeping** — boot attempts are incremented
-   (`eos_bootctl_increment_attempts()`), the boot-log head is copied into
-   the boot-control block, and the boot-control block is saved
-   (`eos_bootctl_save()`). The save is best-effort and deliberately
-   unchecked: a failed save costs the boot-log head, not the boot — the
-   image is already verified, so the jump proceeds either way (open PR
-   #218 makes the `(void)` explicit, matching `stage0/jump_stage1.c`).
+7. **Stage** — `eos_rollback_stage()` records the image counter as the
+   staged counter, once every gate has passed and not before. Staging is not
+   confirming: the device floor is raised only by `eos_rollback_commit()`,
+   which `eos_bootctl_confirm()` calls. The staged value is a static
+   variable in stage-1 RAM (`core/rollback.c`); it does not survive the jump,
+   so a payload that confirms through `eos_bootctl_confirm()` commits a
+   counter only if it staged one itself.
+8. **Bookkeeping** — `eos_bootctl_increment_attempts()` increments
+   `boot_attempts` and `boot_count` and saves the boot-control block; the
+   boot-log head is then copied into the block and it is saved again
+   (`eos_bootctl_save()`). Both saves are deliberately unchecked (their return
+   values are ignored): a failed save
+   costs the boot-log head (and the attempt count), not the boot — the
+   image is already verified, so the jump proceeds either way.
 9. **Watchdog** — `eos_hal_watchdog_feed()`.
-10. **MPU lockdown** — the MPU is initialised, set to the default locked-down
+10. **MPU lockdown** — the MPU is initialised, set to the default
     configuration, and applied (`eos_mpu_init()` / `eos_mpu_set_default()` /
-    `eos_mpu_apply()`), restricting bootloader memory before the jump.
+    `eos_mpu_apply()`). Return values are ignored. See §4 for what that
+    configuration is.
+
+After step 10, interrupts are disabled, peripherals are de-initialised, and
+`eos_hal_jump()` is called (§4).
 
 ## 3. Entry-address rule
 
@@ -105,16 +124,30 @@ entry point is where execution starts, not necessarily where the image was
 loaded. Whatever the target, it comes from the signed header (or from the
 slot layout in case 3) — never from an unsigned source.
 
+Stage-1 does not copy the payload to `load_addr` before jumping; it only
+uses the address. A payload whose `load_addr` or `entry_addr` is not its
+on-flash location must be placed there by something other than
+`eboot_jump_to_app()`.
+
+What the target address means is port-dependent (§4). On Cortex-M ports the
+board `jump` op treats it as the address of a vector table, not of an
+instruction: for example `stm32f4_jump()` (`boards/stm32f4/board_stm32f4.c`)
+writes it to `SCB->VTOR`, loads the stack pointer from its first word and
+branches to its second.
+
 ## 4. State at handoff
 
 When the payload's entry point starts executing, stage-1 guarantees:
 
 - **Interrupts are masked** (`eos_hal_disable_interrupts()`) and peripheral
   interrupt sources are disabled as part of de-initialisation — but
-  pending IRQ bits are **not** cleared. On Cortex-M the mask is `CPSID i`
-  and the disable is the NVIC clear-enable registers; on RISC-V the mask
-  clears the machine-interrupt enable in `mstatus`. A pending interrupt
-  can therefore fire as soon as the payload re-enables interrupts.
+  pending IRQ bits are **not** cleared. Both calls dispatch to board ops and
+  are no-ops on a board that does not provide them. On `stm32f4` the mask is
+  `CPSID i` and de-initialisation disables SysTick, writes the first eight
+  NVIC clear-enable registers and disables USART2; on `riscv64_virt` the
+  mask clears the machine-interrupt enable in `mstatus` and
+  de-initialisation disables the UART interrupt. A pending interrupt can
+  therefore fire as soon as the payload re-enables interrupts.
 - **Peripherals are de-initialised** (`eos_hal_deinit_peripherals()`). The
   payload must not assume any peripheral state left by the bootloader.
 - **The HAL jump transfers control to the entry address**
@@ -130,15 +163,25 @@ When the payload's entry point starts executing, stage-1 guarantees:
   with its own vector table and stack. On RISC-V ports that implement
   it the HAL calls the entry address directly, with no stack setup —
   the payload starts on the bootloader's stack and must set up its own.
-- **The MPU default lockdown from §2 step 10 is applied.** Bootloader memory
-  is restricted; the payload runs under that configuration until it sets up
-  its own.
+- **The default MPU configuration from §2 step 10 is applied** — on builds
+  where `eos_mpu_apply()` programs hardware, which is 32-bit Arm only
+  (`__ARM_ARCH <= 7`, not AArch64). `eos_mpu_set_default()` uses fixed
+  addresses: flash `0x08000000`, 2 MiB, read-only and executable; RAM
+  `0x20000000`, 1 MiB, read-write and not executable; peripherals
+  `0x40000000`, read-write, not executable, not cacheable; and the system
+  region `0xE0000000`, privileged read-write. It does not set the
+  bootloader's own flash apart from the payload's. The payload runs under
+  that configuration until it sets up its own.
 - **Boot attempts have already been incremented and the boot-control block
   save attempted** (best-effort — a failed save does not block the jump;
   see §2 step 8). The current boot-log head is recorded in the saved block
   when the save succeeds. The payload's own confirm-or-rollback decision
   (see `docs/architecture.md`, "Rollback Sequence") is what stops a later
-  rollback, not the jump itself.
+  rollback, not the jump itself. Because the attempt counter is incremented
+  on every boot and reset only by `eos_bootctl_confirm()` (through
+  `eos_fw_confirm_running_image()`), a rollback, a permanent upgrade, or a
+  recovery-protocol boot command, a payload that does not confirm is rolled
+  back by the boot policy once `boot_attempts` reaches `max_attempts`.
 - **The watchdog has been fed once, after the gates pass and before the
   MPU lockdown and the jump.** The payload owns watchdog servicing from its
   first instruction.
