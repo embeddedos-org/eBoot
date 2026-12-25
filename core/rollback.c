@@ -150,6 +150,10 @@ int eos_rollback_read_image_counter(uint32_t image_addr, uint32_t *counter_out)
     rc = eos_tlv_parse(&ctx, tlv_addr);
     if (rc == EOS_ERR_NOT_FOUND) return EOS_OK;
     if (rc != EOS_OK) return rc;
+    /* The parser walks to the info header's length. Past hdr.tlv_len that
+     * is bytes the hash above never covered; refuse, as the bootloader
+     * replacement's TLV scan does. */
+    if (ctx.total_len != hdr.tlv_len) return EOS_ERR_INVALID;
 
     eos_tlv_parsed_entry_t entry;
     rc = eos_tlv_find(&ctx, EOS_TLV_MIN_SEC_VER, &entry);
