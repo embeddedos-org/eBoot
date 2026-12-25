@@ -21,6 +21,7 @@ import argparse
 import os
 import platform
 import shutil
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -31,9 +32,24 @@ except ImportError:
     print("Error: pyyaml is required. Install with: pip install pyyaml", file=sys.stderr)
     sys.exit(1)
 
+# sign_image.py sits next to this file; it owns the image header layout.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from sign_image import (  # noqa: E402
+    EOS_IMAGE_HDR_VERSION, EOS_IMG_MAGIC, HEADER_SIZE, verify_header,
+)
+
 
 CONFIGS_DIR = Path(__file__).resolve().parent.parent / "configs"
 FLASH_TOOLS_YAML = CONFIGS_DIR / "flash_tools.yaml"
+
+ELF_MAGIC = b"\x7fELF"
+
+# Limits eos_image_parse_header() (core/image_verify.c) puts on a header.
+MAX_HDR_SIZE = 4096
+MAX_IMAGE_SIZE = 16 * 1024 * 1024
+# The TLV area that may follow the payload (eos_image.h, eos_image_tlv.h).
+TLV_LEN_OFFSET = 62
+MAX_TLV_SIZE = 512
 
 
 def load_board_configs() -> dict:
@@ -107,6 +123,76 @@ def resolve_image_path(image: str) -> str:
         if Path(candidate).exists():
             return candidate
     return image
+
+
+def _elf_would_be_misplaced(config: dict, address: str) -> bool:
+    """True if an ELF file cannot end up where this board needs it.
+
+    dd, and the SD card copy, write the file as it is. A tool given an
+    address either writes the file there as it is (esptool) or adds the
+    address to the ones the ELF already carries (OpenOCD); only address 0
+    leaves those alone. The rest (QEMU, GDB `load`, ...) are given no address.
+    """
+    command = config.get("flash_command") or ""
+    if "{device}" in command or config.get("custom_handler") == "rpi4":
+        return True
+    return "{address}" in command and int(address or "0", 0) != 0
+
+
+def check_image(image: str, config: dict, address: str = "") -> str:
+    """Look at an image before it is flashed; return what it is.
+
+    Raises ValueError for a file that cannot be what it claims to be. The
+    bootloader itself is a raw binary with no eBoot header, and it is what
+    the CMake `flash` targets pass here, so a file without a header is not an
+    error: it is reported as unchecked.
+
+    Only the header is read. The payload hash and the signature are the
+    bootloader's to check.
+    """
+    with open(image, "rb") as f:
+        head = f.read(HEADER_SIZE)
+        size = f.seek(0, os.SEEK_END)
+
+    if size == 0:
+        raise ValueError("the file is empty")
+
+    is_eimg = Path(image).suffix.lower() == ".eimg"
+    if head.startswith(ELF_MAGIC) and not is_eimg:
+        if _elf_would_be_misplaced(config, address):
+            raise ValueError(
+                "this is an ELF file, which this board's flash command would "
+                "not put in the right place; convert it with objcopy -O binary")
+        return "ELF file"
+
+    has_magic = head[:4] == EOS_IMG_MAGIC.to_bytes(4, "little")
+    if not has_magic and not is_eimg:
+        return "raw binary, no eBoot header: contents not checked"
+
+    hdr = verify_header(head)
+    if not 1 <= hdr["hdr_version"] <= EOS_IMAGE_HDR_VERSION:
+        raise ValueError(f"unsupported header version {hdr['hdr_version']}")
+    if not HEADER_SIZE <= hdr["hdr_size"] <= MAX_HDR_SIZE:
+        raise ValueError(f"bad header size {hdr['hdr_size']}")
+    if not 1 <= hdr["image_size"] <= MAX_IMAGE_SIZE:
+        raise ValueError(f"bad payload size {hdr['image_size']}")
+    load, entry = hdr["load_addr"], hdr["entry_addr"]
+    if load != 0 and not (load + hdr["image_size"] <= 0xFFFFFFFF
+                          and load <= entry < load + hdr["image_size"]):
+        raise ValueError(
+            f"entry address 0x{entry:08X} is outside the payload loaded at "
+            f"0x{load:08X}")
+    if size < HEADER_SIZE:
+        raise ValueError(f"the file is truncated inside its header ({size} bytes)")
+    tlv_len, = struct.unpack_from("<H", head, TLV_LEN_OFFSET)
+    if tlv_len > MAX_TLV_SIZE:
+        raise ValueError(f"bad TLV size {tlv_len}")
+    declared = hdr["hdr_size"] + hdr["image_size"] + tlv_len
+    if size < declared:
+        raise ValueError(
+            f"the file is truncated: its header declares {declared:,} bytes "
+            f"and it has {size:,}")
+    return "eBoot image, header OK (hash and signature not checked)"
 
 
 # ====================================================================
@@ -304,6 +390,16 @@ def cmd_flash(args):
         print(f"Error: image file not found: {image}", file=sys.stderr)
         sys.exit(1)
 
+    address = args.address or cfg.get("flash_address", "")
+    try:
+        print(f"Image check: {check_image(image, cfg, address)}")
+    except (OSError, ValueError) as exc:
+        if not args.force:
+            print(f"Error: refusing to flash {image}: {exc}", file=sys.stderr)
+            print("  Use --force to flash it as it is.", file=sys.stderr)
+            sys.exit(1)
+        print(f"Warning: {image}: {exc}; flashing anyway (--force)", file=sys.stderr)
+
     # Check tool availability
     tool_check = cfg.get("tool_check", "")
     if tool_check and not check_tool_installed(tool_check):
@@ -326,8 +422,6 @@ def cmd_flash(args):
         print(f"Error: no flash command configured for board '{board}'", file=sys.stderr)
         print(f"  See: python eflash.py info --board {board}", file=sys.stderr)
         sys.exit(1)
-
-    address = args.address or cfg.get("flash_address", "")
 
     # Every command this run will execute takes the same template values:
     # filling in only flash_command left reset_command running with a
@@ -466,6 +560,7 @@ def main():
     flash_p.add_argument("--mount", "-m", default=None, help="SD card mount point (for RPi4)")
     flash_p.add_argument("--verify", action="store_true", help="Verify after flashing")
     flash_p.add_argument("--reset", action="store_true", help="Reset device after flashing")
+    flash_p.add_argument("--force", action="store_true", help="Flash the image even if it fails the pre-flash check")
     flash_p.add_argument("--dry-run", action="store_true", help="Print commands without executing")
 
     # -- erase --
