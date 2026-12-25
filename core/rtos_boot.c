@@ -112,7 +112,6 @@ int eos_rtos_boot(const eos_rtos_boot_config_t *cfg)
     if (rc != EOS_OK) return rc;
 
     /* Prepare boot parameters in a known location for the RTOS */
-    extern int eos_rtos_params_store(const eos_rtos_boot_config_t *cfg);
     eos_rtos_params_store(cfg);
 
     /* Clean up bootloader state */
