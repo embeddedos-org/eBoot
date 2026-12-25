@@ -125,7 +125,7 @@ eos_secure_boot_result_t eos_secure_boot(const eos_secure_boot_config_t *cfg,
          * to check against, and refusing would brick every un-provisioned
          * board.
          */
-        uint8_t otp_key_hash[32];
+        uint8_t otp_key_hash[OTP_KEY_HASH_SIZE];
         rc = eos_hal_otp_read(OTP_KEY_HASH_OFFSET, otp_key_hash, OTP_KEY_HASH_SIZE);
         if (rc != EOS_OK) {
             /* The anchor could not be read, so it cannot be checked. A
@@ -135,8 +135,8 @@ eos_secure_boot_result_t eos_secure_boot(const eos_secure_boot_config_t *cfg,
             return EOS_SBOOT_ERR_SIGNATURE;
         }
 
-        const uint8_t zeros[32] = {0};
-        if (secure_compare(otp_key_hash, zeros, 32) != 0) {
+        const uint8_t zeros[OTP_KEY_HASH_SIZE] = {0};
+        if (secure_compare(otp_key_hash, zeros, OTP_KEY_HASH_SIZE) != 0) {
             /* Provisioned, and nothing here compares against it. Refuse
              * rather than boot on a key this function has not checked. */
             attest_record(2, hdr.image_version, hdr.hash, NULL,
@@ -188,13 +188,8 @@ eos_secure_boot_result_t eos_secure_boot(const eos_secure_boot_config_t *cfg,
             return EOS_SBOOT_ERR_DECRYPT;
         }
 
-        /* Use fw_decrypt module for AES-256-GCM decryption */
-        /* Key is read from OTP by fw_decrypt_init() */
-        extern int eos_fw_decrypt_init(void *ctx, const uint8_t *iv);
-        extern int eos_fw_decrypt_update(void *ctx, uint8_t *data, size_t len);
-        extern int eos_fw_decrypt_final(void *ctx, const uint8_t *tag);
-
-        /* In a full implementation:
+        /* In a full implementation (fw_decrypt module, AES-256-GCM; the key
+         * is read from OTP by eos_fw_decrypt_init()):
          * 1. Extract IV and tag from TLV
          * 2. Init decrypt context
          * 3. Decrypt image in-place
@@ -250,11 +245,11 @@ const eos_attest_log_t *eos_secure_boot_get_attestation(void)
 
 int eos_secure_boot_verify_key(const uint8_t key_hash[32])
 {
-    uint8_t otp_hash[32];
-    int rc = eos_hal_otp_read(OTP_KEY_HASH_OFFSET, otp_hash, 32);
+    uint8_t otp_hash[OTP_KEY_HASH_SIZE];
+    int rc = eos_hal_otp_read(OTP_KEY_HASH_OFFSET, otp_hash, OTP_KEY_HASH_SIZE);
     if (rc != EOS_OK) return -1;
 
-    return secure_compare(key_hash, otp_hash, 32);
+    return secure_compare(key_hash, otp_hash, OTP_KEY_HASH_SIZE);
 }
 
 int eos_secure_boot_lock_debug(void)

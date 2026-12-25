@@ -44,10 +44,13 @@ void eos_clock_dump(const eos_clock_config_t *cfg)
 {
 #ifdef EBOOT_ENABLE_PRINTF
     const char *sources[] = {"HSI","HSE","PLL","LSI","LSE"};
-    int src_idx = (int)cfg->source;
-    if (src_idx < 0 || src_idx >= (int)(sizeof(sources)/sizeof(sources[0]))) src_idx = 0;
+    _Static_assert(sizeof(sources)/sizeof(sources[0]) == EOS_CLK_LSE + 1,
+                   "label table out of step with eos_clk_source_t");
+    if (!cfg) return;
+    const char *source = (unsigned)cfg->source < sizeof(sources)/sizeof(sources[0])
+                         ? sources[cfg->source] : "UNKNOWN";
     printf("Clock: %s SYSCLK=%uMHz HCLK=%uMHz PCLK1=%uMHz PCLK2=%uMHz\n",
-           sources[src_idx],
+           source,
            cfg->sysclk_hz / 1000000,
            cfg->hclk_hz / 1000000,
            cfg->pclk1_hz / 1000000,

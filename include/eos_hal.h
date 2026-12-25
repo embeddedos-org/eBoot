@@ -190,7 +190,29 @@ void  eos_hal_system_reset(void);
 
 bool  eos_hal_recovery_pin_asserted(void);
 
-void  eos_hal_jump(uint32_t vector_addr);
+/**
+ * @brief Report whether the board registered a jump op.
+ *
+ * The pre-flight query for the payload handoff: callers that tear the
+ * machine down before jumping (stage1/jump_app.c, core/rtos_boot.c)
+ * check this before any handoff mutation, so a board without a jump
+ * op fails while the machine is still intact (#228).
+ *
+ * @return true when a board is registered and it provides a jump op.
+ */
+bool  eos_hal_has_jump(void);
+
+/**
+ * @brief Jump to the payload at vector_addr.
+ *
+ * @return EOS_OK if the board jump op ran and returned (host/sim only --
+ *         on target a jump never returns); EOS_ERR_NOT_SUPPORTED if no
+ *         board is registered or the board registered no jump op.
+ *         A caller that has already torn the machine down must have
+ *         pre-flighted with eos_hal_has_jump(): a missing op is an
+ *         error before teardown, never after (#228).
+ */
+int   eos_hal_jump(uint32_t vector_addr);
 
 int   eos_hal_uart_init(uint32_t baud);
 int   eos_hal_uart_send(const void *buf, size_t len);

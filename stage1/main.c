@@ -15,15 +15,14 @@
 #include "eos_hal.h"
 #include "eos_mpu_boot.h"
 #include "eos_bootloader_replace.h"
+#include "eos_boot_log.h"
+#include "eos_recovery.h"
 
 /* Forward declarations */
-extern void eos_boot_log_init(uint32_t head);
 extern int  eboot_scan_images(eos_bootctl_t *bctl);
 extern int  eboot_select_slot(eos_bootctl_t *bctl, eos_slot_t *out);
 extern bool eboot_should_recover(const eos_bootctl_t *bctl);
 extern int  eboot_jump_to_app(eos_bootctl_t *bctl, eos_slot_t slot);
-extern int  eos_recovery_enter(eos_bootctl_t *bctl);
-extern void eos_boot_log_append(uint32_t event, uint32_t slot, uint32_t detail);
 
 /**
  * @brief E-Boot main — stage-1 boot manager.

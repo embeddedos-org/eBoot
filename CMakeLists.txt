@@ -59,6 +59,12 @@ include(cmake/ProductionKey.cmake)
 # configure time. So the gate asks "is this Debug?" and refuses everything
 # else, rather than asking "is this spelled Release?".
 string(TOUPPER "${CMAKE_BUILD_TYPE}" _ebldr_build_type)
+# How the two release-shape gates below name the build in their errors.
+if(CMAKE_BUILD_TYPE STREQUAL "")
+    set(_ebldr_build_desc "build with no CMAKE_BUILD_TYPE")
+else()
+    set(_ebldr_build_desc "${CMAKE_BUILD_TYPE} build")
+endif()
 # What counts as a debug build for the EBLDR_DEBUG_BUILD guards
 # (stage0/hw_init_minimal.c, core/debug_lock.c,
 # core/bootloader_protect.c): a Debug build of a real board. Scoped to
@@ -79,11 +85,6 @@ if(NOT EBLDR_PRODUCTION_KEY STREQUAL "")
     message(STATUS "  Trust anchor: production key from EBLDR_PRODUCTION_KEY")
 elseif(NOT EBLDR_BOARD STREQUAL "none" AND NOT EBLDR_ALLOW_DEV_KEY
        AND NOT _ebldr_build_type STREQUAL "DEBUG")
-    if(CMAKE_BUILD_TYPE STREQUAL "")
-        set(_ebldr_build_desc "build with no CMAKE_BUILD_TYPE")
-    else()
-        set(_ebldr_build_desc "${CMAKE_BUILD_TYPE} build")
-    endif()
     message(FATAL_ERROR
         "EBLDR_PRODUCTION_KEY is not set: a ${_ebldr_build_desc} of board "
         "'${EBLDR_BOARD}' would compile in the RFC 8032 test key as its trust "
@@ -109,11 +110,6 @@ endif()
 # release-shaped: only Debug is exempt.
 if(EBLDR_ALLOW_NO_ROLLBACK_COUNTER AND NOT EBLDR_BOARD STREQUAL "none"
    AND NOT _ebldr_build_type STREQUAL "DEBUG")
-    if(CMAKE_BUILD_TYPE STREQUAL "")
-        set(_ebldr_build_desc "build with no CMAKE_BUILD_TYPE")
-    else()
-        set(_ebldr_build_desc "${CMAKE_BUILD_TYPE} build")
-    endif()
     message(FATAL_ERROR
         "EBLDR_ALLOW_NO_ROLLBACK_COUNTER=ON: a ${_ebldr_build_desc} of board "
         "'${EBLDR_BOARD}' would boot and install any signed image with "

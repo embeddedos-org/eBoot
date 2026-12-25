@@ -144,6 +144,7 @@ typedef struct {
 #define EOS_LOG_FACTORY_RESET   0x0A
 #define EOS_LOG_WATCHDOG_RESET  0x0B
 #define EOS_LOG_BOOT_FAIL       0x0C
+#define EOS_LOG_FACTORY_RESET_FAILED 0x0D  /* a FACTORY command stopped at the step in `detail` */
 /* Recovery-session authentication. Emitted by core/recovery.c; decoded by
  * tools/uart_recovery.py, whose table tests/unit/test_boot_log_event_names.py
  * keeps in step with this list. */
@@ -171,6 +172,17 @@ typedef struct {
  * not feed the watchdog. Callers log RECOVERY_ENTER themselves with detail
  * 0, so only this value carries information. */
 #define EOS_RECOVERY_NO_TRANSPORT 1U  /* small on purpose: stage-0 has no room for a literal */
+
+/* `detail` values of the EOS_LOG_FACTORY_RESET_FAILED entry: the step that
+ * failed and ended a FACTORY recovery command. EOS_LOG_FACTORY_RESET still
+ * means what it always meant -- a reset that was carried out, detail 0 --
+ * so a log reader that predates the new event prints an unknown code for
+ * a failure, never a reset that did not happen. A reset requested with
+ * EOS_FLAG_FACTORY_RESET logs only when it is done. Small for the same
+ * reason as EOS_RECOVERY_NO_TRANSPORT. */
+#define EOS_FACTORY_RESET_FAIL_ERASE_A 1U  /* slot A erase failed; slot B and the control block were not touched */
+#define EOS_FACTORY_RESET_FAIL_ERASE_B 2U  /* slot A is erased; slot B erase failed */
+#define EOS_FACTORY_RESET_FAIL_SAVE    3U  /* both slots are erased; the save of the default control block failed (its primary copy may hold the defaults) */
 
 /* ---------------- RTOS Boot Types (Phase 2) ---------------- */
 

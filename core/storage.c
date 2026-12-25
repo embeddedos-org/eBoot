@@ -56,11 +56,14 @@ void eos_storage_dump(const eos_storage_dev_t *dev)
 {
 #ifdef EBOOT_ENABLE_PRINTF
     const char *types[] = {"SPI_NOR","SPI_NAND","eMMC","SD","NVMe","PNOR","INTERNAL"};
-    int type_idx = (int)dev->type;
-    if (type_idx < 0 || type_idx >= (int)(sizeof(types)/sizeof(types[0]))) type_idx = 0;
+    _Static_assert(sizeof(types)/sizeof(types[0]) == EOS_STORAGE_INTERNAL_FLASH + 1,
+                   "label table out of step with eos_storage_type_t");
+    if (!dev) return;
+    const char *tname = (unsigned)dev->type < sizeof(types)/sizeof(types[0])
+                        ? types[dev->type] : "UNKNOWN";
     printf("Storage: %s [%s] %uKB sector=%u page=%u %s%s\n",
            dev->name ? dev->name : "(unnamed)",
-           types[type_idx], dev->total_size / 1024,
+           tname, dev->total_size / 1024,
            dev->sector_size, dev->page_size,
            dev->initialized ? "init" : "uninit",
            dev->write_protect ? " WP" : "");

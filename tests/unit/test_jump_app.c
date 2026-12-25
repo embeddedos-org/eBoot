@@ -82,6 +82,11 @@ static eos_reset_reason_t sim_reset_reason(void) { return EOS_RESET_POWER_ON; }
 static bool sim_recovery_pin(void) { return false; }
 static void sim_system_reset(void) {}
 
+/* Teardown counter: incremented by the no-jump board's teardown stubs,
+ * so the pre-flight test can prove no teardown ran. */
+static int sim_teardown_count;
+static void sim_teardown(void) { sim_teardown_count++; }
+
 static const eos_board_ops_t sim_ops = {
     .flash_base          = 0,
     .flash_size          = SIM_FLASH_SIZE,
@@ -105,6 +110,35 @@ static const eos_board_ops_t sim_ops = {
     .disable_interrupts  = sim_noop,
     .enable_interrupts   = sim_noop,
     .deinit_peripherals  = sim_noop,
+    .monotonic_read      = sim_monotonic_read,
+    .monotonic_increment = sim_monotonic_increment,
+};
+
+/* Same board, but with no jump op and counting teardown stubs: the
+ * board 71 of the 84 in-tree ports resemble (#228). */
+static const eos_board_ops_t sim_ops_no_jump = {
+    .flash_base          = 0,
+    .flash_size          = SIM_FLASH_SIZE,
+    .slot_a_addr         = SIM_SLOT_A_ADDR,
+    .slot_a_size         = SIM_SLOT_A_SIZE,
+    .slot_b_addr         = 0xC000u,
+    .slot_b_size         = 0x8000u,
+    .bootctl_addr        = 0x0000u,
+    .bootctl_backup_addr = 0x1000u,
+    .log_addr            = 0x2000u,
+    .flash_read          = sim_flash_read,
+    .flash_write         = sim_flash_write,
+    .flash_erase         = sim_flash_erase,
+    .watchdog_init       = sim_noop_u32,
+    .watchdog_feed       = sim_noop,
+    .get_reset_reason    = sim_reset_reason,
+    .system_reset        = sim_system_reset,
+    .recovery_pin_asserted = sim_recovery_pin,
+    .jump                = NULL,
+    .get_tick_ms         = sim_get_tick,
+    .disable_interrupts  = sim_teardown,
+    .enable_interrupts   = sim_noop,
+    .deinit_peripherals  = sim_teardown,
     .monotonic_read      = sim_monotonic_read,
     .monotonic_increment = sim_monotonic_increment,
 };
@@ -217,6 +251,7 @@ static int tests_passed = 0;
         sim_counter = 0; \
         sim_jump_count = 0; \
         sim_jump_addr = 0; \
+        sim_teardown_count = 0; \
         sim_tick = 0; \
         eos_hal_init(&sim_ops); \
         eos_rollback_clear_staged(); \
@@ -251,12 +286,38 @@ TEST(test_jump_stages_tlv_counter_above_floor)
     eos_bootctl_init_defaults(&bctl);
     sim_counter = 5;
 
-    /* Host HAL jump returns, so the production "never reached" tail runs. */
-    ASSERT(eboot_jump_to_app(&bctl, EOS_SLOT_A) == EOS_ERR_GENERIC);
+    /* Host HAL jump returns, so the production tail runs: the jump op
+     * ran and returned, and eboot_jump_to_app() reports EOS_OK. Before
+     * #228 this returned EOS_ERR_GENERIC unconditionally, conflating a
+     * jump that ran with a jump op that did not exist. */
+    ASSERT(eboot_jump_to_app(&bctl, EOS_SLOT_A) == EOS_OK);
     ASSERT(sim_jump_count == 1);
 
     ASSERT(eos_rollback_commit() == EOS_OK);
     ASSERT(sim_counter == 9);
+}
+
+TEST(test_jump_fails_before_teardown_without_jump_op)
+{
+    eos_bootctl_t bctl;
+
+    build_slot_image(9);
+    eos_bootctl_init_defaults(&bctl);
+    sim_counter = 5;
+
+    /* No jump op: the handoff must fail while the machine is still
+     * intact -- no teardown, no staged counter, no boot attempt
+     * consumed. Against the old code this returns EOS_ERR_GENERIC
+     * after tearing down (interrupts masked, peripherals de-init). */
+    eos_hal_init(&sim_ops_no_jump);
+    ASSERT(eboot_jump_to_app(&bctl, EOS_SLOT_A) == EOS_ERR_NOT_SUPPORTED);
+    ASSERT(sim_jump_count == 0);
+    ASSERT(sim_teardown_count == 0);
+    ASSERT(bctl.boot_attempts == 0);
+
+    /* Nothing was staged: the floor is unchanged after commit. */
+    ASSERT(eos_rollback_commit() == EOS_OK);
+    ASSERT(sim_counter == 5);
 }
 
 int main(void)
@@ -265,6 +326,7 @@ int main(void)
 
     run_test_jump_rejects_tlv_counter_below_hw_floor();
     run_test_jump_stages_tlv_counter_above_floor();
+    run_test_jump_fails_before_teardown_without_jump_op();
 
     printf("\n%d/%d passed\n", tests_passed, tests_run);
     return tests_passed == tests_run ? 0 : 1;

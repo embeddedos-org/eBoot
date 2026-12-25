@@ -8,7 +8,7 @@ Before proposing a change, also review the [README](https://github.com/embeddedo
 
 ## Build and dependency inputs found
 
-`CMakeLists.txt`, `Dockerfile`, `build_sim/Makefile`, `requirements.txt`, `tests/CMakeLists.txt`, `tests/fuzz/CMakeLists.txt`.
+`CMakeLists.txt`, `Dockerfile`, `requirements.txt`, `tests/CMakeLists.txt`, `tests/fuzz/CMakeLists.txt`.
 
 ## Tests found in the default-branch tree
 

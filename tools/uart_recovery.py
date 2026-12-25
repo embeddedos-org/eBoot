@@ -75,6 +75,7 @@ BOOT_LOG_EVENT_NAMES = {
     0x0A: "FACTORY_RESET",
     0x0B: "WATCHDOG_RESET",
     0x0C: "BOOT_FAIL",
+    0x0D: "FACTORY_RESET_FAILED",
     0x20: "AUTH_SUCCESS",
     0x21: "AUTH_FAIL",
     0x22: "AUTH_UNPROVISIONED",
@@ -88,8 +89,24 @@ BOOT_LOG_SLOT_NAMES = {
     0xFF: "NONE",
 }
 
+# What the detail of a FACTORY_RESET_FAILED entry says (include/eos_types.h,
+# EOS_FACTORY_RESET_FAIL_*): the step that failed and ended the command.
+BOOT_LOG_FACTORY_RESET_DETAILS = {
+    1: "FAIL_ERASE_A",
+    2: "FAIL_ERASE_B",
+    3: "FAIL_SAVE",
+}
+
 def _boot_log_event_name(event: int) -> str:
     return BOOT_LOG_EVENT_NAMES.get(event, f"UNKNOWN(0x{event:02X})")
+
+def _boot_log_detail_note(event: int, detail: int) -> str:
+    """' (NAME)' for a detail this client can name, else ''."""
+    if BOOT_LOG_EVENT_NAMES.get(event) == "FACTORY_RESET_FAILED":
+        name = BOOT_LOG_FACTORY_RESET_DETAILS.get(detail)
+        if name is not None:
+            return f" ({name})"
+    return ""
    
 class RecoveryClient:
     def __init__(self, port: str, baud: int = 115200):
@@ -310,7 +327,7 @@ class RecoveryClient:
                 f"t={timestamp:>8} "
                 f"event={_boot_log_event_name(event):<15} "
                 f"slot={BOOT_LOG_SLOT_NAMES.get(slot, hex(slot)):<8} "
-                f"detail=0x{detail:08X}"
+                f"detail=0x{detail:08X}{_boot_log_detail_note(event, detail)}"
             )
 
         return True
