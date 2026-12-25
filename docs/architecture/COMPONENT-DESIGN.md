@@ -216,7 +216,7 @@ flowchart LR
 - **Paths.** [`core/recovery.c`](../../core/recovery.c) (695 lines, the largest core file), [`include/eos_recovery.h`](../../include/eos_recovery.h).
 - **Responsibility.** A UART session that lets an operator inspect, erase, write, verify and boot slots, read the log, reset and factory reset.
 - **Public interface.** `eos_recovery_enter()`, `eos_recovery_write_in_range()`; the wire protocol: commands `PING` 0x01, `INFO` 0x02, `ERASE` 0x03, `WRITE` 0x04, `VERIFY` 0x05, `BOOT` 0x06, `LOG` 0x07, `RESET` 0x08, `FACTORY` 0x09, `AUTH` 0x10; replies `ACK` 0xAA and `NACK` 0x55; 115200 baud; 256-byte write chunks; the 22-byte `INFO` reply with the `caps` byte (`RCVR_CAP_RNG`, `RCVR_CAP_OTP`) fixed by local ADR-021.
-- **Internal structure.** One handler per command (`recovery_handle_ping()` to `recovery_handle_boot_log()`), an authentication handler with an HMAC-SHA256 challenge-response (`recovery_handle_auth()`, 32-byte challenge, back-off from `RCVR_BACKOFF_BASE_MS`), and `cmd_requires_auth()` deciding which commands need a session.
+- **Internal structure.** One handler per command (`recovery_handle_ping()` to `recovery_handle_boot_log()`), an authentication handler with a SHA-256 challenge-response (`SHA-256(challenge || secret)`, not HMAC) (`recovery_handle_auth()`, 32-byte challenge, back-off from `RCVR_BACKOFF_BASE_MS`), and `cmd_requires_auth()` deciding which commands need a session.
 - **Dependencies.** 3.4, 3.5, 3.7, HAL UART, RNG and OTP.
 - **Tests.** [`tests/unit/test_recovery.c`](../../tests/unit/test_recovery.c); fuzz harness [`tests/fuzz/fuzz_recovery_protocol.c`](../../tests/fuzz/fuzz_recovery_protocol.c); host client tests [`tests/unit/test_uart_recovery.py`](../../tests/unit/test_uart_recovery.py).
 

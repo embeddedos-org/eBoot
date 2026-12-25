@@ -17,7 +17,7 @@ This file describes assets, trust boundaries, zones, keys and signing, and the c
 | Monotonic security counter | HAL `monotonic_*` operations | Anti-rollback floor |
 | Boot-control block and boot log | Flash regions declared by the board port | Slot selection state and boot history |
 | Update decryption key | OTP, read through the HAL ([`include/eos_fw_decrypt.h`](../../include/eos_fw_decrypt.h)) | Confidentiality of encrypted updates |
-| Recovery authentication secret | Device-provisioned; used for an HMAC-SHA256 challenge-response ([`core/recovery.c`](../../core/recovery.c)) | Authorises recovery operations |
+| Recovery authentication secret | Device-provisioned; used for a challenge-response computed as SHA-256 over the challenge followed by the secret (not HMAC) ([`core/recovery.c`](../../core/recovery.c)) | Authorises recovery operations |
 | Boot-handoff record | RAM section `.shared_params` ([`core/rtos_params.c`](../../core/rtos_params.c)) | Parameters the payload trusts at start |
 | Release artifacts, SBOMs, signatures | GitHub releases, produced by [`.github/workflows/release.yml`](../../.github/workflows/release.yml) | Supply chain for integrators |
 
@@ -67,7 +67,7 @@ flowchart LR
 | Boundary | Crosses | Control at the boundary |
 | --- | --- | --- |
 | Signer to image | Z5 to artifact | Ed25519 signature over the 92-byte signed header prefix ([`include/eos_image.h`](../../include/eos_image.h)) |
-| Host to device, recovery | Z4 to device | Recovery session with HMAC-SHA256 challenge-response and exponential back-off ([`core/recovery.c`](../../core/recovery.c)); image checks before boot |
+| Host to device, recovery | Z4 to device | Recovery session with SHA-256 challenge-response (not HMAC) and exponential back-off ([`core/recovery.c`](../../core/recovery.c)); image checks before boot |
 | Host to device, programming | Z4 to device | Vendor tools via [`tools/eflash.py`](../../tools/eflash.py); EC09 controls are a design requirement (below) |
 | Maintenance to boot path | Z4 to Z0 (flow F20, F21) | Install-path verification ([`core/fw_update.c`](../../core/fw_update.c)); the maintenance-role side is a design requirement (below) |
 | Stage-0 to stage-1 | Inside the boot path | SHA-256 of stage-1 against a build-time hash (`EBLDR_VERIFY_STAGE1`, default ON) ([`stage0/jump_stage1.c`](../../stage0/jump_stage1.c), [`tools/embed_stage1_hash.py`](../../tools/embed_stage1_hash.py)) |
