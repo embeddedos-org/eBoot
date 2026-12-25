@@ -56,7 +56,8 @@ def _build_file(tmp_path, name):
     path.parent.mkdir(exist_ok=True)
     if path.suffix == ".eimg":  # flash refuses an .eimg without a header
         path.write_bytes(struct.pack(
-            "<IHHIIIII", 0x454F5349, 2, 156, 64, 0, 0, 1, 0).ljust(220, b"\xA5"))
+            "<IHHIIIII", 0x454F5349, 2, 156, 64, 0, 0, 1, 0).ljust(156, b"\0")
+                         + b"\xA5" * 64)
     else:
         path.write_bytes(b"\xA5" * 64)
     return path
