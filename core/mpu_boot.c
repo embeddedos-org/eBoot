@@ -21,11 +21,27 @@ int eos_mpu_init(eos_mpu_ctx_t *ctx)
     return 0;
 }
 
+uint32_t eos_mpu_size_field(uint32_t size)
+{
+    /* PMSAv7 (RASR.SIZE on ARMv7-M, DRSR.RSIZE on ARMv7-R) encodes a
+     * region of 2^(SIZE+1) bytes, so the field is log2(size) - 1. The
+     * smallest region is 32 bytes and the size must be a power of two;
+     * anything else has no encoding. */
+    if (size < 32u || (size & (size - 1u)) != 0u) return 0;
+
+    uint32_t log2_size = 0;
+    while (size > 1u) { size >>= 1; log2_size++; }
+    return log2_size - 1u;
+}
+
 int eos_mpu_add_region(eos_mpu_ctx_t *ctx, uint32_t base, uint32_t size,
                        eos_mpu_access_t access, bool exec, bool cache)
 {
     if (!ctx || ctx->count >= EOS_MPU_MAX_REGIONS) return -1;
     if (ctx->count >= ctx->hw_regions) return -1;
+    /* A size the MPU cannot encode would be programmed as some other
+     * region size; refuse it rather than protect the wrong range. */
+    if (eos_mpu_size_field(size) == 0) return -1;
 
     eos_mpu_region_t *r = &ctx->regions[ctx->count++];
     r->base_addr = base;
@@ -115,10 +131,8 @@ int eos_mpu_apply(const eos_mpu_ctx_t *ctx)
         const eos_mpu_region_t *r = &ctx->regions[i];
         if (!r->enabled) continue;
 
-        /* Calculate region size encoding (log2 - 1) */
-        uint32_t size_bits = 0;
-        uint32_t sz = r->size;
-        while (sz > 1) { sz >>= 1; size_bits++; }
+        /* Region size encoding (log2 - 1) */
+        uint32_t size_bits = eos_mpu_size_field(r->size);
 
         uint32_t rbar = r->base_addr | (1 << 4) | i;
         uint32_t rasr = (r->access << 24) | (size_bits << 1) | 1;
@@ -152,10 +166,8 @@ int eos_mpu_apply(const eos_mpu_ctx_t *ctx)
         uint32_t rgnr = (uint32_t)i;
         __asm volatile ("mcr p15, 0, %0, c6, c2, 0" :: "r"(rgnr));
 
-        /* Calculate region size encoding (log2 - 1) */
-        uint32_t size_bits = 0;
-        uint32_t sz = r->size;
-        while (sz > 1) { sz >>= 1; size_bits++; }
+        /* Region size encoding (log2 - 1) */
+        uint32_t size_bits = eos_mpu_size_field(r->size);
 
         /* DRBAR — Region Base Address Register (CP15 c6, c1, 0) */
         __asm volatile ("mcr p15, 0, %0, c6, c1, 0" :: "r"(r->base_addr));
