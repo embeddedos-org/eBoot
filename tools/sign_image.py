@@ -211,13 +211,20 @@ def _load_public_key(key_path: Path):
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric.ed25519 import (
         Ed25519PrivateKey,
+        Ed25519PublicKey,
     )
 
     key_data = key_path.read_bytes()
     try:
-        return serialization.load_pem_public_key(key_data)
+        key = serialization.load_pem_public_key(key_data)
     except Exception:
-        pass
+        key = None
+    if key is not None:
+        # An RSA or EC public key would reach verify() with the wrong
+        # arguments and escape as a TypeError traceback.
+        if not isinstance(key, Ed25519PublicKey):
+            raise ValueError("key is not an Ed25519 key")
+        return key
     key = serialization.load_pem_private_key(key_data, password=None)
     if not isinstance(key, Ed25519PrivateKey):
         raise ValueError("key is not an Ed25519 key")
