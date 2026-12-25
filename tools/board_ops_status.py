@@ -33,6 +33,7 @@ Usage:
 """
 
 import argparse
+import functools
 import json
 import re
 import sys
@@ -62,17 +63,24 @@ _COMMENT_OR_LITERAL = re.compile(
     r"|'(?:\\.|[^'\\\n])*'", re.S)
 
 
+@functools.lru_cache(maxsize=16)
 def strip_comments(text, literals=False):
     """Blank out C comments and, with literals=True, the contents of string
     and character literals. Every character keeps its offset and every
     newline stays, so an index into the result is an index into `text`.
 
     Comments and literals are found in one pass: a comment marker inside a
-    string is not a comment, and a quote inside a comment opens nothing."""
+    string is not a comment, and a quote inside a comment opens nothing.
+
+    The result depends only on the arguments, so it is cached: collect()
+    classifies every operation of a board against the same file text, and
+    function_bodies() would otherwise strip the whole file twice for each
+    one. The cache holds a few files, not the tree."""
     def blank(match):
         token = match.group(0)
         if token[0] == "/":
-            return re.sub(r"[^\n]", " ", token)
+            # Same as re.sub(r"[^\n]", " ", token), without a regex per comment.
+            return "\n".join(" " * len(line) for line in token.split("\n"))
         if literals:
             return token[0] + " " * (len(token) - 2) + token[-1]
         return token
