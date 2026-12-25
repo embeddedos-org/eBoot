@@ -121,11 +121,13 @@ def macros(text):
     return found
 
 
-def board_macros(board_file):
+def board_macros(board_file, text=None):
     """Macros of a board file and of the headers it includes from its own
-    directory."""
-    text = bos.strip_comments(board_file.read_text(encoding="utf-8",
-                                                   errors="replace"))
+    directory. `text` is the board file with comments stripped, for a caller
+    that already has it; without it the file is read here."""
+    if text is None:
+        text = bos.strip_comments(board_file.read_text(encoding="utf-8",
+                                                       errors="replace"))
     texts = [text]
     for header in _INCLUDE.findall(text):
         path = board_file.parent / header
@@ -309,7 +311,7 @@ def collect(root):
             text = bos.strip_comments(board_file.read_text(
                 encoding="utf-8", errors="replace"))
             _, initialisers = bos.ops_table(text)
-            defined = board_macros(board_file)
+            defined = board_macros(board_file, text)
         except ValueError as error:
             raise ValueError("%s: %s" % (
                 board_file.relative_to(root).as_posix(), error)) from None
