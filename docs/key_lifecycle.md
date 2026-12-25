@@ -1,6 +1,6 @@
 # Key Lifecycle Management — eBootloader
 
-> **Last updated:** 2026-04-03
+> **Last updated:** 2026-12-24
 >
 > **Applies to:** Ed25519 signing keys used for firmware image verification in the eBootloader secure boot chain.
 
@@ -10,7 +10,7 @@
 
 eBootloader uses **Ed25519** (RFC 8032) digital signatures to verify firmware image authenticity and integrity. This document defines the full lifecycle of the signing keypair — from generation through rotation, revocation, and emergency response.
 
-```
+```text
 ┌──────────────┐     ┌──────────────┐     ┌──────────────┐
 │  Generate    │────>│   Deploy     │────>│   Verify     │
 │  Keypair     │     │   Public Key │     │   at Boot    │
@@ -24,7 +24,7 @@ eBootloader uses **Ed25519** (RFC 8032) digital signatures to verify firmware im
        ▼                                          ▼
 ┌──────────────┐                          ┌──────────────┐
 │   Rotate     │                          │   Revoke     │
-│   (new key)  │                          │   (counter)  │
+│   (new key)  │                          │ (OTP mask)   │
 └──────────────┘                          └──────────────┘
 ```
 
@@ -48,7 +48,7 @@ eBootloader uses **Ed25519** (RFC 8032) digital signatures to verify firmware im
 **Prerequisites:**
 - Air-gapped workstation running a hardened OS (no network interfaces active)
 - Hardware random number generator (TRNG) or `/dev/random` with sufficient entropy
-- OpenSSL ≥ 1.1.1 or `ed25519-keygen` from the eBootloader tools
+- OpenSSL ≥ 1.1.1, or Python with the `cryptography` package for `tools/sign_image.py --genkey`
 
 **Steps:**
 
@@ -63,7 +63,9 @@ openssl pkey -in eboot_signing_key.pem -pubout -out eboot_signing_pub.pem
 openssl pkey -in eboot_signing_key.pem -pubout -outform DER | \
     tail -c 32 > eboot_signing_pub.raw
 
-# 4. Generate SHA-256 hash of public key (for TLV embedding)
+# 4. Generate SHA-256 hash of public key (optional; tools/eos_sign.py
+#    computes it itself for the EOS_TLV_KEYHASH entry, and the boot path
+#    does not check that entry)
 sha256sum eboot_signing_pub.raw > eboot_signing_pub.sha256
 
 # 5. Verify the keypair
@@ -100,36 +102,44 @@ cmake -B build -DEBLDR_BOARD=<board> -DCMAKE_BUILD_TYPE=Release \
 The public key is compiled into the bootloader. `eos_keystore_init()`
 (`core/keystore.c`) uses it only when the board has no OTP at all — when
 `eos_hal_otp_read()` returns `EOS_ERR_NOT_SUPPORTED` because the board port
-provides no `otp_read` hook. Today that is every board under `boards/`, so
-on every shipped board the compiled-in key *is* the trust anchor.
+provides no `otp_read` hook. Today that is every board under `boards/`
+except `stm32f4`, the only port with `otp_read`; on every other board the
+compiled-in key *is* the trust anchor. On STM32F4 the key comes from OTP
+(§3.2) and the compiled-in key is not used, even if the OTP slots are
+unprovisioned or the OTP read fails.
 
 **Which key gets compiled in is a configure-time decision:**
 
 ```bash
 # A real key: the raw 32-byte Ed25519 public key as 64 hex characters,
-# e.g. the `.pub.raw` file from §2.2 step 3, hex-encoded.
+# e.g. eboot_signing_pub.raw from §2.2 step 3, hex-encoded.
 cmake -B build -DEBLDR_BOARD=stm32f4 -DCMAKE_BUILD_TYPE=Release \
       -DEBLDR_PRODUCTION_KEY=3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c
 ```
 
-`cmake/ProductionKey.cmake` checks the value (exactly 64 hex characters, and
-not the development key), generates `build/generated/production_key.c`
+`cmake/ProductionKey.cmake` checks the value (exactly 64 hex characters, not
+the development key, and — through `tools/check_production_key.py` — a point
+in the prime-order subgroup of edwards25519; the configure fails if `python3`
+is not found), generates `build/generated/production_key.c`
 defining `ebldr_production_key[]` (declared in `include/eos_production_key.h`),
 compiles it into `eboot_core`, and defines `EBLDR_PRODUCTION_KEY` so
 `core/keystore.c` uses that symbol in place of its development key.
 
 **Without `EBLDR_PRODUCTION_KEY` the compiled-in key is the development key**
 (§7.4), and the build says so with a `#warning` on every compile of
-`core/keystore.c`. A **Release build of a real board refuses to configure**
-in that state:
+`core/keystore.c`. **Any build of a real board (`EBLDR_BOARD` other than
+`none`) that is not `CMAKE_BUILD_TYPE=Debug` refuses to configure** in that
+state — `Release`, `MinSizeRel`, `RelWithDebInfo`, any spelling, or no build
+type. For example, `-DEBLDR_BOARD=stm32f4 -DCMAKE_BUILD_TYPE=MinSizeRel`:
 
-```
-CMake Error at CMakeLists.txt:56 (message):
-  EBLDR_PRODUCTION_KEY is not set: a Release build of board 'stm32f4' would
-  compile in the RFC 8032 test key as its trust anchor, and anyone can sign
-  for that key. Pass -DEBLDR_PRODUCTION_KEY=<64 hex characters> (the raw
-  Ed25519 public key), or, for a bring-up or CI build that will never reach a
-  device, -DEBLDR_ALLOW_DEV_KEY=ON.
+```text
+CMake Error at CMakeLists.txt:88 (message):
+  EBLDR_PRODUCTION_KEY is not set: a MinSizeRel build of board 'stm32f4'
+  would compile in the RFC 8032 test key as its trust anchor, and anyone can
+  sign for that key.  Only a Debug build is exempt.  Pass
+  -DEBLDR_PRODUCTION_KEY=<64 hex characters> (the raw Ed25519 public key),
+  or, for a bring-up or CI build that will never reach a device,
+  -DEBLDR_ALLOW_DEV_KEY=ON.
 ```
 
 `-DEBLDR_ALLOW_DEV_KEY=ON` is the one way past the gate. It exists for
@@ -145,14 +155,34 @@ Ed25519 signature over the signed header prefix (`EOS_IMG_SIGNED_LEN`).
 
 ### 3.2 OTP/eFuse Key Storage
 
-For devices with one-time-programmable memory:
+For devices with one-time-programmable memory (today only `stm32f4`
+implements `otp_read`/`otp_write`). Offsets are the values passed to
+`eos_hal_otp_read()` (`core/keystore.c`, `core/secure_boot.c`):
 
-| Field | OTP Address | Size | Description |
+| Field (label, not a code symbol) | OTP offset | Size | Description |
 |---|---|---|---|
-| `pubkey_slot_0` | OTP base + 0x00 | 32 bytes | Primary public key |
-| `pubkey_slot_1` | OTP base + 0x20 | 32 bytes | Backup public key |
-| `key_revoke_mask` | OTP base + 0x40 | 4 bytes | Bit mask — a cleared (burned) bit N revokes slot N; the erased byte (`0xFF`) revokes nothing |
-| `security_version` | OTP base + 0x44 | 4 bytes | Monotonic counter for anti-rollback |
+| `pubkey_slot_0` | `0x100` | 32 bytes | Primary public key |
+| `pubkey_slot_1` | `0x120` | 32 bytes | Backup public key |
+| `key_revoke_mask` | `0x140` | 1 byte read | A cleared (burned) bit N revokes slot N (bits 0 and 1 are used); the erased byte (`0xFF`) revokes nothing |
+| `security_version` | `0x144` | 4 bytes | Monotonic counter for anti-rollback (unary fuse bitmap on STM32F4, §6.1) |
+| recovery secret | `0x180` | — | Used by `core/recovery.c`; not part of the keystore |
+
+`core/secure_boot.c` reads the same 32 bytes at `0x100` as a SHA-256 key
+hash (`OTP_KEY_HASH_OFFSET`), not as the raw slot-0 key, in `eos_secure_boot()`
+step 4 and `eos_secure_boot_verify_key()`. Neither function is on the
+stage-1 boot path; with `require_signature` set, `eos_secure_boot()` refuses
+every image when that field is non-zero or cannot be read.
+
+How `eos_keystore_init()` reads this:
+
+- A slot counts as provisioned only if its 32 bytes are neither all `0x00`
+  nor all `0xFF`.
+- If the board has OTP and the slot-0 or slot-1 read fails, the keystore
+  returns `EOS_ERR_KEY`; it does not fall back to the compiled-in key.
+- If the revoke-mask read fails, every OTP slot is treated as revoked, so
+  no key is handed out.
+- If neither OTP slot is provisioned, there is no active key and every
+  signature check fails with `EOS_ERR_KEY`.
 
 Revocation is clear-to-revoke (#183): OTP bits only clear, so burning a
 bit is the only way a revocation can persist — the STM32F4 `otp_write`
@@ -162,6 +192,14 @@ erased revoke byte mean both slots revoked. Provisioning leaves the
 revoke byte erased, which is the unrevoked state; nothing has to be
 written first, and a revoked slot can never be un-revoked.
 
+`eos_keystore_revoke_slot()` burns the bit and reports a failed read or
+write; the in-RAM revocation applies for the current boot either way.
+
+There is no in-tree provisioning path: no tool or recovery command writes
+the key slots, and nothing outside the unit tests calls
+`eos_keystore_revoke_slot()`. Provisioning and revocation have to be done
+by board-specific production code or an external programmer.
+
 **Advantages over compiled-in:**
 - Public key cannot be modified by flash reprogramming
 - Key revocation is permanent (OTP bits are one-way)
@@ -169,7 +207,7 @@ written first, and a revoked slot can never be un-revoked.
 
 ### 3.3 Secure Element Key Storage
 
-For high-security deployments using an external secure element (e.g., ATECC608B, OPTIGA Trust M):
+**Not implemented.** No secure-element driver or API exists in this repository. The table below is a design sketch for an external secure element (e.g., ATECC608B, OPTIGA Trust M); none of these functions exist:
 
 | Operation | API |
 |---|---|
@@ -177,17 +215,17 @@ For high-security deployments using an external secure element (e.g., ATECC608B,
 | Verify signature | `se_verify_ed25519(slot_id, hash, sig)` |
 | Read key hash | `se_read_slot_hash(slot_id, hash_out)` |
 
-The secure element performs the signature verification internally — the public key is protected from modification by the SE's tamper-resistant hardware.
+With such a design the secure element would perform the signature verification internally, and the public key would be protected from modification by the SE's tamper-resistant hardware.
 
 ---
 
 ## 4. Dual-Key Slot Support
 
-eBootloader supports **two key slots** (primary and backup) to enable seamless key rotation without bricking deployed devices.
+The keystore has **two key slots** (`EOS_KEY_SLOTS` = 2). Both are only populated on a board with OTP; with the compiled-in key there is exactly one key, in slot 0. At any time only **one** slot — the active slot — verifies signatures.
 
 ### 4.1 Key Slot Architecture
 
-```
+```text
 ┌─────────────────────────────────┐
 │        Image Header             │
 │   sig_type = ED25519            │
@@ -202,16 +240,31 @@ eBootloader supports **two key slots** (primary and backup) to enable seamless k
   │ Primary  │  │ Backup   │
   │ pubkey   │  │ pubkey   │
   └──────────┘  └──────────┘
+   active if       active only if slot 0
+   provisioned     is unprovisioned or revoked
+   and not revoked
 ```
+
+"Signed with either key" is true only across a revocation: before slot 0
+is revoked only the slot-0 key verifies, afterwards only the slot-1 key.
 
 ### 4.2 Verification Algorithm
 
-The bootloader tries each non-revoked key slot in order:
+`eos_image_verify_signature()` (`core/image_verify.c`) does not try each slot.
+It calls `eos_keystore_init()` and `eos_keystore_get_active_key()` and
+verifies with that one key:
 
-1. Check `key_revoke_mask` — skip any revoked slots
-2. Attempt signature verification with slot 0 public key
-3. If slot 0 fails, attempt with slot 1 public key
-4. If all slots fail → `EOS_ERR_SIGNATURE`
+1. `eos_keystore_init()` sets the active slot to the first slot that is
+   provisioned and not revoked (slot 0 before slot 1).
+2. `eos_keystore_get_active_key()` returns that slot's key, or
+   `EOS_ERR_KEY` if there is none. `eos_image_verify_signature()` then
+   returns `EOS_ERR_KEY`.
+3. The Ed25519 signature over the header prefix (`EOS_IMG_SIGNED_LEN`) is
+   checked with the active key, twice. Any failure → `EOS_ERR_SIGNATURE`.
+   An image signed with the non-active slot's key is refused.
+
+`eos_keystore_find_by_hash()` can find a non-revoked slot by the SHA-256 of
+its key, but no verification path calls it.
 
 ### 4.3 Slot Assignment Convention
 
@@ -224,70 +277,65 @@ The bootloader tries each non-revoked key slot in order:
 
 ## 5. Key Rotation Procedure
 
-Key rotation replaces the active signing key without disrupting deployed devices. The dual-slot architecture ensures that devices can verify firmware signed with either the old or new key during the transition window.
+Key rotation replaces the active signing key. Because only one slot verifies at a time (§4.2), the current code does not let a device accept both the old and the new key during a transition window; the switch happens at the moment slot 0 is revoked.
 
 ### 5.1 Rotation Timeline
 
-```
-Phase 1: Prepare          Phase 2: Transition       Phase 3: Revoke
-(1 release cycle)         (2 release cycles)        (after full fleet update)
+```text
+Phase 1: Prepare          Phase 2: Cut over         Phase 3: Clean up
+(before rotation)         (per device)              (after fleet cut-over)
 
 ┌─────────────────┐      ┌─────────────────┐      ┌─────────────────┐
-│ Generate new    │      │ Sign firmware   │      │ Revoke old key  │
-│ keypair         │      │ with NEW key    │      │ (clear the bit)│
+│ Generate new    │      │ Revoke slot 0   │      │ Destroy old     │
+│ keypair         │      │ (clear the bit) │      │ private key     │
 │                 │      │                 │      │                 │
-│ Install new     │      │ Old key still   │      │ Increment       │
-│ pubkey in       │      │ accepted for    │      │ security version│
-│ slot 1          │      │ verification    │      │                 │
-│                 │      │                 │      │ Sign firmware   │
-│ Continue signing│      │ Fleet updates   │      │ with new key    │
-│ with OLD key    │      │ propagate       │      │ only            │
+│ Provision new   │      │ Slot 1 becomes  │      │ Raise security  │
+│ pubkey in OTP   │      │ the active key  │      │ counter in new  │
+│ slot 1          │      │                 │      │ images if old   │
+│                 │      │ Install images  │      │ images must not │
+│ Keep signing    │      │ signed with the │      │ boot            │
+│ with OLD key    │      │ NEW key         │      │                 │
 └─────────────────┘      └─────────────────┘      └─────────────────┘
 ```
 
 ### 5.2 Step-by-Step Procedure
 
-**Phase 1 — Prepare (release N):**
+**OTP boards (STM32F4):**
 
-1. Generate new Ed25519 keypair on air-gapped workstation (see §2.2)
-2. Update `eos_signing_pubkey_1` in `include/eos_signing_key.h` with new public key
-3. Build and sign stage-1 bootloader with existing (old) key
-4. Deploy bootloader update — devices now have both public keys
-5. Continue signing application firmware with old key (slot 0)
+1. Generate the new Ed25519 keypair on an air-gapped workstation (see §2.2).
+2. Write the new public key to OTP slot 1 (`0x120`). There is no in-tree tool for this (§3.2).
+3. Keep signing firmware with the old key. While slot 0 is provisioned and not revoked, slot 1 is ignored.
+4. Revoke slot 0 by clearing bit 0 of the revoke mask, for example with `eos_keystore_revoke_slot(ks, 0)` from board-specific code (no in-tree caller exists).
+5. From the next keystore initialisation, only the new key verifies. Images already in slots A and B that were signed with the old key now fail the scan, and `fw_update` refuses old-key images at install time. Plan how each device gets a new-key image (for example through UART recovery) before revoking; the in-tree code has no sequence that keeps a bootable image across the switch.
+6. Destroy the old private key material.
+7. Slot 0 cannot be reused: OTP bits cannot be set again, so a device supports one rotation (slot 0 → slot 1).
 
-**Phase 2 — Transition (releases N+1, N+2):**
+**Boards with a compiled-in key (every board except STM32F4):**
 
-6. Begin signing new application firmware with the **new** key (slot 1)
-7. Devices that received the bootloader update verify with slot 1
-8. Devices still on old bootloader verify with slot 0 (old firmware still deployed)
-9. Monitor fleet update telemetry — track percentage of devices on new bootloader
-
-**Phase 3 — Revoke (release N+3, after fleet convergence):**
-
-10. Verify ≥99% of fleet has updated bootloader with both key slots
-11. Clear (burn) `key_revoke_mask` bit 0 to revoke old key (slot 0)
-12. Move new key to slot 0; generate next rotation key in slot 1 (optional)
-13. Increment `security_version` monotonic counter
-14. Securely destroy old private key material
+1. Generate the new keypair (§2.2).
+2. Rebuild with `-DEBLDR_PRODUCTION_KEY=<new key>`. The key is in `eboot_core`, which stage-1 links, and stage-0 pins the stage-1 bytes by a build-time SHA-256 (`EBLDR_VERIFY_STAGE1`), so stage-0 and stage-1 must be reflashed together.
+3. Reflash the bootloader with a debug probe or the SoC's ROM bootloader (see the §8.2 note), then install application images signed with the new key.
 
 ### 5.3 Rotation Checklist
 
 - [ ] New keypair generated on air-gapped workstation
 - [ ] New public key tested in CI with `sign_image.py --verify`
-- [ ] Bootloader binary with new public key deployed and confirmed on test fleet
-- [ ] Fleet telemetry confirms ≥99% adoption of new bootloader
-- [ ] Old key revocation applied (OTP bit or compiled-in flag)
+- [ ] New public key provisioned (OTP slot 1) or bootloader rebuilt and reflashed with it, and confirmed on a test device
+- [ ] A path to deliver new-key-signed images to every device after cut-over is in place
+- [ ] Old key revocation applied (OTP bit; compiled-in boards: old bootloader replaced)
 - [ ] Old private key material securely destroyed
 - [ ] Key inventory updated in HSM management system
 - [ ] Security counter incremented
 
 ---
 
-## 6. Key Revocation via Monotonic Counter
+## 6. Anti-Rollback Counter and Key Revocation
+
+Keys are revoked through the OTP revoke mask (§3.2). The monotonic counter does not revoke keys; it stops older images — including images signed with a key that has since been rotated out, if they still verify — from booting once the floor has been raised.
 
 ### 6.1 Security Version Counter
 
-The security version is a monotonic counter that can only increment. It is stored in:
+The security version is a monotonic counter that can only increment. It is reached through the board ops `monotonic_read`/`monotonic_increment`; only the OTP row below is implemented in this repository (STM32F4). Possible storage:
 
 | Storage | Mechanism | Reversibility |
 |---|---|---|
@@ -306,21 +354,28 @@ bits only clear and a value write could not raise it.
 
 ### 6.2 Revocation Flow
 
-```
-Image header: security_counter = 5
-Device OTP:   security_version = 5   → ACCEPT (5 ≥ 5)
+The image's counter is the `EOS_TLV_MIN_SEC_VER` TLV (authenticated through `tlv_len`/`tlv_hash` in the signed header prefix), not a header field. An image without it counts as 0.
 
-Image header: security_counter = 4
-Device OTP:   security_version = 5   → REJECT (4 < 5, rollback attempt)
+```text
+Image TLV:  EOS_TLV_MIN_SEC_VER = 5
+Device OTP: security_version    = 5   → ACCEPT (5 ≥ 5)
 
-Image header: security_counter = 6
-Device OTP:   security_version = 5   → ACCEPT (6 ≥ 5)
-                                        Update OTP to 6
+Image TLV:  EOS_TLV_MIN_SEC_VER = 4
+Device OTP: security_version    = 5   → REJECT (4 < 5, EOS_ERR_ANTI_ROLLBACK)
+
+Image TLV:  EOS_TLV_MIN_SEC_VER = 6
+Device OTP: security_version    = 5   → ACCEPT (6 ≥ 5)
+                                        OTP raised to 6 only when the image
+                                        is confirmed (eos_rollback_commit())
 ```
+
+A board without a counter refuses every image (`EOS_ERR_NOT_SUPPORTED`) unless built with `EBLDR_ALLOW_NO_ROLLBACK_COUNTER`, which CMake allows only for Debug builds and `EBLDR_BOARD=none`. See [Secure Boot Chain](secure_boot_chain.md) §4.1 for staging and commit.
+
+Neither `tools/sign_image.py` nor `tools/eos_sign.py` has an option to emit `EOS_TLV_MIN_SEC_VER`; only the test fixture generators (`tools/gen_fw_update_test_sigs.py`, `tools/gen_bootloader_replace_fixture.py`) write it.
 
 ### 6.3 Counter Management Rules
 
-1. **Never decrement.** The counter is monotonic — any attempt to write a lower value is silently ignored.
+1. **Never decrement.** The counter is monotonic — `eos_rollback_commit()` and `eos_secure_boot_update_rollback()` return `EOS_OK` without burning anything for a lower value, and refuse an advance larger than `EOS_ROLLBACK_MAX_STEP` (16).
 2. **Increment on key rotation.** Every key rotation bumps the security version by 1.
 3. **Increment on critical CVE.** A security-critical fix may bump the counter to prevent rollback to vulnerable versions.
 4. **Coordinate with fleet.** Before incrementing, ensure the new firmware is available for all devices.
@@ -346,11 +401,14 @@ There is one switch, and it is structural rather than advisory:
   `#else`. The two never coexist in one object.
 - `CMakeLists.txt` defines `EBLDR_PRODUCTION_KEY` only when a key was given,
   and refuses a Release build of a real board that gives none (§3.1).
-- `.github/workflows/release.yml` passes the `EBLDR_PRODUCTION_KEY_HEX`
-  repository secret on every board configure; with the secret unset the value
-  is empty and the configure fails closed. After every firmware build it scans
-  each `.elf`, `.bin`, `.a` and `.o` under `build/` for the development key's
-  32 bytes and fails the job on a hit.
+- `.github/workflows/release.yml` first runs `tools/check_production_key.py`
+  on the `EBLDR_PRODUCTION_KEY_HEX` repository secret (a missing or empty
+  secret fails), then passes the secret on every board configure; with the
+  secret unset the value is empty and the configure fails closed. After every
+  firmware build it runs `tools/check_no_dev_anchor.py build`, which searches
+  every `.elf`, `.bin`, `.a`, `.o`, `.obj`, `.efi`, `.hex` and `.uf2` under
+  `build/` (decoding Intel HEX and UF2 first) for the development key's 32
+  bytes and fails the job on a hit or on a file it cannot decode.
 
 Staging keys are not modelled: a staging build is a production-shaped build
 configured with a staging public key.
@@ -363,7 +421,7 @@ configured with a staging public key.
 | Development key does not reach a production artifact **built through the gate** | Any build of a real board that is not `CMAKE_BUILD_TYPE=Debug` -- `Release`, `MinSizeRel`, `RelWithDebInfo`, any spelling, or no build type at all -- refuses to configure without `EBLDR_PRODUCTION_KEY` unless `EBLDR_ALLOW_DEV_KEY=ON` is passed explicitly; the key it accepts is checked to be a point in the prime-order subgroup (`tools/check_production_key.py`); and the release workflow validates the secret before any board is configured and scans every artifact for the development key's bytes (§3.1, §7.2). What the gate cannot see: a Debug build flashed to a device, a build that passes `EBLDR_ALLOW_DEV_KEY=ON`, or a fork that removes the gate. Those are policy, not mechanism. |
 | Production key **never** appears in source control | Only the public key is embedded; private key stays in HSM |
 | The stored `EBLDR_PRODUCTION_KEY_HEX` is checked against the generated `.pub` **before** it is stored | The configure-time and release-time checks refuse a key that is off the curve, of low order, or outside the prime-order subgroup -- but about **one in sixteen** single-hex-digit typos of a key lands on a *different valid key* inside the subgroup, which no check on the key alone can distinguish from the real one. That rate is derivable, not measured: a mutated encoding decodes to a curve point with probability about 1/2 and lands in the prime-order subgroup with probability 1/8. Measured counts for specific keys vary around it -- 52/960 for the development key, 64/960 for the RFC 8032 TEST 2 key, 75/960 for TEST 3. A device built on it refuses every image, with a green build. The only control for that case is comparing the secret to the `.pub` the key generator wrote, by eye or by `cmp`, before it enters the secret store. |
-| CI pipeline uses **staging** key for integration tests | Tests signature verification without exposing production key |
+| Unit tests use the **development** key and a fixture key | `tools/gen_fw_update_test_sigs.py` signs fixtures with the RFC 8032 key; `tests/CMakeLists.txt` builds a fixture production key through `cmake/ProductionKey.cmake` so the production branch of `core/keystore.c` is compiled and tested. No staging key exists in CI. |
 
 ### 7.4 Well-Known Development Key
 
@@ -371,13 +429,13 @@ The development key is the RFC 8032 section 7.1 TEST 1 key pair. Its secret
 scalar is printed in the RFC, so images signed with it are not authenticated
 by anyone in particular:
 
-```
+```text
 Public key (compiled in by core/keystore.c without EBLDR_PRODUCTION_KEY):
   d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a
 Secret (RFC 8032 §7.1 TEST 1):
   9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60
 
-⚠️  THIS KEY IS PUBLIC. Images signed with this key are NOT authenticated.
+WARNING: THIS KEY IS PUBLIC. Images signed with this key are NOT authenticated.
 ```
 
 `tools/gen_fw_update_test_sigs.py` signs the unit-test fixtures with it, and
@@ -400,7 +458,7 @@ value for `EBLDR_PRODUCTION_KEY`.
 
 ### 8.2 P0 Response Procedure
 
-```
+```text
 ┌─ HOUR 0 ──────────────────────────────────────────────┐
 │ 1. Notify security team: security@embeddedos.org      │
 │ 2. Revoke compromised key in CI/CD pipeline           │
@@ -409,14 +467,15 @@ value for `EBLDR_PRODUCTION_KEY`.
          │
 ┌─ HOURS 1-4 ───────────────────────────────────────────┐
 │ 4. Generate emergency replacement keypair (§2.2)      │
-│ 5. Build emergency bootloader with new public key     │
-│ 6. Sign emergency bootloader with backup key (slot 1) │
-│ 7. Push emergency OTA to all connected devices        │
+│ 5. OTP boards: revoke the compromised slot (§5.2)     │
+│    Compiled-in boards: build bootloader with new key  │
+│ 6. Sign replacement application images with new key   │
+│ 7. Deliver to devices (OTA, recovery, or probe)       │
 └───────────────────────────────────────────────────────┘
          │
 ┌─ HOURS 4-24 ──────────────────────────────────────────┐
 │ 8. Increment security version counter                 │
-│ 9. Revoke compromised key slot (OTP/eFuse)            │
+│ 9. Confirm the OTP revocation persisted per device    │
 │ 10. Monitor fleet for devices still on old key        │
 │ 11. Publish security advisory                         │
 └───────────────────────────────────────────────────────┘
@@ -429,7 +488,7 @@ value for `EBLDR_PRODUCTION_KEY`.
 └───────────────────────────────────────────────────────┘
 ```
 
-> **Note — bootloader-region protection:** on boards that declare a bootloader region (today: STM32F4, sectors 0–3), the HAL refuses every bootloader-region write with `EOS_ERR_WRITE_PROTECTED`, so step 7 cannot deliver the emergency *bootloader* by OTA. Deliver the emergency bootloader with a debug probe (SWD/JTAG) or a mass erase and re-flash instead; application-slot OTA is unaffected. A privileged in-band entry point for bootloader replacement is a named follow-up — none exists in-tree.
+> **Note — bootloader-region protection:** on boards that declare a bootloader region (today: STM32F4, sectors 0–3), the HAL refuses ordinary bootloader-region writes with `EOS_ERR_WRITE_PROTECTED`, so step 7 cannot deliver an emergency *bootloader* by OTA. An in-band stage-1 replacement path now exists ([ADR-022](adr/ADR-022-bootloader-replacement-entry-point.md)), but ADR-022 records that it is not usable while stage-0 pins stage-1 by a build-time hash (`EBLDR_VERIFY_STAGE1`): the replaced stage-1 fails that check and the device enters recovery. Deliver an emergency bootloader with a debug probe (SWD/JTAG) or a mass erase and re-flash instead; application-slot OTA is unaffected.
 
 ### 8.3 Key Compromise Indicators
 
@@ -440,7 +499,7 @@ value for `EBLDR_PRODUCTION_KEY`.
 
 ### 8.4 Limitations
 
-- **Compiled-in keys:** Devices with compiled-in public keys require a bootloader update to rotate keys. If both key slots are compromised and the device cannot receive OTA updates, physical UART recovery is required. On boards that declare a bootloader region, the emergency bootloader cannot be delivered by OTA — the HAL refuses bootloader-region writes (`EOS_ERR_WRITE_PROTECTED`); use a debug probe or mass erase (see the §8.2 note).
+- **Compiled-in keys:** Devices with compiled-in public keys hold one key and require a bootloader update to rotate it. If the key is compromised and the device cannot receive OTA updates, physical UART recovery is required. On boards that declare a bootloader region, the emergency bootloader cannot be delivered by OTA — the HAL refuses bootloader-region writes (`EOS_ERR_WRITE_PROTECTED`); use a debug probe or mass erase (see the §8.2 note).
 - **OTP/eFuse keys:** Once all OTP key slots are revoked, the device cannot verify any firmware. This is a permanent brick condition — plan key slots carefully.
 - **Offline devices:** Devices not connected to the network cannot receive emergency key rotation. They remain vulnerable until physically recovered.
 
