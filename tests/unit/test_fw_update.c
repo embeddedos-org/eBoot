@@ -443,6 +443,41 @@ TEST(test_begin_refuses_default_active_slot_without_bootctl)
     ASSERT(sim_flash[SIM_SLOT_A_ADDR] == 0x5A);
 }
 
+TEST(test_begin_refuses_confirmed_slot_during_test_boot)
+{
+    eos_fw_update_ctx_t ctx;
+    eos_bootctl_t bctl;
+
+    /* A is the confirmed fallback; B is running as an unconfirmed test
+     * boot. An update aimed at A would erase the only image the policy
+     * can roll back to, so it must be refused and A left intact. */
+    eos_bootctl_init_defaults(&bctl);
+    bctl.active_slot = EOS_SLOT_B;
+    bctl.confirmed_slot = EOS_SLOT_A;
+    bctl.flags |= EOS_FLAG_TEST_BOOT;
+    ASSERT(eos_bootctl_save(&bctl) == EOS_OK);
+    memset(&sim_flash[SIM_SLOT_A_ADDR], 0x5A, SIM_SLOT_A_SIZE);
+
+    ASSERT(eos_fw_update_begin(&ctx, EOS_SLOT_A) == EOS_ERR_INVALID);
+    ASSERT(sim_flash[SIM_SLOT_A_ADDR] == 0x5A);
+    ASSERT(sim_flash[SIM_SLOT_A_ADDR + SIM_SLOT_A_SIZE - 1] == 0x5A);
+}
+
+TEST(test_begin_accepts_confirmed_slot_after_confirm)
+{
+    eos_fw_update_ctx_t ctx;
+    eos_bootctl_t bctl;
+
+    /* Same layout without TEST_BOOT: B is running and confirmed, so A is
+     * an ordinary inactive slot and may be updated. */
+    eos_bootctl_init_defaults(&bctl);
+    bctl.active_slot = EOS_SLOT_B;
+    bctl.confirmed_slot = EOS_SLOT_A;
+    ASSERT(eos_bootctl_save(&bctl) == EOS_OK);
+
+    ASSERT(eos_fw_update_begin(&ctx, EOS_SLOT_A) == EOS_OK);
+}
+
 /* ---- Direct reads: eos_rollback_read_image_counter ----
  *
  * The finalize tests above exercise the counter reader indirectly,
@@ -526,6 +561,8 @@ int main(void)
     run_test_begin_refuses_active_slot_and_leaves_it_intact();
     run_test_begin_accepts_inactive_slot();
     run_test_begin_refuses_default_active_slot_without_bootctl();
+    run_test_begin_refuses_confirmed_slot_during_test_boot();
+    run_test_begin_accepts_confirmed_slot_after_confirm();
     run_test_read_image_counter_returns_tlv_counter();
     run_test_read_image_counter_no_tlv_reports_zero();
     run_test_read_image_counter_rejects_null_out();
