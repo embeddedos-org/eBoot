@@ -564,11 +564,15 @@ static int recovery_handle_boot_log(uint32_t start_index, uint16_t requested_cou
 int eos_recovery_enter(eos_bootctl_t *bctl)
 {
     /* Recovery is a UART protocol. A port whose uart_init is missing or
-     * fails has no transport; the entry's detail records it, so a boot log
-     * can tell "waiting for a client" from "cannot be reached". The rule
-     * is this one test and no more: stage-0 links this function and has
-     * bytes, not kilobytes, to spare on STM32F4. */
-    uint32_t no_transport = (eos_hal_uart_init(RCVR_BAUD_RATE) != EOS_OK);
+     * fails, or that has no uart_recv, has no transport; the entry's detail
+     * records it, so a boot log can tell "waiting for a client" from
+     * "cannot be reached". The rule is this one test and no more: stage-0
+     * links this function and has bytes, not kilobytes, to spare on
+     * STM32F4. A missing op is known here, before the loop; the result of a
+     * receive is not judged, because a framing error looks the same (#223).
+     * The ops table is there whenever uart_init returned EOS_OK. */
+    uint32_t no_transport = (eos_hal_uart_init(RCVR_BAUD_RATE) != EOS_OK ||
+                             !eos_hal_get_ops()->uart_recv);
 
     /* detail: 0, or EOS_RECOVERY_NO_TRANSPORT (which is 1). */
     eos_boot_log_append(EOS_LOG_RECOVERY_ENTER, EOS_SLOT_NONE, no_transport);
