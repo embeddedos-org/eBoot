@@ -25,10 +25,10 @@ MAGIC = 0x454F5349
 
 
 def _image(magic=MAGIC, version=2, hdr_size=156, payload=64, present=None,
-           load=0, entry=0):
+           load=0, entry=0, tlv=0):
     """An image whose header declares `payload` bytes and holds `present`."""
     head = struct.pack("<IHHIIIII", magic, version, hdr_size, payload,
-                       load, entry, 1, 0)
+                       load, entry, 1, 0).ljust(62, b"\0") + struct.pack("<H", tlv)
     present = payload if present is None else present
     return head.ljust(max(hdr_size, 156), b"\0") + b"\xA5" * present
 
@@ -52,6 +52,7 @@ def test_whole_image_passes(tmp_path, name, version):
     {"load": 0x08020000, "entry": 0x08020000},
     {"load": 0x08020000, "entry": 0x0802003F},
     {"load": 0, "entry": 0xDEADBEEF},
+    {"tlv": 512, "present": 64 + 512},
 ])
 def test_limits_the_bootloader_accepts_pass(tmp_path, fields):
     path = _write(tmp_path, "app.eimg", _image(**fields))
@@ -68,6 +69,8 @@ def test_padding_after_the_payload_passes(tmp_path):
     (_image(present=63), "truncated"),
     (_image()[:100], "truncated"),
     (_image(hdr_size=512, present=63), "truncated"),
+    (_image(tlv=12, present=64 + 11), "truncated"),
+    (_image(tlv=513, present=64 + 513), "TLV size 513"),
     (_image(load=0x08020000, entry=0x0801FFFF), "entry address"),
     (_image(load=0x08020000, entry=0x08020040), "entry address"),
     (_image(load=0xFFFFFFC0, entry=0xFFFFFFC0), "entry address"),
@@ -109,6 +112,12 @@ def test_elf_is_refused_only_where_it_would_be_misplaced(tmp_path):
     # No address, or address 0: the ELF's own load addresses stand.
     assert {"qemu_arm64", "riscv64_virt", "frv", "h8300", "mn103",
             "samd51", "m68k"} <= accepted
+
+
+def test_an_elf_named_eimg_is_refused_on_every_board(tmp_path):
+    path = _write(tmp_path, "app.eimg", b"\x7fELF" + b"\0" * 60)
+    with pytest.raises(ValueError, match="Bad magic"):
+        eflash.check_image(path, eflash.load_board_configs()["qemu_arm64"])
 
 
 @pytest.mark.parametrize("extra, code", [((), 1), (("--address", "0"), 0)])

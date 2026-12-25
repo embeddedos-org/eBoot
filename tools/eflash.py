@@ -21,6 +21,7 @@ import argparse
 import os
 import platform
 import shutil
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -46,6 +47,9 @@ ELF_MAGIC = b"\x7fELF"
 # Limits eos_image_parse_header() (core/image_verify.c) puts on a header.
 MAX_HDR_SIZE = 4096
 MAX_IMAGE_SIZE = 16 * 1024 * 1024
+# The TLV area that may follow the payload (eos_image.h, eos_image_tlv.h).
+TLV_LEN_OFFSET = 62
+MAX_TLV_SIZE = 512
 
 
 def load_board_configs() -> dict:
@@ -153,7 +157,8 @@ def check_image(image: str, config: dict, address: str = "") -> str:
     if size == 0:
         raise ValueError("the file is empty")
 
-    if head.startswith(ELF_MAGIC):
+    is_eimg = Path(image).suffix.lower() == ".eimg"
+    if head.startswith(ELF_MAGIC) and not is_eimg:
         if _elf_would_be_misplaced(config, address):
             raise ValueError(
                 "this is an ELF file, which this board's flash command would "
@@ -161,7 +166,7 @@ def check_image(image: str, config: dict, address: str = "") -> str:
         return "ELF file"
 
     has_magic = head[:4] == EOS_IMG_MAGIC.to_bytes(4, "little")
-    if not has_magic and Path(image).suffix.lower() != ".eimg":
+    if not has_magic and not is_eimg:
         return "raw binary, no eBoot header: contents not checked"
 
     hdr = verify_header(head)
@@ -177,7 +182,12 @@ def check_image(image: str, config: dict, address: str = "") -> str:
         raise ValueError(
             f"entry address 0x{entry:08X} is outside the payload loaded at "
             f"0x{load:08X}")
-    declared = hdr["hdr_size"] + hdr["image_size"]
+    if size < HEADER_SIZE:
+        raise ValueError(f"the file is truncated inside its header ({size} bytes)")
+    tlv_len, = struct.unpack_from("<H", head, TLV_LEN_OFFSET)
+    if tlv_len > MAX_TLV_SIZE:
+        raise ValueError(f"bad TLV size {tlv_len}")
+    declared = hdr["hdr_size"] + hdr["image_size"] + tlv_len
     if size < declared:
         raise ValueError(
             f"the file is truncated: its header declares {declared:,} bytes "
