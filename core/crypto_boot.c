@@ -47,16 +47,20 @@ static const uint32_t K[64] = {
 #define SIG0(x) (ROTR(x, 7) ^ ROTR(x, 18) ^ ((x) >> 3))
 #define SIG1(x) (ROTR(x, 17) ^ ROTR(x, 19) ^ ((x) >> 10))
 
-static void sha256_transform(eos_sha256_ctx_t *ctx)
+/* Compress one 64-byte block into ctx->state. The block is passed in rather
+ * than always read from ctx->buffer, so eos_sha256_update() can hash whole
+ * blocks straight from the caller's data without copying them first. */
+static void sha256_transform(eos_sha256_ctx_t *ctx,
+                             const uint8_t block[EOS_SHA256_BLOCK_SIZE])
 {
     uint32_t w[64];
     uint32_t a, b, c, d, e, f, g, h;
 
     for (int i = 0; i < 16; i++) {
-        w[i] = ((uint32_t)ctx->buffer[i * 4 + 0] << 24) |
-               ((uint32_t)ctx->buffer[i * 4 + 1] << 16) |
-               ((uint32_t)ctx->buffer[i * 4 + 2] << 8)  |
-               ((uint32_t)ctx->buffer[i * 4 + 3]);
+        w[i] = ((uint32_t)block[i * 4 + 0] << 24) |
+               ((uint32_t)block[i * 4 + 1] << 16) |
+               ((uint32_t)block[i * 4 + 2] << 8)  |
+               ((uint32_t)block[i * 4 + 3]);
     }
 
     for (int i = 16; i < 64; i++) {
@@ -86,15 +90,40 @@ void eos_sha256_init(eos_sha256_ctx_t *ctx)
     ctx->count = 0;
 }
 
+/* Block at a time: top up a partly filled buffer, compress every whole block
+ * directly from data, and keep the tail for the next call. The bytes hashed
+ * and the order they are hashed in are those of a byte-at-a-time loop; only
+ * the per-byte buffer index (a 64-bit modulo) and the copy of whole blocks
+ * into ctx->buffer are gone. */
 void eos_sha256_update(eos_sha256_ctx_t *ctx, const uint8_t *data, size_t len)
 {
-    for (size_t i = 0; i < len; i++) {
-        ctx->buffer[ctx->count % EOS_SHA256_BLOCK_SIZE] = data[i];
-        ctx->count++;
-        if ((ctx->count % EOS_SHA256_BLOCK_SIZE) == 0) {
-            sha256_transform(ctx);
-        }
+    size_t used = (size_t)(ctx->count % EOS_SHA256_BLOCK_SIZE);
+
+    if (len == 0)
+        return;
+    ctx->count += len;
+
+    if (used != 0) {
+        size_t take = EOS_SHA256_BLOCK_SIZE - used;
+
+        if (take > len)
+            take = len;
+        memcpy(ctx->buffer + used, data, take);
+        data += take;
+        len -= take;
+        if (used + take < EOS_SHA256_BLOCK_SIZE)
+            return;
+        sha256_transform(ctx, ctx->buffer);
     }
+
+    while (len >= EOS_SHA256_BLOCK_SIZE) {
+        sha256_transform(ctx, data);
+        data += EOS_SHA256_BLOCK_SIZE;
+        len -= EOS_SHA256_BLOCK_SIZE;
+    }
+
+    if (len != 0)
+        memcpy(ctx->buffer, data, len);
 }
 
 void eos_sha256_final(eos_sha256_ctx_t *ctx, uint8_t digest[EOS_SHA256_DIGEST_SIZE])
@@ -106,7 +135,7 @@ void eos_sha256_final(eos_sha256_ctx_t *ctx, uint8_t digest[EOS_SHA256_DIGEST_SI
 
     if (pad_idx > 56) {
         while (pad_idx < EOS_SHA256_BLOCK_SIZE) ctx->buffer[pad_idx++] = 0;
-        sha256_transform(ctx);
+        sha256_transform(ctx, ctx->buffer);
         pad_idx = 0;
     }
 
@@ -115,7 +144,7 @@ void eos_sha256_final(eos_sha256_ctx_t *ctx, uint8_t digest[EOS_SHA256_DIGEST_SI
     for (int i = 7; i >= 0; i--) {
         ctx->buffer[pad_idx++] = (uint8_t)(bits >> (i * 8));
     }
-    sha256_transform(ctx);
+    sha256_transform(ctx, ctx->buffer);
 
     for (int i = 0; i < 8; i++) {
         digest[i * 4 + 0] = (uint8_t)(ctx->state[i] >> 24);
