@@ -2,9 +2,11 @@
 
 > **Methodology:** STRIDE (Spoofing, Tampering, Repudiation, Information Disclosure, Denial of Service, Elevation of Privilege)
 >
-> **Last updated:** 2026-04-03
+> **Last updated:** 2026-12-24
 >
 > **Scope:** eBootloader staged boot system (stage-0, stage-1, recovery, flash storage, firmware update pipeline)
+>
+> **Status rule:** a mitigation is marked Mitigated or Partial only if the code on `master` implements it; Partial and Planned rows say what is missing. Region sizes are the STM32F4 values from `boards/stm32f4/board_stm32f4.h`.
 
 ---
 
@@ -33,7 +35,7 @@
 
 ## 2. Trust Boundaries
 
-```
+```text
 ┌──────────────────────────────────────────────────┐
 │                   Silicon ROM                     │
 │           (immutable, vendor-provided)            │
@@ -60,11 +62,11 @@ External boundaries:
 | Boundary | From | To | Data Crossing | Protection |
 |---|---|---|---|---|
 | TB-1 | Silicon ROM | Stage-0 | Execution handoff, vector table | ROM validates stage-0 hash (SoC-dependent) |
-| TB-2 | Stage-0 | Stage-1 | Execution handoff, HAL vtable | Stage-0 verifies stage-1 image header + hash/signature |
-| TB-3 | Stage-1 | Application | Execution handoff, boot state | Stage-1 verifies application image header + hash/signature |
-| TB-4 | External host | Stage-0/Stage-1 | UART packets (PING, ERASE, WRITE, BOOT, etc.) | Packet format validation; authentication planned (Phase 3) |
-| TB-5 | Flash IC | CPU | Image payloads, boot control block, boot log | CRC32 (Phase 1), SHA-256 + signatures (Phase 2), encryption (Phase 3) |
-| TB-6 | Debug probe | CPU | Memory read/write, halt, step | Debug lock bits (platform-dependent) |
+| TB-2 | Stage-0 | Stage-1 | Execution handoff, boot control block in flash | Stage-0 compares the SHA-256 of stage-1 with a digest embedded at build time (`EBLDR_VERIFY_STAGE1`); no header, signature or version check |
+| TB-3 | Stage-1 | Application | Execution handoff, boot state | Stage-1 verifies application image header, hash, Ed25519 signature and `EOS_TLV_MIN_SEC_VER` security counter |
+| TB-4 | External host | Stage-0/Stage-1 | UART packets (PING, ERASE, WRITE, BOOT, etc.) | Packet format validation; challenge-response AUTH required for ERASE, WRITE, VERIFY, BOOT, FACTORY and LOG |
+| TB-5 | Flash IC | CPU | Image payloads, boot control block, boot log | CRC32 on the boot control block; SHA-256 (or CRC32) + Ed25519 signature on images; no encryption |
+| TB-6 | Debug probe | CPU | Memory read/write, halt, step | Board `debug_lock` op called by stage-0 (STM32F4: RDP level 1); no other board implements it |
 | TB-7 | Cloud/server | Application → Flash | Firmware image bytes | Application-layer TLS; bootloader verifies image before activation |
 
 ---
@@ -75,7 +77,7 @@ External boundaries:
 
 - **Interface:** `eos_hal_uart_send()` / `eos_hal_uart_recv()` via `eos_board_ops_t` function pointers
 - **Packet format:** `[cmd:1][slot:1][len:2][offset:4]` — 8-byte header
-- **Commands exposed:** PING, INFO, ERASE, WRITE, VERIFY, BOOT, LOG, RESET, FACTORY
+- **Commands exposed:** PING, INFO, ERASE, WRITE, VERIFY, BOOT, LOG, RESET, FACTORY, AUTH (`core/recovery.c`)
 - **Attack vector:** Malformed packets, unauthorized firmware replacement, command injection
 
 ### 3.2 Flash Contents
@@ -86,16 +88,16 @@ External boundaries:
 ### 3.3 JTAG/SWD Debug Interface
 
 - **Attack vector:** Memory extraction, firmware dumping, runtime state manipulation, bypassing boot verification
-- **Notes:** Debug lock mechanism is platform-dependent (e.g., STM32 RDP level, nRF APPROTECT)
+- **Notes:** Debug lock mechanism is platform-dependent (e.g., STM32 RDP level, nRF APPROTECT). Only `boards/stm32f4` implements the `debug_lock` op
 
 ### 3.4 Firmware Update Pipeline
 
-- **Flow:** Cloud → Application (TLS download) → `eos_hal_flash_write()` to inactive slot → `eos_fw_request_upgrade()` → reboot → Stage-1 verification
+- **Flow:** Cloud → Application (TLS download) → `eos_fw_update_begin()` / `eos_fw_update_write()` / `eos_fw_update_finalize()` to the inactive slot (finalize verifies hash, signature and security counter) → `eos_fw_request_upgrade()` → reboot → Stage-1 verification
 - **Attack vector:** Man-in-the-middle on OTA channel, supply chain compromise, malicious update server
 
 ### 3.5 Boot Control Block
 
-- **Structure:** `eos_bootctl_t` — 96 bytes with CRC32 protection
+- **Structure:** `eos_bootctl_t` — 160 bytes (15 32-bit fields, the 68-byte ADR-022 `replace_intent` record, 7 reserved words and a CRC32), stored twice
 - **Fields at risk:** `active_slot`, `pending_slot`, `boot_attempts`, `max_attempts`, `flags`
 - **Attack vector:** Corrupt control block to force boot to attacker-controlled slot, reset boot attempts to prevent rollback, set factory reset flag
 
@@ -108,40 +110,40 @@ External boundaries:
 | ID | STRIDE | Threat | Likelihood | Impact | Risk | Mitigation | Status |
 |---|---|---|---|---|---|---|---|
 | T-101 | Tampering | Attacker modifies stage-0 binary in flash | Low | Critical | High | ROM hash verification (SoC-dependent); debug lock; HAL allow-list + STM32F4 WRP for the bootloader region | Partial |
-| T-102 | Elevation of Privilege | Stage-0 contains vulnerability allowing arbitrary code execution | Low | Critical | High | Minimal code surface (16 KB); no dynamic memory; stack bounds | Mitigated |
-| T-103 | Information Disclosure | Stage-0 leaks key material or secrets via UART during early init | Low | High | Medium | No secrets processed in stage-0; UART output limited to recovery mode | Mitigated |
+| T-102 | Elevation of Privilege | Stage-0 contains vulnerability allowing arbitrary code execution | Low | Critical | High | Minimal code surface (16 KB region; `tools/check_stage0_size.py`); no `malloc`/`free` in `core/`, `stage0/`, `stage1/` or `hal/`; free RAM filled with a canary pattern at reset (post-mortem only, no runtime stack check). Stage-0 also links the UART recovery protocol | Partial |
+| T-103 | Information Disclosure | Stage-0 leaks key material or secrets via UART during early init | Low | High | Medium | No secrets processed during stage-0 init; UART output limited to recovery mode. Recovery (reachable from stage-0) reads the OTP recovery secret for AUTH and zeroes it after use | Mitigated |
 
 ### TB-2: Stage-0 → Stage-1
 
 | ID | STRIDE | Threat | Likelihood | Impact | Risk | Mitigation | Status |
 |---|---|---|---|---|---|---|---|
-| T-201 | Tampering | Attacker replaces stage-1 binary with malicious code | Medium | Critical | High | SHA-256 hash verification of stage-1 image (Phase 2); Ed25519 signature verification (Phase 2) | Planned |
-| T-202 | Spoofing | Attacker presents old stage-1 version to exploit known vulnerability | Medium | High | High | Anti-rollback security counter enforced against the device monotonic counter (`eos_rollback_verify()`), raised on slot confirmation (`eos_rollback_commit()`); `eos_image_check_version()` | Mitigated (boards with a monotonic counter) |
+| T-201 | Tampering | Attacker replaces stage-1 binary with malicious code | Medium | Critical | High | Stage-0 compares the SHA-256 of stage-1 with a digest embedded at build time (`stage0/jump_stage1.c`, `EBLDR_VERIFY_STAGE1`, default ON) and enters recovery on mismatch; HAL allow-list + STM32F4 WRP for the bootloader region. No signature check: an attacker who can rewrite stage-0 too is not stopped | Partial |
+| T-202 | Spoofing | Attacker presents old stage-1 version to exploit known vulnerability | Medium | High | High | The build-time digest admits only the stage-1 that stage-0 was built with, so an older stage-1 alone fails the check. The ADR-022 replacement path checks the staged image's `EOS_TLV_MIN_SEC_VER` with `eos_rollback_verify()` and commits it with `eos_bootloader_replace_commit_counter()` (boards with a monotonic counter). An old stage-0 + stage-1 pair written together (probe access) is not stopped | Mitigated |
 | T-203 | Denial of Service | Corrupt stage-1 image prevents boot | Low | High | Medium | Recovery mode fallback; redundant boot control block | Mitigated |
-| T-204 | Elevation of Privilege | Stage-1 runs with same privilege as stage-0 (no isolation) | Medium | High | Medium | MPU configuration at stage boundary (Phase 3); `eos_mpu_boot.h` | Planned |
+| T-204 | Elevation of Privilege | Stage-1 runs with same privilege as stage-0 (no isolation) | Medium | High | Medium | MPU configuration at stage boundary (Phase 3); `eos_mpu_boot.h`. Not at the stage-0/stage-1 boundary: the only MPU programming is `eos_mpu_set_default()` in `stage1/jump_app.c` before the application jump | Planned |
 
 ### TB-3: Stage-1 → Application
 
 | ID | STRIDE | Threat | Likelihood | Impact | Risk | Mitigation | Status |
 |---|---|---|---|---|---|---|---|
-| T-301 | Tampering | Attacker modifies application firmware in flash | Medium | Critical | High | CRC32 integrity check (Phase 1); SHA-256 + Ed25519 signature over the full header prefix (Phase 2) | Partial |
-| T-303 | Tampering | Attacker edits image header metadata (entry point, load address, integrity flags) while keeping a valid signature | Medium | Critical | High | Signature covers `EOS_IMG_SIGNED_LEN` bytes of the header, not `hash[]` alone (image header v2) | Mitigated |
-| T-302 | Spoofing | Rollback to older firmware version with known vulnerabilities | Medium | High | High | Version comparison via `eos_image_check_version()`; monotonic counter (Phase 2) | Planned |
-| T-303 | Information Disclosure | Unencrypted firmware reveals intellectual property | Medium | Medium | Medium | AES-256-GCM payload encryption (Phase 3); `EOS_IMG_FLAG_ENCRYPTED` | Planned |
-| T-304 | Denial of Service | Both slots contain invalid images, device is bricked | Low | Critical | Medium | Recovery image in dedicated partition (16 KB); UART recovery protocol | Mitigated |
+| T-301 | Tampering | Attacker modifies application firmware in flash | Medium | Critical | High | Payload SHA-256 (or CRC32 when `EOS_IMG_FLAG_HASH_SHA256` is clear) plus an Ed25519 signature over the header prefix, checked by `eos_slot_scan_all()` and again by `eboot_jump_to_app()`; no build option skips the signature | Mitigated |
+| T-302 | Spoofing | Rollback to older firmware version with known vulnerabilities | Medium | High | High | Image security counter in the signed-header-authenticated `EOS_TLV_MIN_SEC_VER` TLV, checked against the device monotonic counter by `eos_rollback_verify()` at install and boot; boards without a counter fail closed unless built with `EBLDR_ALLOW_NO_ROLLBACK_COUNTER` (Debug/host only). `eos_image_check_version()` is not used for this. Only `boards/stm32f4` has a counter, and no signing tool writes the TLV yet | Partial |
+| T-303 | Information Disclosure | Unencrypted firmware reveals intellectual property | Medium | Medium | Medium | AES-256-GCM payload encryption (Phase 3); `EOS_IMG_FLAG_ENCRYPTED`. `core/fw_decrypt.c` exists but no boot or update path calls it | Planned |
+| T-304 | Denial of Service | Both slots contain invalid images, device is bricked | Low | Critical | Medium | Stage-1 enters UART recovery when no slot is bootable; recovery can write and boot slot A or B, but only after AUTH, which no in-tree board can complete (no `rng_get`, see T-401). No recovery image is booted from the recovery partition (it is the ADR-022 staging area) | Partial |
 | T-305 | Repudiation | No audit trail of which firmware version was booted | Low | Medium | Low | Boot log records slot, version, verification result, reset reason | Mitigated |
 | T-306 | Elevation of Privilege | Application gains ability to overwrite bootloader regions | Low | Critical | Medium | HAL flash write/erase allow-list refusing the bootloader region on boards that declare it, plus STM32F4 WRP (nWRP, sectors 0–3) via `eos_bootloader_protect.h`; other boards gated (no primitive) | Partial |
+| T-307 | Tampering | Attacker edits image header metadata (entry point, load address, integrity flags) while keeping a valid signature | Medium | Critical | High | Signature covers `EOS_IMG_SIGNED_LEN` bytes of the header, not `hash[]` alone (image header v2) | Mitigated |
 
 ### TB-4: UART Recovery Interface
 
 | ID | STRIDE | Threat | Likelihood | Impact | Risk | Mitigation | Status |
 |---|---|---|---|---|---|---|---|
-| T-401 | Spoofing | Unauthorized party connects to UART and replaces firmware | Medium | Critical | High | Recovery authentication — challenge-response or shared secret (Phase 3) | Planned |
-| T-402 | Tampering | Malformed UART packets corrupt flash or boot state | Medium | High | High | Packet validation; length bounds checking; CRC on write data | Partial |
-| T-403 | Denial of Service | Flood UART with garbage to prevent legitimate recovery | Low | Medium | Low | Command timeout; watchdog feed during recovery while a UART transport is present (not fed, and no command handled, when `uart_init` is missing or fails); rate limiting | Partial |
-| T-404 | Information Disclosure | INFO discloses flash geometry and, since #139, a capability byte (`caps`: has RNG, has OTP); LOG discloses boot history | Low | Medium | Low | LOG restricted to authenticated sessions (Phase 3). INFO is deliberately unauthenticated per ADR-021: everything it discloses an attacker learns by trying, and the integrator needs it before AUTH to diagnose a board with no entropy source | Partial (INFO decided; LOG planned) |
-| T-405 | Repudiation | Recovery operations not logged | Medium | Medium | Medium | Boot log records recovery entry, commands executed, exit reason | Planned |
-| T-406 | Elevation of Privilege | FACTORY command erases all data without authorization | Medium | Critical | High | Require authentication before FACTORY; confirmation sequence | Planned |
+| T-401 | Spoofing | Unauthorized party connects to UART and replaces firmware | Medium | Critical | High | ERASE, WRITE, VERIFY, BOOT, FACTORY and LOG require AUTH: a 32-byte challenge from the board `rng_get` op, answered with SHA-256(challenge \|\| OTP secret at `0x180`); exponential backoff, 5-failure limit; no entropy or unprovisioned secret fails. Images written are still signature-checked before boot. No in-tree board implements `rng_get`, so these commands cannot be unlocked today | Mitigated (fails closed) |
+| T-402 | Tampering | Malformed UART packets corrupt flash or boot state | Medium | High | High | Packet validation; length bounds checking; writes limited to slot A/B ranges (`eos_recovery_write_in_range()`); no per-packet CRC on write data | Partial |
+| T-403 | Denial of Service | Flood UART with garbage to prevent legitimate recovery | Low | Medium | Low | Command timeout; watchdog feed during recovery while a UART transport is present (not fed, and no command handled, when `uart_init` is missing or fails); AUTH backoff only, no general rate limiting | Partial |
+| T-404 | Information Disclosure | INFO discloses flash geometry and, since #139, a capability byte (`caps`: has RNG, has OTP); LOG discloses boot history | Low | Medium | Low | LOG requires AUTH (`cmd_requires_auth()`). INFO is deliberately unauthenticated per ADR-021: everything it discloses an attacker learns by trying, and the integrator needs it before AUTH to diagnose a board with no entropy source | Mitigated (INFO accepted per ADR-021) |
+| T-405 | Repudiation | Recovery operations not logged | Medium | Medium | Medium | Boot log records recovery entry, AUTH success/failure/no-entropy/unprovisioned, and factory reset. Other commands and the exit reason are not logged | Partial |
+| T-406 | Elevation of Privilege | FACTORY command erases all data without authorization | Medium | Critical | High | FACTORY requires AUTH; no separate confirmation sequence | Mitigated |
 
 ### TB-5: Flash Storage
 
@@ -149,25 +151,25 @@ External boundaries:
 |---|---|---|---|---|---|---|---|
 | T-501 | Tampering | Direct flash modification via physical access or glitch attack | Low | Critical | Medium | SHA-256 + signature verification at boot; STM32F4 flash write protection (WRP) for the bootloader region | Partial |
 | T-502 | Tampering | Power loss during boot control block write corrupts metadata | Medium | High | High | Anti-tearing dual-write (primary + backup); CRC32 validation on load | Mitigated |
-| T-503 | Information Disclosure | Flash contents readable via chip-off or debug interface | Low | High | Medium | Payload encryption with AES-256-GCM (Phase 3); debug lock | Planned |
-| T-504 | Denial of Service | Flash wear-out from excessive erase/write cycles | Low | High | Low | Wear-leveling for boot control region; write coalescing | Monitored |
+| T-503 | Information Disclosure | Flash contents readable via chip-off or debug interface | Low | High | Medium | Debug lock (STM32F4 RDP level 1 blocks debug-port flash reads); payload encryption (Phase 3) not wired; chip-off not addressed | Partial |
+| T-504 | Denial of Service | Flash wear-out from excessive erase/write cycles | Low | High | Low | Proposed: wear-leveling for boot control region; write coalescing. Not implemented — `eos_bootctl_save()` erases and rewrites both copies on every save | Monitored |
 
 ### TB-6: Debug Interface (JTAG/SWD)
 
 | ID | STRIDE | Threat | Likelihood | Impact | Risk | Mitigation | Status |
 |---|---|---|---|---|---|---|---|
-| T-601 | Information Disclosure | Firmware and secrets extracted via debug probe | Medium | Critical | High | Platform debug lock (STM32 RDP Level 2, nRF APPROTECT); disabled in production | Planned |
-| T-602 | Tampering | Runtime memory modified to bypass signature checks | Medium | Critical | High | Debug lock; glitch detection (platform-dependent) | Planned |
-| T-603 | Elevation of Privilege | Debug interface used to execute arbitrary code | Medium | Critical | High | Debug lock in production; conditional compilation removes debug hooks | Planned |
+| T-601 | Information Disclosure | Firmware and secrets extracted via debug probe | Medium | Critical | High | Stage-0 calls the board `debug_lock` op in every board build except Debug (`EBLDR_DEBUG_BUILD`); STM32F4 programs RDP level 1 (never level 2), effective at the next reset. Stage-0 does not check the result, and no other board (e.g. nRF APPROTECT) implements the op | Partial |
+| T-602 | Tampering | Runtime memory modified to bypass signature checks | Medium | Critical | High | Debug lock (as T-601); the SHA-256 integrity check and the signature check are each computed twice and both must pass, and the stage-1 digest is computed once and compared twice (fault-injection hardening; the CRC32 integrity path runs once). No glitch detector | Partial |
+| T-603 | Elevation of Privilege | Debug interface used to execute arbitrary code | Medium | Critical | High | Debug lock (as T-601). No conditional compilation removes debug hooks; `EBLDR_DEBUG_BUILD` only skips the lock and write protection | Partial |
 
 ### TB-7: Firmware Update Pipeline
 
 | ID | STRIDE | Threat | Likelihood | Impact | Risk | Mitigation | Status |
 |---|---|---|---|---|---|---|---|
-| T-701 | Tampering | Man-in-the-middle modifies firmware image during OTA download | Medium | Critical | High | Application-layer TLS; Stage-1 verifies image signature before boot | Partial |
-| T-702 | Spoofing | Attacker impersonates update server | Medium | High | High | Certificate pinning in application; image signed with Ed25519 key | Planned |
+| T-701 | Tampering | Man-in-the-middle modifies firmware image during OTA download | Medium | Critical | High | Application-layer TLS (application's responsibility); `eos_fw_update_finalize()` verifies the signature before marking a slot bootable (ADR-020), and stage-1 verifies it again before boot | Mitigated |
+| T-702 | Spoofing | Attacker impersonates update server | Medium | High | High | Image signed with the Ed25519 key is required at install and boot, so a spoofed server cannot supply a bootable image without the signing key; certificate pinning is the application's responsibility | Mitigated (bootloader side) |
 | T-703 | Repudiation | No record of who authorized a firmware update | Low | Medium | Low | Boot log records update source, version, timestamp | Planned |
-| T-704 | Denial of Service | Repeated invalid update attempts exhaust flash erase cycles | Low | Medium | Low | Rate limiting on update requests; validate header before erase | Monitored |
+| T-704 | Denial of Service | Repeated invalid update attempts exhaust flash erase cycles | Low | Medium | Low | Proposed: rate limiting on update requests; validate header before erase. Not implemented — `eos_fw_update_begin()` erases the target slot before any header byte is received | Monitored |
 
 **External evidence — CVE-2026-86326 (Moxa, Oct 2026).** Moxa MGate
 MB3000/EIP3000/5000 gateways do not verify firmware authenticity
@@ -197,50 +199,53 @@ verify-before-boot is the only control the device actually has.
 
 ## 5. Risk Summary
 
-| Risk Level | Count | Examples |
+Counts are of the Risk column in §4 (the rating before mitigation), 31 threats in total.
+
+| Risk Level | Count | Threats |
 |---|---|---|
 | **Critical** | 0 | — |
-| **High** | 12 | T-201, T-301, T-401, T-601, T-602, T-603, T-701 |
-| **Medium** | 10 | T-204, T-303, T-304, T-306, T-402, T-405, T-501, T-503 |
-| **Low** | 6 | T-103, T-305, T-403, T-404, T-504, T-704 |
+| **High** | 16 | T-101, T-102, T-201, T-202, T-301, T-302, T-307, T-401, T-402, T-406, T-502, T-601, T-602, T-603, T-701, T-702 |
+| **Medium** | 9 | T-103, T-203, T-204, T-303, T-304, T-306, T-405, T-501, T-503 |
+| **Low** | 6 | T-305, T-403, T-404, T-504, T-703, T-704 |
 
-> **Note:** No risks are rated Critical overall because the phased mitigation strategy addresses the highest-impact threats. Residual risk is High for threats dependent on Phase 2/3 implementation.
+By status: 12 Mitigated (including qualified entries T-401, T-404, T-702), 14 Partial, 3 Planned (T-204, T-303, T-703), 2 Monitored (T-504, T-704).
+
+> **Note:** No risks are rated Critical overall. Residual risk stays High for the High-rated threats whose status is Partial — mainly the debug interface (T-601 to T-603, STM32F4 only and unchecked) and anti-rollback on boards without a monotonic counter (T-302).
 
 ---
 
 ## 6. Mitigation Roadmap
 
-### Phase 1 — Implemented
+### Implemented
 
 | Control | Threats Addressed |
 |---|---|
-| CRC32 integrity check on images | T-301 (partial) |
-| Dual boot control block with CRC | T-502 |
-| Version comparison API | T-302 (partial) |
-| Boot log with reset reason | T-305 |
-| Recovery mode with packet validation | T-402 (partial) |
-| Redundant metadata (primary + backup) | T-203, T-304 |
-| Bootloader self-protection (HAL allow-list + STM32F4 WRP) | T-101 (partial), T-306 (partial) |
+| Payload SHA-256 (CRC32 fallback) on images; CRC32 on boot control block | T-301, T-501 |
+| Ed25519 signature over the header prefix, required on boot, install and recovery-verify paths | T-301, T-307, T-701, T-702 |
+| Stage-1 SHA-256 checked by stage-0 against a build-time digest | T-201 (partial), T-202 |
+| Anti-rollback: `EOS_TLV_MIN_SEC_VER` vs. board monotonic counter (STM32F4 only; others fail closed) | T-202, T-302 (partial) |
+| Dual boot control block with CRC, anti-tearing write order | T-502, T-203 |
+| Boot log with reset reason, slot and version | T-305 |
+| Recovery mode with packet validation and slot-range checks | T-304 (partial), T-402 (partial) |
+| Recovery challenge-response AUTH (needs board `rng_get` + OTP secret) | T-401, T-404, T-406, T-405 (partial) |
+| Stage-0 debug lock through the board op (STM32F4 RDP level 1) | T-601, T-602, T-603 (all partial), T-503 (partial) |
+| Bootloader self-protection (HAL allow-list + STM32F4 WRP) | T-101 (partial), T-306 (partial), T-501 |
 
-### Phase 2 — Planned
+### Planned or incomplete
 
-| Control | Threats Addressed | Target |
+| Control | Threats Addressed | State |
 |---|---|---|
-| SHA-256 image hash | T-201, T-301, T-501 | v0.2.0 |
-| Ed25519 signature verification | T-201, T-301, T-701 | v0.2.0 |
-| Anti-rollback monotonic counter | T-202, T-302 | v0.2.0 |
-| Key hash in image TLV | T-701, T-702 | v0.2.0 |
-| Security counter in image header | T-202, T-302 | v0.2.0 |
-
-### Phase 3 — Planned
-
-| Control | Threats Addressed | Target |
-|---|---|---|
-| AES-256-GCM payload encryption | T-303, T-503 | v0.3.0 |
-| Recovery authentication (challenge-response) | T-401, T-404, T-405, T-406 | v0.3.0 |
-| Debug lock enforcement at boot | T-601, T-602, T-603 | v0.3.0 |
-| MPU isolation between stages | T-204, T-306 | v0.3.0 |
-| Flash write protection for bootloader (partial: HAL allow-list + STM32F4 WRP landed; other boards gated) | T-101, T-306 | v0.3.0 |
+| Stage-0 verifying stage-1 by signature instead of build-time digest | T-201 | Not implemented; prerequisite for usable ADR-022 replacement |
+| Key hash in image TLV checked at boot | T-701, T-702 | `tools/eos_sign.py` writes `EOS_TLV_KEYHASH`; nothing verifies it |
+| Signing tool support for `EOS_TLV_MIN_SEC_VER` | T-302 | Only test fixture generators write it |
+| Monotonic counter on boards other than STM32F4 | T-302 | Not implemented |
+| AES-256-GCM payload encryption | T-303, T-503 | `core/fw_decrypt.c` exists, not wired |
+| MPU isolation between stages | T-204, T-306 | Only a default layout before the application jump |
+| Checked debug lock and support on other boards | T-601, T-602, T-603 | Result ignored in stage-0; STM32F4 only |
+| Flash write protection on other boards | T-101, T-306 | STM32F4 only |
+| Recovery logging of every command | T-405 | Auth events, entry and factory reset only |
+| Boot-control wear management, header check before erase | T-504, T-704 | Not implemented |
+| Board `rng_get` implementations | T-401 | None in-tree; recovery AUTH cannot succeed |
 
 ### Watch items — external dependencies
 
