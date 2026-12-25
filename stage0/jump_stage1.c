@@ -82,6 +82,10 @@ void ebldr_stage0_main(void)
         while (1) {
         }
     }
+    /* PROCEED: the executor has cleared any record through its own copy.
+     * Drop it from this copy too, or the log-head save below writes it
+     * back. Every reader keys on the magic. */
+    bctl.replace_intent.magic = 0;
 
     /* Verify stage-1 integrity before jumping (secure boot chain) */
     const eos_board_ops_t *ops = eos_hal_get_ops();

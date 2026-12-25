@@ -1167,6 +1167,30 @@ TEST(test_stage0_main_runs_replacement_and_clears_the_record)
     ASSERT(recovery_entered);
 }
 
+TEST(test_stage0_main_keeps_a_refused_record_cleared)
+{
+    /* The executor clears a record it refuses through its own copy of the
+     * control block. Stage-0 then saved its stale copy to persist the log
+     * head before the jump, writing the record straight back: it never
+     * cleared, every boot repeated the refusal, and request() returned
+     * EOS_ERR_BUSY for ever after. */
+    fill_stage1_pattern();
+    stage_good();
+    write_intent_for_good(EOS_BTLDR_REPLACE_PENDING);
+    eos_bootctl_t bctl;
+    load_bctl(&bctl);
+    bctl.replace_intent.version = 99;   /* a record stage-0 refuses */
+    ASSERT(eos_bootctl_save(&bctl) == EOS_OK);
+
+    ASSERT(run_stage0() == 1);          /* refused, old stage-1 boots */
+    ASSERT(g_ctx.stage1_write_called == 0);
+    load_bctl(&bctl);
+    ASSERT(bctl.replace_intent.magic != EOS_BTLDR_REPLACE_MAGIC);
+
+    /* So a new replacement can be requested. */
+    ASSERT(call_request(EOS_SLOT_RECOVERY) == EOS_OK);
+}
+
 int main(void)
 {
     printf("Bootloader replacement (ADR-022)\n\n");
@@ -1208,6 +1232,7 @@ int main(void)
     run_test_commit_counter_refuses_a_tampered_staged_image();
     run_test_bootctl_v1_copies_migrate_to_v2();
     run_test_stage0_main_runs_replacement_and_clears_the_record();
+    run_test_stage0_main_keeps_a_refused_record_cleared();
 
     printf("\n%d/%d passed\n", tests_passed, tests_run);
     return tests_passed == tests_run ? 0 : 1;
