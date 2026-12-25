@@ -31,9 +31,21 @@ except ImportError:
     print("Error: pyyaml is required. Install with: pip install pyyaml", file=sys.stderr)
     sys.exit(1)
 
+# sign_image.py sits next to this file; it owns the image header layout.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from sign_image import (  # noqa: E402
+    EOS_IMAGE_HDR_VERSION, EOS_IMG_MAGIC, HEADER_SIZE, verify_header,
+)
+
 
 CONFIGS_DIR = Path(__file__).resolve().parent.parent / "configs"
 FLASH_TOOLS_YAML = CONFIGS_DIR / "flash_tools.yaml"
+
+ELF_MAGIC = b"\x7fELF"
+
+# Limits eos_image_parse_header() (core/image_verify.c) puts on a header.
+MAX_HDR_SIZE = 4096
+MAX_IMAGE_SIZE = 16 * 1024 * 1024
 
 
 def load_board_configs() -> dict:
@@ -107,6 +119,62 @@ def resolve_image_path(image: str, board: str) -> str:
         if Path(candidate).exists():
             return candidate
     return image
+
+
+def _writes_bytes_as_given(config: dict) -> bool:
+    """True if the board's tool puts the file at a fixed place.
+
+    A template with an {address} or a {device}, and the SD card copy, all say
+    where the first byte goes. The rest (QEMU, GDB `load`, ...) may read the
+    load addresses out of an ELF themselves.
+    """
+    command = config.get("flash_command") or ""
+    return ("{address}" in command or "{device}" in command
+            or config.get("custom_handler") == "rpi4")
+
+
+def check_image(image: str, config: dict) -> str:
+    """Look at an image before it is flashed; return what it is.
+
+    Raises ValueError for a file that cannot be what it claims to be. The
+    bootloader itself is a raw binary with no eBoot header, and it is what
+    the CMake `flash` targets pass here, so a file without a header is not an
+    error: it is reported as unchecked.
+
+    Only the header is read. The payload hash and the signature are the
+    bootloader's to check.
+    """
+    with open(image, "rb") as f:
+        head = f.read(HEADER_SIZE)
+        size = f.seek(0, os.SEEK_END)
+
+    if size == 0:
+        raise ValueError("the file is empty")
+
+    if head.startswith(ELF_MAGIC):
+        if _writes_bytes_as_given(config):
+            raise ValueError(
+                "this is an ELF file, and this board is flashed with raw "
+                "bytes; convert it with objcopy -O binary")
+        return "ELF file"
+
+    has_magic = head[:4] == EOS_IMG_MAGIC.to_bytes(4, "little")
+    if not has_magic and Path(image).suffix.lower() != ".eimg":
+        return "raw binary, no eBoot header: contents not checked"
+
+    hdr = verify_header(head)
+    if not 1 <= hdr["hdr_version"] <= EOS_IMAGE_HDR_VERSION:
+        raise ValueError(f"unsupported header version {hdr['hdr_version']}")
+    if not HEADER_SIZE <= hdr["hdr_size"] <= MAX_HDR_SIZE:
+        raise ValueError(f"bad header size {hdr['hdr_size']}")
+    if not 1 <= hdr["image_size"] <= MAX_IMAGE_SIZE:
+        raise ValueError(f"bad payload size {hdr['image_size']}")
+    declared = hdr["hdr_size"] + hdr["image_size"]
+    if size < declared:
+        raise ValueError(
+            f"the file is truncated: its header declares {declared:,} bytes "
+            f"and it has {size:,}")
+    return "eBoot image, header OK (hash and signature not checked)"
 
 
 # ====================================================================
@@ -305,6 +373,15 @@ def cmd_flash(args):
         print(f"Error: image file not found: {image}", file=sys.stderr)
         sys.exit(1)
 
+    try:
+        print(f"Image check: {check_image(image, cfg)}")
+    except (OSError, ValueError) as exc:
+        if not args.force:
+            print(f"Error: refusing to flash {image}: {exc}", file=sys.stderr)
+            print("  Use --force to flash it as it is.", file=sys.stderr)
+            sys.exit(1)
+        print(f"Warning: {image}: {exc}; flashing anyway (--force)", file=sys.stderr)
+
     # Check tool availability
     tool_check = cfg.get("tool_check", "")
     if tool_check and not check_tool_installed(tool_check):
@@ -467,6 +544,7 @@ def main():
     flash_p.add_argument("--mount", "-m", default=None, help="SD card mount point (for RPi4)")
     flash_p.add_argument("--verify", action="store_true", help="Verify after flashing")
     flash_p.add_argument("--reset", action="store_true", help="Reset device after flashing")
+    flash_p.add_argument("--force", action="store_true", help="Flash the image even if it fails the pre-flash check")
     flash_p.add_argument("--dry-run", action="store_true", help="Print commands without executing")
 
     # -- erase --

@@ -1,0 +1,121 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 EoS Project
+
+"""Tests for the image check `eflash.py flash` makes before it writes (#249).
+
+flash handed whatever bytes sat at --image to the vendor tool: a truncated
+.eimg, an empty file, or an ELF where the board takes raw bytes.
+"""
+
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("yaml")
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO_ROOT / "tools"))
+import eflash  # noqa: E402
+
+RAW_BOARD = {"flash_command": "tool {image} {address}"}
+MAGIC = 0x454F5349
+
+
+def _image(magic=MAGIC, version=2, hdr_size=156, payload=64, present=None):
+    """An image whose header declares `payload` bytes and holds `present`."""
+    head = struct.pack("<IHHIIIII", magic, version, hdr_size, payload, 0, 0, 1, 0)
+    present = payload if present is None else present
+    return head.ljust(156, b"\0") + b"\xA5" * present
+
+
+def _write(tmp_path, name, data):
+    path = tmp_path / name
+    path.write_bytes(data)
+    return str(path)
+
+
+@pytest.mark.parametrize("name", ["app.eimg", "app.bin"])
+@pytest.mark.parametrize("version", [1, 2])
+def test_whole_image_passes(tmp_path, name, version):
+    path = _write(tmp_path, name, _image(version=version))
+    assert "header OK" in eflash.check_image(path, RAW_BOARD)
+
+
+def test_padding_after_the_payload_passes(tmp_path):
+    path = _write(tmp_path, "app.eimg", _image() + b"\xFF" * 100)
+    assert "header OK" in eflash.check_image(path, RAW_BOARD)
+
+
+@pytest.mark.parametrize("data, reason", [
+    (b"", "empty"),
+    (_image(present=63), "truncated"),
+    (_image()[:100], "truncated"),
+    (_image()[:20], "too small"),
+    (_image(version=0), "header version 0"),
+    (_image(version=3), "header version 3"),
+    (_image(hdr_size=155), "header size 155"),
+    (_image(hdr_size=4097), "header size 4097"),
+    (_image(payload=0), "payload size 0"),
+    (_image(payload=16 * 1024 * 1024 + 1, present=0), "payload size 16777217"),
+])
+@pytest.mark.parametrize("name", ["app.eimg", "app.bin"])
+def test_broken_image_is_refused_whatever_its_name(tmp_path, name, data, reason):
+    with pytest.raises(ValueError, match=f"(?i){reason}"):
+        eflash.check_image(_write(tmp_path, name, data), RAW_BOARD)
+
+
+def test_eimg_without_the_magic_is_refused(tmp_path):
+    path = _write(tmp_path, "APP.EIMG", _image(magic=0x12345678))
+    with pytest.raises(ValueError, match="Bad magic"):
+        eflash.check_image(path, RAW_BOARD)
+
+
+def test_bootloader_binary_passes_and_is_reported_as_unchecked(tmp_path):
+    path = _write(tmp_path, "eboot_firmware.bin", b"\x00\x00\x02\x20" * 16)
+    assert "not checked" in eflash.check_image(path, RAW_BOARD)
+
+
+def test_elf_is_refused_only_where_raw_bytes_are_written(tmp_path):
+    path = _write(tmp_path, "eboot_firmware.elf", b"\x7fELF" + b"\0" * 60)
+    refused, accepted = set(), set()
+    for name, cfg in eflash.load_board_configs().items():
+        try:
+            eflash.check_image(path, cfg)
+            accepted.add(name)
+        except ValueError:
+            refused.add(name)
+    assert {"stm32f4", "esp32", "x86", "x86_64_efi", "rpi4"} <= refused
+    assert {"qemu_arm64", "riscv64_virt", "frv", "h8300", "mn103"} <= accepted
+
+
+def _flash(image, *extra):
+    # rpi4 needs no vendor tool, so this runs on every host.
+    mount = Path(image).parent / "sd"
+    mount.mkdir(exist_ok=True)
+    proc = subprocess.run(
+        [sys.executable, str(REPO_ROOT / "tools" / "eflash.py"), "flash",
+         "--board", "rpi4", "--image", image, "--mount", str(mount), *extra],
+        capture_output=True, text=True, timeout=60)
+    return proc, mount / "eboot_firmware.bin"
+
+
+@pytest.mark.parametrize("extra", [(), ("--dry-run",)])
+def test_flash_writes_nothing_when_the_check_fails(tmp_path, extra):
+    image = _write(tmp_path, "app.eimg", _image(present=10))
+    proc, written = _flash(image, *extra)
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    assert "refusing to flash" in proc.stderr
+    assert "--force" in proc.stderr
+    assert "cp " not in proc.stdout
+    assert not written.exists()
+
+
+def test_force_flashes_it_and_says_so(tmp_path):
+    data = _image(present=10)
+    proc, written = _flash(_write(tmp_path, "app.eimg", data), "--force")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "truncated" in proc.stderr
+    assert written.read_bytes() == data
