@@ -98,6 +98,12 @@ target_link_libraries(eboot_test_runtime_svc PRIVATE eboot_core)
 add_test(NAME test_runtime_svc COMMAND eboot_test_runtime_svc)
 list(APPEND EBLDR_UNIT_TESTS test_runtime_svc)
 
+# --- test_fw_services: firmware services API (eos_fwsvc.h) ---
+add_executable(eboot_test_fw_services unit/test_fw_services.c)
+target_link_libraries(eboot_test_fw_services PRIVATE eboot_core)
+add_test(NAME test_fw_services COMMAND eboot_test_fw_services)
+list(APPEND EBLDR_UNIT_TESTS test_fw_services)
+
 # --- test_board_config: Declarative hardware config ---
 add_executable(eboot_test_board_config unit/test_board_config.c)
 target_link_libraries(eboot_test_board_config PRIVATE eboot_core)
