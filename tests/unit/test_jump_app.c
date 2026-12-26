@@ -358,6 +358,23 @@ TEST(test_jump_refuses_a_compressed_payload)
     check_payload_is_refused(EOS_IMG_FLAG_COMPRESSED, EOS_ERR_NOT_SUPPORTED);
 }
 
+/* The other flags describe a payload that runs as it is; eos_sign.py sets
+ * EOS_IMG_FLAG_SIGNED on every image it signs. */
+TEST(test_jump_takes_every_other_flag)
+{
+    eos_bootctl_t bctl;
+    eos_image_header_t *hdr = (eos_image_header_t *)&sim_flash[SIM_SLOT_A_ADDR];
+
+    build_slot_image(9);
+    hdr->flags |= EOS_IMG_FLAG_DEBUG | EOS_IMG_FLAG_RTOS |
+                  EOS_IMG_FLAG_LINUX | EOS_IMG_FLAG_SIGNED;
+    eos_bootctl_init_defaults(&bctl);
+    sim_counter = 5;
+
+    ASSERT(eboot_jump_to_app(&bctl, EOS_SLOT_A) == EOS_OK);
+    ASSERT(sim_jump_count == 1);
+}
+
 int main(void)
 {
     printf("Stage-1 jump_app (TLV anti-rollback)\n\n");
@@ -367,6 +384,7 @@ int main(void)
     run_test_jump_fails_before_teardown_without_jump_op();
     run_test_jump_refuses_an_encrypted_payload();
     run_test_jump_refuses_a_compressed_payload();
+    run_test_jump_takes_every_other_flag();
 
     printf("\n%d/%d passed\n", tests_passed, tests_run);
     return tests_passed == tests_run ? 0 : 1;
