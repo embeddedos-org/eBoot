@@ -108,10 +108,31 @@ def test_elf_is_refused_only_where_it_would_be_misplaced(tmp_path):
             accepted.add(name)
         except ValueError:
             refused.add(name)
-    assert {"stm32f4", "esp32", "x86", "x86_64_efi", "rpi4"} <= refused
+    assert {"stm32f4", "esp32", "imx8m", "x86", "x86_64_efi", "rpi4"} <= refused
     # No address, or address 0: the ELF's own load addresses stand.
     assert {"qemu_arm64", "riscv64_virt", "frv", "h8300", "mn103",
             "samd51", "m68k"} <= accepted
+
+
+@pytest.mark.parametrize("board", ["esp32", "imx8m"])
+def test_elf_is_refused_at_address_0_by_a_tool_that_writes_it_as_it_is(
+        tmp_path, board):
+    path = _write(tmp_path, "a.elf", b"\x7fELF" + b"\0" * 60)
+    with pytest.raises(ValueError, match="objcopy"):
+        eflash.check_image(path, eflash.load_board_configs()[board], "0x0")
+
+
+def test_a_bad_address_is_reported_as_the_address(tmp_path):
+    path = _write(tmp_path, "a.elf", b"\x7fELF" + b"\0" * 60)
+    with pytest.raises(ValueError, match="flash address '08000000'"):
+        eflash.check_image(path, RAW_BOARD, "08000000")
+
+
+@pytest.mark.parametrize("name", ["app.eimg", "app.bin"])
+def test_a_file_shorter_than_the_header_is_refused(tmp_path, name):
+    path = _write(tmp_path, name, _image()[:100])
+    with pytest.raises(ValueError, match="inside its header"):
+        eflash.check_image(path, RAW_BOARD)
 
 
 def test_an_elf_named_eimg_is_refused_on_every_board(tmp_path):

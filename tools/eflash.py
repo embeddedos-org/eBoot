@@ -43,6 +43,8 @@ CONFIGS_DIR = Path(__file__).resolve().parent.parent / "configs"
 FLASH_TOOLS_YAML = CONFIGS_DIR / "flash_tools.yaml"
 
 ELF_MAGIC = b"\x7fELF"
+# Tools that write the file's bytes as they are, whatever address they get.
+RAW_WRITERS = ("esptool", "uuu")
 
 # Limits eos_image_parse_header() (core/image_verify.c) puts on a header.
 MAX_HDR_SIZE = 4096
@@ -128,15 +130,22 @@ def resolve_image_path(image: str, board: str) -> str:
 def _elf_would_be_misplaced(config: dict, address: str) -> bool:
     """True if an ELF file cannot end up where this board needs it.
 
-    dd, and the SD card copy, write the file as it is. A tool given an
-    address either writes the file there as it is (esptool) or adds the
-    address to the ones the ELF already carries (OpenOCD); only address 0
-    leaves those alone. The rest (QEMU, GDB `load`, ...) are given no address.
+    dd, the SD card copy and RAW_WRITERS write the file as it is, at any
+    address. OpenOCD adds the address it is given to the ones the ELF already
+    carries; only address 0 leaves those alone. The rest (QEMU, GDB `load`,
+    ...) are given no address.
     """
     command = config.get("flash_command") or ""
-    if "{device}" in command or config.get("custom_handler") == "rpi4":
+    if ("{device}" in command or config.get("custom_handler") == "rpi4"
+            or config.get("tool") in RAW_WRITERS):
         return True
-    return "{address}" in command and int(address or "0", 0) != 0
+    if "{address}" not in command:
+        return False
+    try:
+        return int(address or "0", 0) != 0
+    except ValueError:
+        raise ValueError(f"the flash address {address!r} is not a number; "
+                         "write a hex address as 0x...") from None
 
 
 def check_image(image: str, config: dict, address: str = "") -> str:

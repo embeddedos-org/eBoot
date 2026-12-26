@@ -87,7 +87,7 @@ Before anything is written, `flash` looks at the start of the image (also with `
 |----------|--------------|
 | is empty | refused |
 | has the eBoot image magic, or is named `.eimg` | its header must be one the bootloader accepts (version, sizes, entry address) and the file must hold every byte the header declares, TLV area included; otherwise refused |
-| is an ELF not named `.eimg`, on a board flashed to a disk, to an SD card, or at an address other than 0 | refused; convert it with `objcopy -O binary` |
+| is an ELF not named `.eimg`, on a board flashed to a disk, to an SD card, by `esptool` or `uuu`, or at an address other than 0 | refused; convert it with `objcopy -O binary` |
 | is an ELF not named `.eimg`, on any other board (QEMU, GDB, address 0, ...) | flashed |
 | is anything else, such as `eboot_firmware.bin` | flashed, and reported as not checked: the bootloader itself carries no header |
 
