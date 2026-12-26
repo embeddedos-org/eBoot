@@ -54,6 +54,13 @@ int eboot_jump_to_app(eos_bootctl_t *bctl, eos_slot_t slot)
         return rc;
     }
 
+    /* An encrypted or compressed payload cannot run as it is stored (#441). */
+    rc = eos_image_check_runnable(&hdr);
+    if (rc != EOS_OK) {
+        eos_boot_log_append(EOS_LOG_IMAGE_INVALID, slot, rc);
+        return rc;
+    }
+
     /* Persistent floor from the device monotonic counter. The value compared
      * here is the authenticated EOS_TLV_MIN_SEC_VER, not image_version:
      * firmware versions and OTP security counters are different scales, and

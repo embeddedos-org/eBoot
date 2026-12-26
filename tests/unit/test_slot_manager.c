@@ -16,11 +16,14 @@
  */
 
 #include "eos_slot_manager.h"
+#include "eos_bootctl.h"
 #include "eos_image.h"
 #include "eos_hal.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+extern int eos_boot_policy_select(eos_bootctl_t *bctl, eos_slot_t *selected);
 
 #define SLOT_A_ADDR 0x10000u
 #define SLOT_B_ADDR 0x30000u
@@ -109,6 +112,7 @@ static int      parse_result[2];
 static int      integrity_result[2];
 static int      signature_result[2];
 static uint32_t slot_version[2];
+static uint32_t slot_flags[2];
 
 /** Map a flash address back to the slot that starts there, or -1. */
 static int slot_index(uint32_t addr)
@@ -133,6 +137,7 @@ int eos_image_parse_header(uint32_t addr, eos_image_header_t *out)
     memset(out, 0, sizeof(*out));
     out->magic = EOS_IMG_MAGIC;
     out->image_version = slot_version[slot];
+    out->flags = slot_flags[slot];
     out->tlv_hash[0] = (uint8_t)slot;
     return EOS_OK;
 }
@@ -165,6 +170,7 @@ static int tests_passed = 0;
             integrity_result[i] = EOS_OK; \
             signature_result[i] = EOS_OK; \
             slot_version[i] = 0; \
+            slot_flags[i] = 0; \
         } \
         erase_result = EOS_OK; \
         erased_addr = 0; \
@@ -237,6 +243,34 @@ TEST(test_verification_failures_are_invalid)
     ASSERT(eos_slot_get_state(EOS_SLOT_A) == EOS_SLOT_STATE_INVALID);
     ASSERT(eos_slot_get_state(EOS_SLOT_B) == EOS_SLOT_STATE_INVALID);
     ASSERT(eos_slot_get_header(EOS_SLOT_A, NULL) == EOS_ERR_INVALID);
+}
+
+/* Nothing decrypts or decompresses a payload (#441). The slot has to be
+ * invalid at the scan, not only refused at the jump: a refused jump goes to
+ * recovery, while an invalid slot lets the policy boot the other one. */
+TEST(test_payload_that_cannot_run_falls_back_to_the_other_slot)
+{
+    static const uint32_t flags[] = {
+        EOS_IMG_FLAG_ENCRYPTED, EOS_IMG_FLAG_COMPRESSED
+    };
+
+    make_valid(EOS_SLOT_A, EOS_VERSION_MAKE(2, 0, 0));
+    make_valid(EOS_SLOT_B, EOS_VERSION_MAKE(1, 0, 0));
+
+    for (size_t i = 0; i < sizeof(flags) / sizeof(flags[0]); i++) {
+        eos_bootctl_t bctl;
+        eos_slot_t selected = EOS_SLOT_NONE;
+
+        slot_flags[EOS_SLOT_A] = EOS_IMG_FLAG_HASH_SHA256 | flags[i];
+        slot_flags[EOS_SLOT_B] = EOS_IMG_FLAG_HASH_SHA256;
+        ASSERT(eos_slot_scan_all() == 1);
+        ASSERT(eos_slot_get_state(EOS_SLOT_A) == EOS_SLOT_STATE_INVALID);
+
+        eos_bootctl_init_defaults(&bctl);
+        ASSERT(bctl.active_slot == EOS_SLOT_A);
+        ASSERT(eos_boot_policy_select(&bctl, &selected) == EOS_OK);
+        ASSERT(selected == EOS_SLOT_B);
+    }
 }
 
 TEST(test_invalid_slot_is_rejected)
@@ -334,6 +368,7 @@ int main(void)
     run_test_scan_one_valid_slot();
     run_test_scan_two_valid_slots();
     run_test_verification_failures_are_invalid();
+    run_test_payload_that_cannot_run_falls_back_to_the_other_slot();
     run_test_invalid_slot_is_rejected();
     run_test_erase_updates_state_only_on_success();
     run_test_boot_attempts_drive_rollback();

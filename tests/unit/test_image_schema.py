@@ -138,6 +138,7 @@ def test_handoff_gates_match_jump_app_order():
     text = HANDOFF.read_text(encoding="utf-8")
     # §2 gate headings, in the order the document lists them.
     gates = ["Slot address", "Parse", "Fit", "Integrity", "Signature",
+             "Payload form",
              "Anti-rollback", "Jump-op pre-flight", "Stage", "Bookkeeping",
              "Watchdog", "MPU lockdown"]
     positions = [text.index("**%s**" % gate) for gate in gates]
@@ -147,7 +148,8 @@ def test_handoff_gates_match_jump_app_order():
     # The same gates' calls, in the same order, in stage1/jump_app.c.
     calls = ["eos_hal_slot_addr", "eos_image_parse_header",
              "eos_image_fits_slot", "eos_image_verify_integrity",
-             "eos_image_verify_signature", "eos_rollback_read_image_counter",
+             "eos_image_verify_signature", "eos_image_check_runnable",
+             "eos_rollback_read_image_counter",
              "eos_rollback_verify", "eos_hal_has_jump", "eos_rollback_stage",
              "eos_bootctl_increment_attempts", "eos_bootctl_save",
              "eos_hal_watchdog_feed", "eos_mpu_init", "eos_mpu_set_default",

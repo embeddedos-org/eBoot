@@ -97,6 +97,7 @@ static int      parse_result;
 static int      integrity_result;
 static int      signature_result;
 static uint32_t image_entry_addr;
+static uint32_t image_flags;
 
 int eos_image_parse_header(uint32_t addr, eos_image_header_t *out)
 {
@@ -106,6 +107,7 @@ int eos_image_parse_header(uint32_t addr, eos_image_header_t *out)
     memset(out, 0, sizeof(*out));
     out->magic      = EOS_IMG_MAGIC;
     out->entry_addr = image_entry_addr;
+    out->flags      = image_flags;
     return EOS_OK;
 }
 
@@ -130,6 +132,7 @@ static void mc_setup(void)
     integrity_result = EOS_OK;
     signature_result = EOS_OK;
     image_entry_addr = AMP_IMAGE_ENTRY;
+    image_flags      = EOS_IMG_FLAG_HASH_SHA256;
     eos_hal_init(&sim_board_ops);
     eos_multicore_init(&mock_mc_ops);
 }
@@ -299,6 +302,17 @@ TEST(test_amp_refuses_a_failed_integrity_check)
     ASSERT(mock_start_count == 0);
 }
 
+TEST(test_amp_refuses_a_payload_that_cannot_run)
+{
+    mc_setup();
+    eos_core_config_t cfg = amp_cfg();
+    image_flags = EOS_IMG_FLAG_HASH_SHA256 | EOS_IMG_FLAG_ENCRYPTED;
+    ASSERT(eos_multicore_start(&cfg) == EOS_ERR_DECRYPT);
+    image_flags = EOS_IMG_FLAG_HASH_SHA256 | EOS_IMG_FLAG_COMPRESSED;
+    ASSERT(eos_multicore_start(&cfg) == EOS_ERR_NOT_SUPPORTED);
+    ASSERT(mock_start_count == 0);
+}
+
 /* A verified image the core then does not branch into is verification
  * theatre, so a config whose entry_addr is not the signed header's is
  * refused. eos_multicore_start_amp() always agrees with the header. */
@@ -339,6 +353,7 @@ int main(void)
     run_test_amp_starts_a_verified_image();
     run_test_amp_refuses_a_failed_signature();
     run_test_amp_refuses_a_failed_integrity_check();
+    run_test_amp_refuses_a_payload_that_cannot_run();
     run_test_amp_refuses_an_entry_addr_the_image_does_not_name();
     run_test_amp_wrapper_refuses_a_failed_signature();
 

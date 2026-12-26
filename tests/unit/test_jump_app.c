@@ -13,6 +13,7 @@
  */
 
 #include "eos_bootctl.h"
+#include "eos_boot_log.h"
 #include "eos_image.h"
 #include "eos_image_tlv.h"
 #include "eos_crypto_boot.h"
@@ -320,6 +321,43 @@ TEST(test_jump_fails_before_teardown_without_jump_op)
     ASSERT(sim_counter == 5);
 }
 
+/* Refused with nothing spent: no jump, no teardown, no boot attempt, no
+ * staged counter, and the reason in the boot log. */
+static void check_payload_is_refused(uint32_t flag, int expected)
+{
+    eos_bootctl_t bctl;
+    eos_boot_log_entry_t entry;
+    eos_image_header_t *hdr = (eos_image_header_t *)&sim_flash[SIM_SLOT_A_ADDR];
+
+    build_slot_image(9);
+    hdr->flags |= flag;
+    eos_bootctl_init_defaults(&bctl);
+    eos_boot_log_init(0);
+    sim_counter = 5;
+
+    ASSERT(eboot_jump_to_app(&bctl, EOS_SLOT_A) == expected);
+    ASSERT(sim_jump_count == 0);
+    ASSERT(bctl.boot_attempts == 0);
+    ASSERT(eos_boot_log_get_head() == 1);
+    ASSERT(eos_boot_log_read(0, &entry) == EOS_OK);
+    ASSERT(entry.event == EOS_LOG_IMAGE_INVALID);
+    ASSERT(entry.slot == EOS_SLOT_A);
+    ASSERT(entry.detail == (uint32_t)expected);
+
+    ASSERT(eos_rollback_commit() == EOS_OK);
+    ASSERT(sim_counter == 5);
+}
+
+TEST(test_jump_refuses_an_encrypted_payload)
+{
+    check_payload_is_refused(EOS_IMG_FLAG_ENCRYPTED, EOS_ERR_DECRYPT);
+}
+
+TEST(test_jump_refuses_a_compressed_payload)
+{
+    check_payload_is_refused(EOS_IMG_FLAG_COMPRESSED, EOS_ERR_NOT_SUPPORTED);
+}
+
 int main(void)
 {
     printf("Stage-1 jump_app (TLV anti-rollback)\n\n");
@@ -327,6 +365,8 @@ int main(void)
     run_test_jump_rejects_tlv_counter_below_hw_floor();
     run_test_jump_stages_tlv_counter_above_floor();
     run_test_jump_fails_before_teardown_without_jump_op();
+    run_test_jump_refuses_an_encrypted_payload();
+    run_test_jump_refuses_a_compressed_payload();
 
     printf("\n%d/%d passed\n", tests_passed, tests_run);
     return tests_passed == tests_run ? 0 : 1;

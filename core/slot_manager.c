@@ -70,6 +70,14 @@ static int verify_slot(eos_slot_t slot)
         return rc;
     }
 
+    /* A slot the jump would refuse must not be selected: the boot policy
+     * falls back to the other slot only from here, not from a failed jump. */
+    rc = eos_image_check_runnable(&si->header);
+    if (rc != EOS_OK) {
+        si->state = EOS_SLOT_STATE_INVALID;
+        return rc;
+    }
+
     si->header_valid = true;
     si->state = EOS_SLOT_STATE_VALID;
     return EOS_OK;
