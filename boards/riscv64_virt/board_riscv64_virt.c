@@ -39,7 +39,10 @@
 #define UART_DLL    (*(volatile uint8_t *)(VIRT_UART0_BASE + 0x00))
 #define UART_DLM    (*(volatile uint8_t *)(VIRT_UART0_BASE + 0x01))
 
-static volatile uint32_t tick_ms = 0;
+/* The "time" CSR counts at 10 MHz on this machine */
+#define VIRT_TICKS_PER_MS   10000U
+
+static uint32_t rv64_get_tick_ms(void);
 
 /* ---- Flash (memory-mapped on QEMU virt) ---- */
 
@@ -89,11 +92,11 @@ static int rv64_uart_send(const void *buf, size_t len)
 static int rv64_uart_recv(void *buf, size_t len, uint32_t timeout_ms)
 {
     uint8_t *p = (uint8_t *)buf;
-    uint32_t start = tick_ms;
+    uint32_t start = rv64_get_tick_ms();
 
     for (size_t i = 0; i < len; i++) {
         while (!(UART_LSR & 0x01)) {  /* Wait data ready */
-            if ((tick_ms - start) >= timeout_ms) return EOS_ERR_TIMEOUT;
+            if ((rv64_get_tick_ms() - start) >= timeout_ms) return EOS_ERR_TIMEOUT;
         }
         p[i] = UART_RBR;
     }
@@ -133,8 +136,13 @@ static void rv64_jump(uint32_t vector_addr)
 
 static uint32_t rv64_get_tick_ms(void)
 {
-    /* Read RISC-V mtime register via memory-mapped CLINT */
-    return tick_ms;
+    /* rdtime works in M-mode and under OpenSBI, which does not let the code
+     * above it read mtime in the CLINT. */
+    uint64_t time = 0;
+#if defined(__riscv)
+    __asm volatile ("rdtime %0" : "=r"(time));
+#endif
+    return (uint32_t)(time / VIRT_TICKS_PER_MS);
 }
 
 /* ---- Interrupt control ---- */
