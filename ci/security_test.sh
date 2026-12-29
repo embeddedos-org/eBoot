@@ -35,6 +35,7 @@ ctest --output-on-failure --timeout 120
 # ---- Step 3: Fuzz each target for 60 seconds ----
 FUZZ_TARGETS=(
     fuzz_image_verify
+    fuzz_image_tlv
     fuzz_recovery_protocol
     fuzz_fw_update
     fuzz_crypto
