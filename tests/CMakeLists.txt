@@ -186,6 +186,12 @@ target_link_libraries(eboot_test_tlv_auth PRIVATE eboot_core)
 add_test(NAME test_tlv_auth COMMAND eboot_test_tlv_auth)
 list(APPEND EBLDR_UNIT_TESTS test_tlv_auth)
 
+# --- test_mpu_access: MPU access values are checked when added and when printed ---
+add_executable(eboot_test_mpu_access unit/test_mpu_access.c)
+target_link_libraries(eboot_test_mpu_access PRIVATE eboot_hal)
+add_test(NAME test_mpu_access COMMAND eboot_test_mpu_access)
+list(APPEND EBLDR_UNIT_TESTS test_mpu_access)
+
 # --- test_storage: Unified storage abstraction ---
 add_executable(eboot_test_storage unit/test_storage.c)
 target_link_libraries(eboot_test_storage PRIVATE eboot_core)

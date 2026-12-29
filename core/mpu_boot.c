@@ -24,6 +24,9 @@ int eos_mpu_init(eos_mpu_ctx_t *ctx)
 int eos_mpu_add_region(eos_mpu_ctx_t *ctx, uint32_t base, uint32_t size,
                        eos_mpu_access_t access, bool exec, bool cache)
 {
+    /* access goes into the 3-bit AP field as it is; 4 is reserved there. */
+    if ((unsigned)access > EOS_MPU_FULL_RO || (unsigned)access == 4) return -1;
+
     if (!ctx || ctx->count >= EOS_MPU_MAX_REGIONS) return -1;
     if (ctx->count >= ctx->hw_regions) return -1;
 
@@ -207,7 +210,8 @@ void eos_mpu_dump(const eos_mpu_ctx_t *ctx)
         const eos_mpu_region_t *r = &ctx->regions[i];
         printf("  [%d] 0x%08x +0x%x %s %s%s%s\n",
                i, r->base_addr, r->size,
-               access_str[r->access],
+               (unsigned)r->access < sizeof(access_str) / sizeof(access_str[0])
+                   ? access_str[r->access] : "UNKNOWN",
                r->executable ? "X" : "-",
                r->cacheable ? "C" : "-",
                r->enabled ? "" : " (disabled)");
