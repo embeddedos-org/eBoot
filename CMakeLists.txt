@@ -219,6 +219,8 @@ add_library(eboot_core STATIC
 )
 target_include_directories(eboot_core PUBLIC ${EBLDR_INCLUDE_DIR})
 target_link_libraries(eboot_core PUBLIC eboot_hal)
+set_source_files_properties(core/boot_menu.c PROPERTIES
+    COMPILE_DEFINITIONS "EBOOT_VERSION_STRING=\"${PROJECT_VERSION}\"")
 if(EBLDR_PRODUCTION_KEY_SOURCE)
     # The generated ebldr_production_key[] and the switch that makes
     # core/keystore.c use it instead of the development key.
