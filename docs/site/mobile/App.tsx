@@ -6,7 +6,7 @@ export default function App() {
     <ScrollView style={styles.container}>
       <View style={styles.header}>
         <Text style={styles.title}>eBoot Companion App</Text>
-        <Text style={styles.subtitle}>Production Ready v3.0.1</Text>
+        <Text style={styles.subtitle}>Design mock-up: not a working app</Text>
       </View>
       <View style={styles.card}>
         <Text style={styles.cardTitle}>📡 GPS Location Tracking</Text>
@@ -17,9 +17,9 @@ export default function App() {
       <View style={styles.card}>
         <Text style={styles.cardTitle}>🔌 Bluetooth BLE Console</Text>
         <Text style={styles.cardText}>
-          Connect directly to eBoot OTA interfaces to monitor device boot sequence and upload signed firmware.
+          Idea only: eBoot has no Bluetooth interface. The button below does nothing.
         </Text>
-        <TouchableOpacity style={styles.button}>
+        <TouchableOpacity style={styles.button} disabled>
           <Text style={styles.buttonText}>Scan BLE Devices</Text>
         </TouchableOpacity>
       </View>
@@ -66,7 +66,7 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   button: {
-    backgroundColor: '#238636',
+    backgroundColor: '#30363d',
     borderRadius: 6,
     padding: 10,
     marginTop: 12,
