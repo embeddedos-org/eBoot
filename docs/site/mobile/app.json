@@ -13,10 +13,7 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "org.embeddedos.eboot.companion",
-      "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "eBoot Companion uses GPS coordinates to negotiate localized secure firmware updates and CDN mirrors."
-      }
+      "bundleIdentifier": "org.embeddedos.eboot.companion"
     },
     "android": {
       "adaptiveIcon": {
@@ -25,8 +22,6 @@
       },
       "package": "org.embeddedos.eboot.companion",
       "permissions": [
-        "ACCESS_COARSE_LOCATION",
-        "ACCESS_FINE_LOCATION",
         "BLUETOOTH",
         "BLUETOOTH_ADMIN",
         "BLUETOOTH_SCAN",
