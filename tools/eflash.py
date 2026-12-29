@@ -73,6 +73,33 @@ def run_command(cmd: str, dry_run: bool = False) -> int:
     return result.returncode
 
 
+def default_port(config: dict):
+    """The board's default serial port on this platform, or None.
+
+    Read from the `port` entry of the board's extra_args in flash_tools.yaml.
+    """
+    key = {
+        "Linux": "default_linux",
+        "Darwin": "default_macos",
+        "Windows": "default_windows",
+    }.get(platform.system())
+    for extra in config.get("extra_args") or []:
+        if extra.get("name") == "port":
+            return extra.get(key)
+    return None
+
+
+def require_default_port(config: dict) -> str:
+    """default_port(), exiting 1 when the board has none on this platform."""
+    port = default_port(config)
+    if not port:
+        print("Error: --port is required for this board on this platform",
+              file=sys.stderr)
+        sys.exit(1)
+    print(f"  No --port specified, using default: {port}")
+    return port
+
+
 def detect_board_from_build():
     """Try to auto-detect board from CMakeCache.txt in build/."""
     cache_paths = [
@@ -340,9 +367,7 @@ def cmd_flash(args):
     port = getattr(args, "port", None)
     device = getattr(args, "device", None)
     if not port and any("{port}" in t for t in templates):
-        system = platform.system()
-        port = "/dev/ttyUSB0" if system == "Linux" else "COM3"
-        print(f"  No --port specified, using default: {port}")
+        port = require_default_port(cfg)
     if not device and any("{device}" in t for t in templates):
         print("Error: --device is required for this board", file=sys.stderr)
         sys.exit(1)
@@ -406,11 +431,8 @@ def cmd_erase(args):
 
     # Handle extra args
     port = getattr(args, "port", None)
-    if port:
-        erase_cmd = erase_cmd.replace("{port}", port)
-    elif "{port}" in erase_cmd:
-        default_port = "/dev/ttyUSB0" if platform.system() == "Linux" else "COM3"
-        erase_cmd = erase_cmd.replace("{port}", default_port)
+    if "{port}" in erase_cmd:
+        erase_cmd = erase_cmd.replace("{port}", port or require_default_port(cfg))
 
     if not args.yes:
         print(f"WARNING: This will erase flash on {args.board}.")

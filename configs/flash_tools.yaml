@@ -4,7 +4,7 @@
 # flash_tools.yaml — Board-to-Flash-Tool Mapping for eFlash
 #
 # Each board entry defines the vendor flash tool, commands, and setup hints.
-# Template variables: {image}, {address}, {board}, {build_dir}
+# Template variables: {image}, {address}, {board}, {port}, {device}
 
 boards:
 
@@ -236,7 +236,7 @@ boards:
     reset_command: >-
       esptool.py --chip esp32 --port {port} run
     install_hint: "pip install esptool"
-    notes: "Connect via USB. Hold BOOT button during flash if auto-reset fails. Default port: /dev/ttyUSB0 (Linux), COM3 (Windows)."
+    notes: "Connect via USB. Hold BOOT button during flash if auto-reset fails. Default port: /dev/ttyUSB0 (Linux), /dev/cu.usbserial-0001 (macOS), COM3 (Windows)."
     extra_args:
       - name: port
         flag: "--port"
