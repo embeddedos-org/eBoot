@@ -15,7 +15,7 @@
 #define ALPHA_FLASH_BASE            0x00000000
 #define ALPHA_FLASH_SIZE            (4*1024*1024)
 #define ALPHA_RAM_BASE              0x00000000
-#define ALPHA_RAM_SIZE              (32768UL*1024*1024)
+#define ALPHA_RAM_SIZE              (32768ULL*1024*1024)
 
 #define ALPHA_SLOT_A_ADDR           (ALPHA_FLASH_BASE + 0x20000)
 #define ALPHA_SLOT_A_SIZE           (ALPHA_FLASH_SIZE / 3)

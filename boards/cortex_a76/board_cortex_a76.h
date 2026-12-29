@@ -15,7 +15,7 @@
 #define CORTEX_A76_FLASH_BASE            0x00000000
 #define CORTEX_A76_FLASH_SIZE            (4*1024*1024)
 #define CORTEX_A76_RAM_BASE              0x00200000
-#define CORTEX_A76_RAM_SIZE              (8192UL*1024*1024)
+#define CORTEX_A76_RAM_SIZE              (8192ULL*1024*1024)
 
 #define CORTEX_A76_SLOT_A_ADDR           (CORTEX_A76_FLASH_BASE + 0x20000)
 #define CORTEX_A76_SLOT_A_SIZE           (CORTEX_A76_FLASH_SIZE / 3)

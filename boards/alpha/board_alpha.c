@@ -14,7 +14,7 @@
 #define ALPHA_FLASH_BASE    0x00000000
 #define ALPHA_FLASH_SIZE    (4*1024*1024)
 #define ALPHA_RAM_BASE      0x00000000
-#define ALPHA_RAM_SIZE      (32768UL*1024*1024)
+#define ALPHA_RAM_SIZE      (32768ULL*1024*1024)
 #define ALPHA_SLOT_A        (ALPHA_FLASH_BASE + 0x20000)
 #define ALPHA_SLOT_B        (ALPHA_FLASH_BASE + ALPHA_FLASH_SIZE / 3 + 0x20000)
 #define ALPHA_RECOVERY      (ALPHA_FLASH_BASE + 2 * ALPHA_FLASH_SIZE / 3)
@@ -53,7 +53,7 @@ void board_alpha_init_device_table(eos_device_table_t *table)
 
     eos_mem_region_t ram_region = {
         .base = ALPHA_RAM_BASE,
-        .size = ALPHA_RAM_SIZE,
+        .size = eos_mem_region_fit(ALPHA_RAM_BASE, ALPHA_RAM_SIZE),
         .type = EOS_MEM_USABLE,
         .attributes = 0,
     };

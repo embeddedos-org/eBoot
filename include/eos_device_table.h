@@ -37,6 +37,18 @@ typedef struct {
     uint32_t attributes;
 } eos_mem_region_t;
 
+/**
+ * Size field for a region of `bytes` at `base`. A region is 32-bit, so memory
+ * at 4 GiB and above cannot be described: a longer region is cut to end at the
+ * last 4 KiB boundary below 4 GiB, which keeps base + size within 32 bits.
+ */
+static inline uint32_t eos_mem_region_fit(uint32_t base, uint64_t bytes)
+{
+    const uint32_t limit = 0xFFFFF000u;
+    uint32_t room = base < limit ? limit - base : 0;
+    return bytes < room ? (uint32_t)bytes : room;
+}
+
 typedef enum {
     EOS_PERIPH_UART  = 0,
     EOS_PERIPH_SPI   = 1,

@@ -15,7 +15,7 @@
 #define MIPS64_FLASH_BASE            0x00000000
 #define MIPS64_FLASH_SIZE            (4*1024*1024)
 #define MIPS64_RAM_BASE              0x00000000
-#define MIPS64_RAM_SIZE              (4096UL*1024*1024)
+#define MIPS64_RAM_SIZE              (4096ULL*1024*1024)
 
 #define MIPS64_SLOT_A_ADDR           (MIPS64_FLASH_BASE + 0x20000)
 #define MIPS64_SLOT_A_SIZE           (MIPS64_FLASH_SIZE / 3)

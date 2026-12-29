@@ -14,7 +14,7 @@
 #define MIPS64_FLASH_BASE    0x00000000
 #define MIPS64_FLASH_SIZE    (4*1024*1024)
 #define MIPS64_RAM_BASE      0x00000000
-#define MIPS64_RAM_SIZE      (4096UL*1024*1024)
+#define MIPS64_RAM_SIZE      (4096ULL*1024*1024)
 #define MIPS64_SLOT_A        (MIPS64_FLASH_BASE + 0x20000)
 #define MIPS64_SLOT_B        (MIPS64_FLASH_BASE + MIPS64_FLASH_SIZE / 3 + 0x20000)
 #define MIPS64_RECOVERY      (MIPS64_FLASH_BASE + 2 * MIPS64_FLASH_SIZE / 3)
@@ -53,7 +53,7 @@ void board_mips64_init_device_table(eos_device_table_t *table)
 
     eos_mem_region_t ram_region = {
         .base = MIPS64_RAM_BASE,
-        .size = MIPS64_RAM_SIZE,
+        .size = eos_mem_region_fit(MIPS64_RAM_BASE, MIPS64_RAM_SIZE),
         .type = EOS_MEM_USABLE,
         .attributes = 0,
     };

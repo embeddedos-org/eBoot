@@ -15,7 +15,7 @@
 #define IA64_FLASH_BASE            0x00000000
 #define IA64_FLASH_SIZE            (4*1024*1024)
 #define IA64_RAM_BASE              0x00000000
-#define IA64_RAM_SIZE              (524288UL*1024*1024)
+#define IA64_RAM_SIZE              (524288ULL*1024*1024)
 
 #define IA64_SLOT_A_ADDR           (IA64_FLASH_BASE + 0x20000)
 #define IA64_SLOT_A_SIZE           (IA64_FLASH_SIZE / 3)

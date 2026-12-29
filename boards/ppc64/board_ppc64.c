@@ -14,7 +14,7 @@
 #define PPC64_FLASH_BASE    0x00000000
 #define PPC64_FLASH_SIZE    (4*1024*1024)
 #define PPC64_RAM_BASE      0x00000000
-#define PPC64_RAM_SIZE      (65536UL*1024*1024)
+#define PPC64_RAM_SIZE      (65536ULL*1024*1024)
 #define PPC64_SLOT_A        (PPC64_FLASH_BASE + 0x20000)
 #define PPC64_SLOT_B        (PPC64_FLASH_BASE + PPC64_FLASH_SIZE / 3 + 0x20000)
 #define PPC64_RECOVERY      (PPC64_FLASH_BASE + 2 * PPC64_FLASH_SIZE / 3)
@@ -53,7 +53,7 @@ void board_ppc64_init_device_table(eos_device_table_t *table)
 
     eos_mem_region_t ram_region = {
         .base = PPC64_RAM_BASE,
-        .size = PPC64_RAM_SIZE,
+        .size = eos_mem_region_fit(PPC64_RAM_BASE, PPC64_RAM_SIZE),
         .type = EOS_MEM_USABLE,
         .attributes = 0,
     };

@@ -15,7 +15,7 @@
 #define PPC64_FLASH_BASE            0x00000000
 #define PPC64_FLASH_SIZE            (4*1024*1024)
 #define PPC64_RAM_BASE              0x00000000
-#define PPC64_RAM_SIZE              (65536UL*1024*1024)
+#define PPC64_RAM_SIZE              (65536ULL*1024*1024)
 
 #define PPC64_SLOT_A_ADDR           (PPC64_FLASH_BASE + 0x20000)
 #define PPC64_SLOT_A_SIZE           (PPC64_FLASH_SIZE / 3)

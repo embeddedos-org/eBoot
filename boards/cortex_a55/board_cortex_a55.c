@@ -14,7 +14,7 @@
 #define CORTEX_A55_FLASH_BASE    0x00000000
 #define CORTEX_A55_FLASH_SIZE    (4*1024*1024)
 #define CORTEX_A55_RAM_BASE      0x00200000
-#define CORTEX_A55_RAM_SIZE      (4096UL*1024*1024)
+#define CORTEX_A55_RAM_SIZE      (4096ULL*1024*1024)
 #define CORTEX_A55_SLOT_A        (CORTEX_A55_FLASH_BASE + 0x20000)
 #define CORTEX_A55_SLOT_B        (CORTEX_A55_FLASH_BASE + CORTEX_A55_FLASH_SIZE / 3 + 0x20000)
 #define CORTEX_A55_RECOVERY      (CORTEX_A55_FLASH_BASE + 2 * CORTEX_A55_FLASH_SIZE / 3)
@@ -53,7 +53,7 @@ void board_cortex_a55_init_device_table(eos_device_table_t *table)
 
     eos_mem_region_t ram_region = {
         .base = CORTEX_A55_RAM_BASE,
-        .size = CORTEX_A55_RAM_SIZE,
+        .size = eos_mem_region_fit(CORTEX_A55_RAM_BASE, CORTEX_A55_RAM_SIZE),
         .type = EOS_MEM_USABLE,
         .attributes = 0,
     };

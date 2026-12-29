@@ -15,7 +15,7 @@
 #define PARISC_FLASH_BASE            0x00000000
 #define PARISC_FLASH_SIZE            (4*1024*1024)
 #define PARISC_RAM_BASE              0x00000000
-#define PARISC_RAM_SIZE              (4096UL*1024*1024)
+#define PARISC_RAM_SIZE              (4096ULL*1024*1024)
 
 #define PARISC_SLOT_A_ADDR           (PARISC_FLASH_BASE + 0x20000)
 #define PARISC_SLOT_A_SIZE           (PARISC_FLASH_SIZE / 3)

@@ -14,7 +14,7 @@
 #define S390_FLASH_BASE    0x00000000
 #define S390_FLASH_SIZE    (4*1024*1024)
 #define S390_RAM_BASE      0x00000000
-#define S390_RAM_SIZE      (524288UL*1024*1024)
+#define S390_RAM_SIZE      (524288ULL*1024*1024)
 #define S390_SLOT_A        (S390_FLASH_BASE + 0x20000)
 #define S390_SLOT_B        (S390_FLASH_BASE + S390_FLASH_SIZE / 3 + 0x20000)
 #define S390_RECOVERY      (S390_FLASH_BASE + 2 * S390_FLASH_SIZE / 3)
@@ -39,9 +39,10 @@ void board_s390_init_device_table(eos_device_table_t *table)
     eos_device_table_init(table, "IBM z15");
     table->board_id = 0x0B01;
     table->board_revision = 1;
-    table->cpu_clock_hz    = 5200000000;
-    table->bus_clock_hz    = 5200000000;
-    table->periph_clock_hz = 5200000000;
+    /* 5.2 GHz; the 32-bit fields hold at most 4294967295 Hz */
+    table->cpu_clock_hz    = UINT32_MAX;
+    table->bus_clock_hz    = UINT32_MAX;
+    table->periph_clock_hz = UINT32_MAX;
 
     eos_mem_region_t flash_region = {
         .base = S390_FLASH_BASE,
@@ -53,7 +54,7 @@ void board_s390_init_device_table(eos_device_table_t *table)
 
     eos_mem_region_t ram_region = {
         .base = S390_RAM_BASE,
-        .size = S390_RAM_SIZE,
+        .size = eos_mem_region_fit(S390_RAM_BASE, S390_RAM_SIZE),
         .type = EOS_MEM_USABLE,
         .attributes = 0,
     };

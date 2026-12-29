@@ -14,7 +14,7 @@
 #define LOONGARCH_FLASH_BASE    0x00000000
 #define LOONGARCH_FLASH_SIZE    (4*1024*1024)
 #define LOONGARCH_RAM_BASE      0x00000000
-#define LOONGARCH_RAM_SIZE      (16384UL*1024*1024)
+#define LOONGARCH_RAM_SIZE      (16384ULL*1024*1024)
 #define LOONGARCH_SLOT_A        (LOONGARCH_FLASH_BASE + 0x20000)
 #define LOONGARCH_SLOT_B        (LOONGARCH_FLASH_BASE + LOONGARCH_FLASH_SIZE / 3 + 0x20000)
 #define LOONGARCH_RECOVERY      (LOONGARCH_FLASH_BASE + 2 * LOONGARCH_FLASH_SIZE / 3)
@@ -53,7 +53,7 @@ void board_loongarch_init_device_table(eos_device_table_t *table)
 
     eos_mem_region_t ram_region = {
         .base = LOONGARCH_RAM_BASE,
-        .size = LOONGARCH_RAM_SIZE,
+        .size = eos_mem_region_fit(LOONGARCH_RAM_BASE, LOONGARCH_RAM_SIZE),
         .type = EOS_MEM_USABLE,
         .attributes = 0,
     };
