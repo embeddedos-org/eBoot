@@ -8,8 +8,10 @@
  *
  * Provides a persistent, ring-buffer-based boot log stored in a
  * dedicated flash sector. Each boot cycle appends timestamped entries
- * that record slot selection, image validation, rollback events, and
- * firmware update status. The log survives resets and can be read
+ * that record the reset reason, image validation, slot selection, rollback
+ * events and boot failures; recovery mode adds its own entries. Firmware
+ * updates and confirmations are not logged: the event codes for them are
+ * reserved (see eos_types.h). The log survives resets and can be read
  * by application firmware via eos_fw_read_boot_log().
  */
 
