@@ -29,6 +29,7 @@
 #include "eos_rollback.h"
 #include "eos_hal.h"
 #include "eos_image.h"
+#include "eos_image_tlv.h"
 #include "eos_crypto_boot.h"
 #include <stdio.h>
 #include <string.h>
@@ -440,6 +441,86 @@ TEST(test_the_ordinary_boot_path_is_unaffected_by_the_step_4_change)
     ASSERT(entry == 0x20000001U);
 }
 
+/* ---- Anti-rollback refusals (step 5) ----
+ *
+ * Both floors refuse with EOS_SBOOT_ERR_ROLLBACK, record it, and leave the
+ * caller's entry point alone. */
+
+static eos_secure_boot_result_t boot_staged_image(uint32_t min_version,
+                                                  uint32_t *entry)
+{
+    eos_secure_boot_config_t cfg;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.image_addr  = FLASH_BASE;
+    cfg.min_version = min_version;
+    *entry = 0;
+    return eos_secure_boot(&cfg, entry);
+}
+
+/* Give the staged image a TLV area that declares @p counter. */
+static void declare_security_counter(uint32_t counter)
+{
+    eos_image_header_t hdr;
+    memcpy(&hdr, sim_flash, sizeof(hdr));
+
+    eos_tlv_info_t info;
+    eos_tlv_entry_hdr_t entry;
+    uint8_t area[sizeof(info) + sizeof(entry) + sizeof(counter)];
+    info.magic = EOS_TLV_INFO_MAGIC;
+    info.tlv_total_len = (uint16_t)sizeof(area);
+    entry.type = EOS_TLV_MIN_SEC_VER;
+    entry.len = (uint16_t)sizeof(counter);
+    memcpy(area, &info, sizeof(info));
+    memcpy(area + sizeof(info), &entry, sizeof(entry));
+    memcpy(area + sizeof(info) + sizeof(entry), &counter, sizeof(counter));
+    memcpy(sim_flash + hdr.hdr_size + hdr.image_size, area, sizeof(area));
+
+    uint8_t digest[EOS_SHA256_DIGEST_SIZE];
+    eos_crypto_hash(area, sizeof(area), digest);
+    hdr.tlv_len = (uint16_t)sizeof(area);
+    memcpy(hdr.tlv_hash, digest, sizeof(hdr.tlv_hash));
+    memcpy(sim_flash, &hdr, sizeof(hdr));
+}
+
+static int last_attested_result(void)
+{
+    const eos_attest_log_t *log = eos_secure_boot_get_attestation();
+    return log->count ? log->entries[log->count - 1].verify_result : 1;
+}
+
+TEST(test_secure_boot_refuses_a_version_below_the_configured_minimum)
+{
+    uint32_t entry;
+    reset_fixture();
+    stage_bootable_image();             /* image_version 1 */
+
+    ASSERT(boot_staged_image(2, &entry) == EOS_SBOOT_ERR_ROLLBACK);
+    ASSERT(entry == 0);
+    ASSERT(last_attested_result() == EOS_SBOOT_ERR_ROLLBACK);
+
+    ASSERT(boot_staged_image(1, &entry) == EOS_SBOOT_OK);
+}
+
+TEST(test_secure_boot_refuses_a_counter_below_the_device_floor)
+{
+    uint32_t entry;
+    reset_fixture();
+    stage_bootable_image();
+    declare_security_counter(5);
+
+    sim_counter = 6;
+    ASSERT(boot_staged_image(0, &entry) == EOS_SBOOT_ERR_ROLLBACK);
+    ASSERT(entry == 0);
+    ASSERT(last_attested_result() == EOS_SBOOT_ERR_ROLLBACK);
+
+    sim_counter = 5;
+    ASSERT(boot_staged_image(0, &entry) == EOS_SBOOT_OK);
+
+    /* An image that declares no counter counts as 0. */
+    stage_bootable_image();
+    ASSERT(boot_staged_image(0, &entry) == EOS_SBOOT_ERR_ROLLBACK);
+}
+
 /* ---- Anti-rollback counter placement ----
  *
  * eos_secure_boot_update_rollback() used to write its 4 bytes at OTP 0x180,
@@ -543,6 +624,8 @@ int main(void)
     run_test_the_same_image_boots_when_no_debug_lock_is_asked_for();
     run_test_secure_boot_proceeds_when_the_debug_lock_succeeds();
     run_test_the_ordinary_boot_path_is_unaffected_by_the_step_4_change();
+    run_test_secure_boot_refuses_a_version_below_the_configured_minimum();
+    run_test_secure_boot_refuses_a_counter_below_the_device_floor();
     run_test_update_rollback_advances_the_floor_one_fuse_at_a_time();
     run_test_update_rollback_never_lowers_the_floor();
     run_test_update_rollback_refuses_a_jump_past_max_step();
