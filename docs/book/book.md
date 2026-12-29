@@ -1078,56 +1078,55 @@ EOS_REGISTER_BOARD(my_board_ops);
 
 ### 11.3 Flash Layout Header
 
+The layout goes into the board header, `boards/<name>/board_<name>.h`, and from there into `eos_board_ops_t`. The code reads it only from that structure. These are the values of `boards/stm32f4/board_stm32f4.h`:
+
 ```c
-// boards/my_board/eboot_flash_layout.h
+#define STM32F4_FLASH_BASE          0x08000000
+#define STM32F4_FLASH_SIZE          (1024 * 1024)  /* 1MB */
 
-#ifndef EBOOT_FLASH_LAYOUT_H
-#define EBOOT_FLASH_LAYOUT_H
+#define STM32F4_STAGE0_ADDR         0x08000000
+#define STM32F4_STAGE0_SIZE         (16 * 1024)
 
-#define EBOOT_FLASH_BASE      0x08000000
-#define EBOOT_FLASH_SIZE      (1024 * 1024)    // 1 MB total
+#define STM32F4_STAGE1_ADDR         0x08004000
+#define STM32F4_STAGE1_SIZE         (48 * 1024)
 
-#define EBOOT_STAGE0_ADDR     (EBOOT_FLASH_BASE + 0x0)
-#define EBOOT_STAGE0_SIZE     (16 * 1024)      // 16 KB
+#define STM32F4_LOG_ADDR            0x08010000
+#define STM32F4_LOG_SIZE            (64 * 1024)
 
-#define EBOOT_STAGE1_ADDR     (EBOOT_FLASH_BASE + 0x4000)
-#define EBOOT_STAGE1_SIZE     (64 * 1024)      // 64 KB
+#define STM32F4_SLOT_A_ADDR         0x08020000
+#define STM32F4_SLOT_A_SIZE         (256 * 1024)
 
-#define EBOOT_SLOT_A_OFFSET   0x14000
-#define EBOOT_SLOT_A_ADDR     (EBOOT_FLASH_BASE + EBOOT_SLOT_A_OFFSET)
-#define EBOOT_SLOT_A_SIZE     (448 * 1024)     // 448 KB
+#define STM32F4_SLOT_B_ADDR         0x08060000
+#define STM32F4_SLOT_B_SIZE         (256 * 1024)
 
-#define EBOOT_SLOT_B_OFFSET   0x84000
-#define EBOOT_SLOT_B_ADDR     (EBOOT_FLASH_BASE + EBOOT_SLOT_B_OFFSET)
-#define EBOOT_SLOT_B_SIZE     (448 * 1024)     // 448 KB
+#define STM32F4_RECOVERY_ADDR       0x080A0000
+#define STM32F4_RECOVERY_SIZE       (128 * 1024)
 
-#define EBOOT_BCB_ADDR        (EBOOT_FLASH_BASE + EBOOT_FLASH_SIZE - 4096)
-#define EBOOT_BCB_SIZE        4096
+#define STM32F4_BOOTCTL_ADDR        0x080C0000
+#define STM32F4_BOOTCTL_SIZE        (128 * 1024)
 
-#endif // EBOOT_FLASH_LAYOUT_H
+#define STM32F4_BOOTCTL_BACKUP_ADDR 0x080E0000
+#define STM32F4_BOOTCTL_BACKUP_SIZE (128 * 1024)
 ```
 
-### 11.4 Flash Layout Diagram
+The stage-0 and stage-1 linker scripts must use the same addresses and sizes.
 
-```
-0x08000000 ┌────────────────────────┐
-           │      Stage-0           │  16 KB
-0x08004000 ├────────────────────────┤
-           │      Stage-1           │  64 KB
-0x08014000 ├────────────────────────┤
-           │                        │
-           │    Firmware Slot A     │  448 KB
-           │                        │
-0x08084000 ├────────────────────────┤
-           │                        │
-           │    Firmware Slot B     │  448 KB
-           │                        │
-0x080F4000 ├────────────────────────┤
-           │    Reserved / Config   │  44 KB
-0x080FF000 ├────────────────────────┤
-           │  Boot Control Block    │  4 KB
-0x08100000 └────────────────────────┘
-```
+### 11.4 Regions and Erase Sectors
+
+Flash is erased in whole sectors. If two regions share a sector, erasing one also erases the other. Give every region its own sectors, and give each of the two boot control copies its own sector, so that one copy survives a power cut while the other is written.
+
+This is why the small regions of the STM32F407 layout are large. The chip has sectors of three sizes:
+
+| Sectors | Size of each | Used for |
+|---|---|---|
+| 0 | 16 KB | Stage-0 |
+| 1-3 | 16 KB | Stage-1 |
+| 4 | 64 KB | Boot log |
+| 5-6 | 128 KB | Slot A |
+| 7-8 | 128 KB | Slot B |
+| 9 | 128 KB | Recovery image |
+| 10 | 128 KB | Boot control block, primary copy |
+| 11 | 128 KB | Boot control block, backup copy |
 
 ---
 
@@ -1546,16 +1545,22 @@ eos_runtime_get_time(&year, &month, &day, &hour, &min, &sec);
 
 ## Chapter 23: Flash Layout and Memory Maps
 
-### 23.1 Default Flash Layout (1 MB)
+### 23.1 STM32F407 Flash Layout (1 MB)
 
-| Region | Offset | Size | Description |
+There is no default layout for all boards: each port defines its own. This is the layout of the `stm32f4` port (`boards/stm32f4/board_stm32f4.h`):
+
+| Region | Address | Size | Description |
 |---|---|---|---|
-| Stage-0 | 0x00000 | 16 KB | First-stage bootloader |
-| Stage-1 | 0x04000 | 64 KB | Boot manager |
-| Slot A | 0x14000 | 448 KB | Primary firmware |
-| Slot B | 0x84000 | 448 KB | Secondary firmware |
-| Config | 0xF4000 | 44 KB | Configuration data |
-| BCB | 0xFF000 | 4 KB | Boot control block |
+| STAGE0 | 0x08000000 | 16 KB | Stage-0 |
+| STAGE1 | 0x08004000 | 48 KB | Stage-1 |
+| LOG | 0x08010000 | 64 KB | Boot log |
+| SLOT_A | 0x08020000 | 256 KB | Application, slot A |
+| SLOT_B | 0x08060000 | 256 KB | Application, slot B |
+| RECOVERY | 0x080A0000 | 128 KB | Recovery image |
+| BOOTCTL | 0x080C0000 | 128 KB | Boot control block, primary copy |
+| BOOTCTL_BACKUP | 0x080E0000 | 128 KB | Boot control block, backup copy |
+
+`docs/memory-map.md` gives the design rules behind it.
 
 ---
 
@@ -1633,19 +1638,20 @@ this table listed `EBLDR_SECURE_BOOT`, `EBLDR_MULTICORE`, `EBLDR_RECOVERY` and
 | Stage-1 not loading | Stage-0 CRC fails | Re-flash Stage-1 |
 | Flash write fails | Flash locked | Unlock flash first |
 
-### 27.1 Debug UART Output
+### 27.1 Boot Log
 
-```
-[EBOOT] Stage-0 v0.1.0 starting
-[EBOOT] Clock: 168 MHz
-[EBOOT] DRAM: 192 KB OK
-[EBOOT] Loading Stage-1 from 0x08004000...
-[EBOOT] Stage-1 CRC: OK
-[EBOOT] BCB: slot_a=VALID slot_b=VALID active=A attempts=0/3
-[EBOOT] Verifying Slot A (v1.2.3)...
-[EBOOT] SHA-256: OK
-[EBOOT] Booting Slot A at 0x08014000...
-```
+Stage-0 and stage-1 print no text on the UART. They record events in the boot log in flash, at `log_addr` of the board. An entry has four 32-bit words: timestamp, event, slot and detail. The event codes are the `EOS_LOG_*` values in `include/eos_types.h`, for example:
+
+| Code | Event | Meaning |
+|---|---|---|
+| 0x01 | `EOS_LOG_BOOT_START` | A stage started; detail is the reset reason |
+| 0x03 | `EOS_LOG_IMAGE_INVALID` | The image in the slot was refused |
+| 0x04 | `EOS_LOG_SLOT_SELECTED` | The slot was chosen |
+| 0x05 | `EOS_LOG_ROLLBACK` | Stage-1 changed to this slot |
+| 0x06 | `EOS_LOG_RECOVERY_ENTER` | Recovery mode was entered |
+| 0x0C | `EOS_LOG_BOOT_FAIL` | Boot failed; detail gives the reason, such as `EBLDR_FAIL_STAGE1_HASH` |
+
+An application reads the log with `eos_fw_read_boot_log()`.
 
 ---
 
