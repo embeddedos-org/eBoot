@@ -14,6 +14,10 @@
 #include "eos_types.h"
 #include <string.h>
 
+/* Test device ("sifive,test1"): writing this value resets the machine */
+#define VIRT_TEST_DEVICE    (*(volatile uint32_t *)0x00100000)
+#define VIRT_TEST_RESET     0x7777
+
 /* QEMU virt machine memory map */
 #define VIRT_UART0_BASE     0x10000000
 #define VIRT_FLASH_BASE     0x20000000
@@ -109,14 +113,9 @@ static eos_reset_reason_t rv64_get_reset_reason(void)
 
 static void rv64_system_reset(void)
 {
-    /* SBI ecall for system reset: EID=0x53525354 (SRST), FID=0 */
-#if defined(__riscv)
-    register unsigned long a7 __asm ("a7") = 0x53525354;
-    register unsigned long a6 __asm ("a6") = 0;
-    register unsigned long a0 __asm ("a0") = 0;  /* SHUTDOWN */
-    register unsigned long a1 __asm ("a1") = 0;  /* COLD REBOOT */
-    __asm volatile ("ecall" : "+r"(a0) : "r"(a1), "r"(a6), "r"(a7));
-#endif
+    /* The machine restarts, so this write does not return. It works in M-mode
+     * and under OpenSBI; an SBI call works only when there is firmware below. */
+    VIRT_TEST_DEVICE = VIRT_TEST_RESET;
     while (1) {}
 }
 
