@@ -27,7 +27,7 @@
 #define SCI_BRS         (*(volatile uint32_t *)(SCI_BASE + 0x2C))
 #define SCI_FLR         (*(volatile uint32_t *)(SCI_BASE + 0x1C))
 #define SCI_TD          (*(volatile uint32_t *)(SCI_BASE + 0x38))
-#define SCI_RD          (*(volatile uint32_t *)(SCI_BASE + 0x3C))
+#define SCI_RD          (*(volatile uint32_t *)(SCI_BASE + 0x34))  /* 0x3C is PIO0, the pin control */
 
 #define SCI_FLR_TXRDY   (1 << 8)
 #define SCI_FLR_RXRDY   (1 << 9)

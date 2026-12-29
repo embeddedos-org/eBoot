@@ -300,6 +300,16 @@ target_link_libraries(eboot_test_stm32f4_flash_layout PRIVATE eboot_core)
 add_test(NAME test_stm32f4_flash_layout COMMAND eboot_test_stm32f4_flash_layout)
 list(APPEND EBLDR_UNIT_TESTS test_stm32f4_flash_layout)
 
+# --- test_cortex_r5_uart_recv: a received byte comes from SCIRD ---
+# The test #includes board_cortex_r5.c with the SCI base pointed at a RAM array.
+add_executable(eboot_test_cortex_r5_uart_recv unit/test_cortex_r5_uart_recv.c)
+target_include_directories(eboot_test_cortex_r5_uart_recv PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../boards/cortex_r5
+)
+target_link_libraries(eboot_test_cortex_r5_uart_recv PRIVATE eboot_core)
+add_test(NAME test_cortex_r5_uart_recv COMMAND eboot_test_cortex_r5_uart_recv)
+list(APPEND EBLDR_UNIT_TESTS test_cortex_r5_uart_recv)
+
 # --- test_stm32f4_otp_counter: OTP-backed monotonic counter on STM32F4 ---
 # board_stm32f4.c is cross-only, but compiled here on host with the OTP
 # window and the flash registers redirected at RAM buffers (see the test
