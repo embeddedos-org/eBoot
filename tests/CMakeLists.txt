@@ -168,6 +168,13 @@ target_link_libraries(eboot_test_keystore PRIVATE eboot_core)
 add_test(NAME test_keystore COMMAND eboot_test_keystore)
 list(APPEND EBLDR_UNIT_TESTS test_keystore)
 
+# --- test_debug_lock_policy: eos_debug_lock_apply() for each build policy ---
+# Includes core/debug_lock.c once per EBLDR_DEBUG_LOCK_POLICY value.
+add_executable(eboot_test_debug_lock_policy unit/test_debug_lock_policy.c)
+target_link_libraries(eboot_test_debug_lock_policy PRIVATE eboot_core)
+add_test(NAME test_debug_lock_policy COMMAND eboot_test_debug_lock_policy)
+list(APPEND EBLDR_UNIT_TESTS test_debug_lock_policy)
+
 # --- test_secure_boot_policy: debug-lock policy enforcement ---
 add_executable(eboot_test_secure_boot_policy unit/test_secure_boot_policy.c)
 target_link_libraries(eboot_test_secure_boot_policy PRIVATE eboot_core)
