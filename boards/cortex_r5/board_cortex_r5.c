@@ -172,14 +172,14 @@ void eos_cortex_r5_rti_handler(void)
  * ================================================================ */
 static void r5_disable_interrupts(void)
 {
-#if defined(__ARM_ARCH)
+#if defined(__ARM_ARCH) && !defined(__aarch64__)
     __asm volatile ("cpsid if" ::: "memory");
 #endif
 }
 
 static void r5_enable_interrupts(void)
 {
-#if defined(__ARM_ARCH)
+#if defined(__ARM_ARCH) && !defined(__aarch64__)
     __asm volatile ("cpsie if" ::: "memory");
 #endif
 }
