@@ -1341,28 +1341,52 @@ Most flash memories require sector-aligned writes. The update pipeline handles a
 
 ### 17.1 Recovery Mode Triggers
 
-1. **Hardware pin**: A designated GPIO pin is held low during boot
-2. **Both slots invalid**: Neither Slot A nor Slot B passes verification
-3. **UART command**: A recovery command is received during the boot menu window
-4. **Boot control flag**: The BCB has the recovery flag set
+1. **Hardware pin**: the board's `recovery_pin_asserted` operation reports the pin during stage-0. Only the `stm32f4` port reads a real pin (PC13).
+2. **Recovery request**: the application called `eos_fw_request_recovery()`, which sets a flag in the boot control block.
+3. **Factory reset request**: the application called `eos_fw_factory_reset()`. Both slots are erased and the boot control block returns to its defaults; the device then stays in recovery mode.
+4. **No bootable slot**: stage-1 found no slot that it can boot.
+5. **Stage-1 not intact**: stage-0 could not read stage-1, or its hash does not match the value embedded at build time.
+
+The boot menu is not a trigger: no stage calls it.
 
 ### 17.2 Recovery Protocol
 
+Recovery uses a binary protocol on the board's UART at 115200 baud. The host sends an 8-byte packet: command (1 byte), slot (1 byte, 0 = A, 1 = B), length (2 bytes) and offset (4 bytes), little-endian. The device answers with ACK (`0xAA`) or NACK (`0x55`), followed by data for some commands.
+
+| Code | Command | Needs authentication | Action |
+|---|---|---|---|
+| `0x01` | PING | no | Returns ACK, `EOS` and the boot control block version |
+| `0x02` | INFO | no | Returns flash size, slot addresses and sizes, and a capability byte |
+| `0x03` | ERASE | yes | Erases the slot |
+| `0x04` | WRITE | yes | ACK, then the host sends `length` bytes (at most 256), which are written at `offset` in the slot; then ACK or NACK |
+| `0x05` | VERIFY | yes | Checks the payload hash and the signature of the image in the slot |
+| `0x06` | BOOT | yes | Makes the slot active and resets the device |
+| `0x07` | LOG | yes | Returns up to 8 boot log entries |
+| `0x08` | RESET | no | Resets the device |
+| `0x09` | FACTORY | yes | Erases both slots and restores the default boot control block |
+| `0x10` | AUTH | no | Authentication, see below |
+
+Authentication is a challenge-response exchange over a 32-byte secret in OTP. It takes two AUTH packets:
+
 ```
-Host                          Device
-  |    "EBOOT_RECOVERY\r\n"      |
-  | <----------------------------| Device announces recovery mode
-  |   "UPLOAD <size>\r\n"        |
-  |----------------------------->| Host initiates upload
-  |    "READY\r\n"               |
-  | <----------------------------| Device ready to receive
-  |   [binary data via XMODEM]   |
-  |----------------------------->| Firmware transfer
-  |    "VERIFY_OK\r\n"           |
-  | <----------------------------| Verification passed
-  |    "BOOT\r\n"                |
-  | <----------------------------| Rebooting into new firmware
+Host                                      Device
+  | AUTH packet                             |
+  |---------------------------------------->|
+  |              ACK + 32-byte challenge    |
+  | <---------------------------------------|
+  | AUTH packet                             |
+  |---------------------------------------->|
+  | SHA-256(challenge || secret), 32 bytes  |
+  |---------------------------------------->|
+  |                            ACK or NACK  |
+  | <---------------------------------------|
 ```
+
+After a failed attempt the device waits before it handles the next AUTH, longer each time. After 5 failures it refuses AUTH until recovery mode is entered again.
+
+A session that installs an image is AUTH, ERASE, WRITE until the whole image is sent, VERIFY, BOOT. `tools/uart_recovery.py` is the host client.
+
+The challenge needs an entropy source (the `rng_get` operation) and the secret needs OTP. No port provides `rng_get`, so AUTH is refused on every port in the tree and only PING, INFO and RESET can be used there.
 
 ---
 
