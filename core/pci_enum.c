@@ -37,6 +37,9 @@ int eos_pci_init(eos_pci_bus_t *bus, uint32_t ecam_base)
 {
     if (!bus) return -1;
     memset(bus, 0, sizeof(*bus));
+    /* pci_ecam_addr() ORs the bus number into the base, so the four 1 MiB
+     * buses that eos_pci_enumerate() scans need a 4 MiB aligned base. */
+    if (ecam_base & 0x3FFFFF) return -1;
     bus->ecam_base = ecam_base;
     return 0;
 }

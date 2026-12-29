@@ -11,6 +11,12 @@ set(EBLDR_UNIT_TESTS "")
 add_test(NAME test_bootctl COMMAND eboot_test_bootctl)
 list(APPEND EBLDR_UNIT_TESTS test_bootctl)
 
+# --- test_pci_ecam_base: ECAM base alignment ---
+add_executable(eboot_test_pci_ecam_base unit/test_pci_ecam_base.c)
+target_link_libraries(eboot_test_pci_ecam_base PRIVATE eboot_core)
+add_test(NAME test_pci_ecam_base COMMAND eboot_test_pci_ecam_base)
+list(APPEND EBLDR_UNIT_TESTS test_pci_ecam_base)
+
 # --- test_crypto: SHA-256 against known vectors ---
 add_executable(eboot_test_crypto unit/test_crypto.c)
 target_link_libraries(eboot_test_crypto PRIVATE eboot_core)

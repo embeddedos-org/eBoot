@@ -43,6 +43,7 @@ typedef struct {
     uint32_t ecam_base;
 } eos_pci_bus_t;
 
+/* ecam_base must be 4 MiB aligned (four buses are scanned); -1 otherwise. */
 int  eos_pci_init(eos_pci_bus_t *bus, uint32_t ecam_base);
 int  eos_pci_enumerate(eos_pci_bus_t *bus);
 const eos_pci_device_t *eos_pci_find_device(const eos_pci_bus_t *bus,
