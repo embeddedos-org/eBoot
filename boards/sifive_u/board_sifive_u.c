@@ -50,11 +50,12 @@ static int sifive_uart_recv(void *buf, size_t len, uint32_t timeout_ms)
     uint32_t start = tick_ms;
     for (size_t i = 0; i < len; i++) {
         uint32_t data;
-        do {
-            data = UART_RXDATA;
+        /* Reading RXDATA takes the byte out of the FIFO, so a byte that was
+         * read is returned; the timeout applies only when there was none. */
+        while ((data = UART_RXDATA) & 0x80000000) {  /* RX empty */
             /* cppcheck-suppress unsignedLessThanZero  // tick_ms is volatile and advances in the timer interrupt; cppcheck folds it to its initialiser 0, which makes the difference a constant it then reads as a sign test */
             if ((tick_ms - start) >= timeout_ms) return EOS_ERR_TIMEOUT;
-        } while (data & 0x80000000);
+        }
         p[i] = (uint8_t)(data & 0xFF);
     }
     return EOS_OK;
