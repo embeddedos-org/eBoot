@@ -238,6 +238,12 @@ target_link_libraries(eboot_test_fdt_loader PRIVATE eboot_core)
 add_test(NAME test_fdt_loader COMMAND eboot_test_fdt_loader)
 list(APPEND EBLDR_UNIT_TESTS test_fdt_loader)
 
+# --- test_pci_find_null: PCI lookups with no bus ---
+add_executable(eboot_test_pci_find_null unit/test_pci_find_null.c)
+target_link_libraries(eboot_test_pci_find_null PRIVATE eboot_core)
+add_test(NAME test_pci_find_null COMMAND eboot_test_pci_find_null)
+list(APPEND EBLDR_UNIT_TESTS test_pci_find_null)
+
 # --- test_eos_sign_boot_path: the tool's real output through the real parser ---
 add_executable(eboot_test_eos_sign_boot_path unit/test_eos_sign_boot_path.c)
 target_link_libraries(eboot_test_eos_sign_boot_path PRIVATE eboot_core)
