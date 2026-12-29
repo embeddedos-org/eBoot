@@ -80,6 +80,12 @@ target_link_libraries(eboot_test_jump_app_bounds PRIVATE eboot_stage1)
 add_test(NAME test_jump_app_bounds COMMAND eboot_test_jump_app_bounds)
 list(APPEND EBLDR_UNIT_TESTS test_jump_app_bounds)
 
+# --- test_boot_barrier: The boot flag barrier is real and on the right side ---
+add_executable(eboot_test_boot_barrier unit/test_boot_barrier.c)
+target_link_libraries(eboot_test_boot_barrier PRIVATE eboot_hal)
+add_test(NAME test_boot_barrier COMMAND eboot_test_boot_barrier)
+list(APPEND EBLDR_UNIT_TESTS test_boot_barrier)
+
 # --- test_device_table: UEFI-style device table ---
 add_executable(eboot_test_device_table unit/test_device_table.c)
 target_link_libraries(eboot_test_device_table PRIVATE eboot_core)

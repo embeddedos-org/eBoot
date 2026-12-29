@@ -10,7 +10,7 @@
  * - lock/unlock → disable/enable interrupts
  * - delay_ms → busy-wait on eos_hal_get_tick_ms()
  * - log_print → eos_hal_uart_send()
- * - memory_barrier → compiler barrier
+ * - memory_barrier → hardware barrier (compiler barrier before Armv6)
  * - atomic → volatile read/write
  */
 
@@ -61,21 +61,27 @@ static void default_memory_barrier(void)
 {
 #if defined(_MSC_VER)
     _ReadWriteBarrier();
-#elif defined(__GNUC__) || defined(__clang__)
+#elif defined(__ARM_ARCH) && (__ARM_ARCH < 6)
+    /* No barrier instruction, and GCC would emit a libcall for one. */
     __asm volatile ("" ::: "memory");
+#elif defined(__GNUC__) || defined(__clang__)
+    __sync_synchronize();
 #endif
 }
 
 static void default_atomic_flag_set(volatile uint32_t *flag, uint32_t value)
 {
-    *flag = value;
+    /* Everything written before the flag is visible before the flag is. */
     default_memory_barrier();
+    *flag = value;
 }
 
 static uint32_t default_atomic_flag_get(const volatile uint32_t *flag)
 {
+    /* Nothing after the flag is read before the flag is. */
+    uint32_t value = *flag;
     default_memory_barrier();
-    return *flag;
+    return value;
 }
 
 static void default_disable_interrupts(void)
