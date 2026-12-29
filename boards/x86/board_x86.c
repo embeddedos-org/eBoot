@@ -99,16 +99,27 @@ static int x86_flash_write(uint32_t addr, const void *buf, size_t len)
     return EOS_OK;
 }
 
+#define X86_FLASH_SECTOR_SIZE 4096u
+
+/* Sectors that [addr, addr+len) touches, for a range inside the flash. Counted
+ * rather than compared against an end address: the last sector ends at 4 GiB,
+ * which is 0 in 32 bits. */
+static uint32_t x86_flash_sector_count(uint32_t addr, size_t len)
+{
+    if (len == 0) return 0;
+    uint32_t last = addr + (uint32_t)(len - 1);
+    return last / X86_FLASH_SECTOR_SIZE - addr / X86_FLASH_SECTOR_SIZE + 1;
+}
+
 static int x86_flash_erase(uint32_t addr, size_t len)
 {
     if (!x86_flash_in_range(addr, len)) {
         return EOS_ERR_INVALID;
     }
     /* Sector erase: NOR flash CFI sector-erase command sequence */
-    uint32_t sector_size = 4096;
+    uint32_t sector_size = X86_FLASH_SECTOR_SIZE;
     uint32_t aligned_addr = addr & ~(sector_size - 1);
-    uint32_t end = addr + len;
-    while (aligned_addr < end) {
+    for (uint32_t n = x86_flash_sector_count(addr, len); n != 0; n--) {
         *(volatile uint8_t *)(uintptr_t)(X86_FLASH_BASE + 0x5555) = 0xAA;
         *(volatile uint8_t *)(uintptr_t)(X86_FLASH_BASE + 0x2AAA) = 0x55;
         *(volatile uint8_t *)(uintptr_t)(X86_FLASH_BASE + 0x5555) = 0x80;
