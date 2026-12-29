@@ -26,25 +26,28 @@
  *   };
  *   eos_multicore_start(&core1);
  *
- * Usage (AMP — boot different firmware on each core):
+ * Usage (AMP — boot different firmware on each secondary core; core 0 is the
+ * primary and cannot be started; entry_addr must be the image header's):
  *   eos_core_config_t r5 = {
- *       .core_id    = 0,
+ *       .core_id    = 1,
  *       .arch       = EOS_ARCH_ARM_R5,
- *       .entry_addr = 0x00000000,
+ *       .entry_addr = 0x00010000,
  *       .stack_addr = 0x00040000,
  *       .image_slot = EOS_SLOT_A,
  *       .mode       = EOS_CORE_AMP,
  *   };
  *   eos_core_config_t a53 = {
- *       .core_id    = 1,
+ *       .core_id    = 2,
  *       .arch       = EOS_ARCH_ARM_A53,
  *       .entry_addr = 0x80000000,
  *       .stack_addr = 0x80100000,
  *       .image_slot = EOS_SLOT_B,
  *       .mode       = EOS_CORE_AMP,
  *   };
- *   eos_multicore_start(&r5);
- *   eos_multicore_start(&a53);
+ *   if (eos_multicore_start(&r5) != EOS_OK ||
+ *       eos_multicore_start(&a53) != EOS_OK) {
+ *       // the image was refused or the core did not start
+ *   }
  */
 
 #ifndef EOS_MULTICORE_H
@@ -208,7 +211,7 @@ int eos_multicore_send_ipi(uint8_t core_id, uint32_t message);
 
 /**
  * Boot all configured cores from a core config array.
- * Starts cores in order of core_id.
+ * Starts cores in array order; an entry for core 0 (primary) is skipped.
  */
 int eos_multicore_boot_all(const eos_core_config_t *configs, uint8_t count);
 
