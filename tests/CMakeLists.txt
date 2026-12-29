@@ -180,6 +180,12 @@ target_link_libraries(eboot_test_rollback PRIVATE eboot_core)
 add_test(NAME test_rollback COMMAND eboot_test_rollback)
 list(APPEND EBLDR_UNIT_TESTS test_rollback)
 
+# --- test_stage1_rollback_floor: stage-1 boots the slot that is not below the floor ---
+add_executable(eboot_test_stage1_rollback_floor unit/test_stage1_rollback_floor.c)
+target_link_libraries(eboot_test_stage1_rollback_floor PRIVATE eboot_stage1)
+add_test(NAME test_stage1_rollback_floor COMMAND eboot_test_stage1_rollback_floor)
+list(APPEND EBLDR_UNIT_TESTS test_stage1_rollback_floor)
+
 # --- test_tlv_auth: TLV area must be bound to the signed header ---
 add_executable(eboot_test_tlv_auth unit/test_tlv_auth.c)
 target_link_libraries(eboot_test_tlv_auth PRIVATE eboot_core)
