@@ -18,7 +18,6 @@
 
 static const eos_multicore_ops_t *mc_ops = NULL;
 static eos_core_config_t core_table[EOS_MAX_CORES];
-static uint8_t registered_cores = 0;
 static bool mc_initialized = false;
 
 int eos_multicore_init(const eos_multicore_ops_t *ops)
@@ -27,7 +26,6 @@ int eos_multicore_init(const eos_multicore_ops_t *ops)
 
     mc_ops = ops;
     memset(core_table, 0, sizeof(core_table));
-    registered_cores = 0;
     mc_initialized = true;
 
     /* Mark core 0 (primary) as running */
@@ -35,7 +33,6 @@ int eos_multicore_init(const eos_multicore_ops_t *ops)
     core_table[0].state = EOS_CORE_STATE_RUNNING;
     core_table[0].arch = EOS_ARCH_SAME_AS_PRIMARY;
     core_table[0].mode = EOS_CORE_SMP;
-    registered_cores = 1;
 
     return EOS_OK;
 }
@@ -95,17 +92,15 @@ int eos_multicore_start(const eos_core_config_t *cfg)
         if (cfg->entry_addr != hdr.entry_addr) return EOS_ERR_INVALID;
     }
 
+    /* Before the table is written: a core nothing can start must not be left
+     * in STARTING, which eos_multicore_wait_state() waits out. */
+    if (!mc_ops->start_core) return EOS_ERR_GENERIC;
+
     /* Store config */
     core_table[cfg->core_id] = *cfg;
     core_table[cfg->core_id].state = EOS_CORE_STATE_STARTING;
 
-    if (cfg->core_id >= registered_cores) {
-        registered_cores = cfg->core_id + 1;
-    }
-
     /* Delegate to platform */
-    if (!mc_ops->start_core) return EOS_ERR_GENERIC;
-
     int rc = mc_ops->start_core(cfg);
     if (rc != EOS_OK) {
         core_table[cfg->core_id].state = EOS_CORE_STATE_ERROR;
