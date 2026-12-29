@@ -32,6 +32,8 @@ typedef struct {
     uint32_t boot_count;
 } eos_bmc_handoff_t;
 
+/* Leaves connected at 0 until a BMC transport exists; the report functions
+ * return -1 while it is 0. */
 int  eos_bmc_handoff_init(eos_bmc_handoff_t *bmc, uint32_t i2c_addr);
 int  eos_bmc_handoff_report_phase(eos_bmc_handoff_t *bmc, eos_bmc_boot_phase_t phase);
 int  eos_bmc_handoff_report_error(eos_bmc_handoff_t *bmc, uint32_t error_code);

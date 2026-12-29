@@ -17,8 +17,8 @@ int eos_bmc_handoff_init(eos_bmc_handoff_t *bmc, uint32_t i2c_addr)
     memset(bmc, 0, sizeof(*bmc));
     bmc->i2c_addr = i2c_addr;
     bmc->phase = EOS_BMC_BOOT_START;
-    /* I2C probe to check if BMC is present — platform-specific */
-    bmc->connected = 1;
+    /* No transport exists yet, so no BMC has answered: connected stays 0 and
+     * the report functions return -1 instead of dropping the report. */
     return 0;
 }
 
