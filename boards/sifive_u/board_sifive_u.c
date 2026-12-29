@@ -64,11 +64,13 @@ static eos_reset_reason_t sifive_get_reset_reason(void) { return EOS_RESET_POWER
 
 static void sifive_system_reset(void)
 {
+    /* SBI System Reset: EID "SRST", FID 0. This needs SBI firmware below; the
+     * board has no reset of its own yet for a build that runs in M-mode. */
 #if defined(__riscv)
     register unsigned long a7 __asm("a7") = 0x53525354;
     register unsigned long a6 __asm("a6") = 0;
-    register unsigned long a0 __asm("a0") = 0;
-    register unsigned long a1 __asm("a1") = 0;
+    register unsigned long a0 __asm("a0") = 1;  /* type: cold reboot (0 is shutdown) */
+    register unsigned long a1 __asm("a1") = 0;  /* reason: none */
     __asm volatile ("ecall" : "+r"(a0) : "r"(a1), "r"(a6), "r"(a7));
 #endif
     while (1) {}
