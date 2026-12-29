@@ -50,7 +50,8 @@ typedef struct {
  *   -3  the blob declares an unsupported version (< 16)
  *   -4  the blob does not fit the destination buffer
  *   -5  no such node or property
- *   -6  the blob is malformed: an offset or length escapes it
+ *   -6  the blob is malformed: an offset or length escapes it, or the struct
+ *       block is cut off
  *   -7  the property is larger than the caller's buffer (see below)
  *   -8  the node path is deeper than FDT_MAX_PATH_DEPTH components
  */

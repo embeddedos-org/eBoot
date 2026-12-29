@@ -124,6 +124,12 @@ target_link_libraries(eboot_test_board_registry PRIVATE eboot_core)
 add_test(NAME test_board_registry COMMAND eboot_test_board_registry)
 list(APPEND EBLDR_UNIT_TESTS test_board_registry)
 
+# --- test_fdt_cut_off_struct: a cut-off struct block is malformed, not "not found" ---
+add_executable(eboot_test_fdt_cut_off_struct unit/test_fdt_cut_off_struct.c)
+target_link_libraries(eboot_test_fdt_cut_off_struct PRIVATE eboot_core)
+add_test(NAME test_fdt_cut_off_struct COMMAND eboot_test_fdt_cut_off_struct)
+list(APPEND EBLDR_UNIT_TESTS test_fdt_cut_off_struct)
+
 # --- test_slot_manager: Firmware slot management ---
 add_executable(eboot_test_slot_manager unit/test_slot_manager.c)
 target_link_libraries(eboot_test_slot_manager PRIVATE eboot_core)

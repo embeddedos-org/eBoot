@@ -277,6 +277,9 @@ int eos_fdt_get_prop(const void *fdt, uint32_t fdt_len,
             break;
         }
         case FDT_END:
+            /* FDT_END closes the tree, so nodes still open here mean the
+             * struct block is damaged. */
+            if (depth != 0) return -6;
             return -5; /* Property not found */
         case FDT_NOP:
             /* Legal padding; the spec allows it anywhere between tokens. */
@@ -291,7 +294,9 @@ int eos_fdt_get_prop(const void *fdt, uint32_t fdt_len,
             return -6;
         }
     }
-    return -5;
+    /* Ran out of struct block without an FDT_END: the tree is cut off, and
+     * what is missing may be the property that was asked for. */
+    return -6;
 }
 
 
