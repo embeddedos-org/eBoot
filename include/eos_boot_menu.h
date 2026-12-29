@@ -37,6 +37,10 @@ typedef struct {
 
 /**
  * Display the boot menu and wait for user selection.
+ *
+ * Bytes other than '1' to '7' are ignored and do not extend the wait. The
+ * watchdog is fed while waiting. Returns EOS_MENU_TIMEOUT after
+ * cfg->timeout_ms without a selection.
  */
 eos_menu_choice_t eos_boot_menu_run(const eos_boot_menu_config_t *cfg);
 
