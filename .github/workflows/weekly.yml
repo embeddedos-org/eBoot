@@ -73,12 +73,9 @@ jobs:
           cmake --build build -j$(nproc)
 
       - name: Run tests under Valgrind
-        run: |
-          for test in $(find build -name "test_*" -type f -executable 2>/dev/null); do
-            echo "=== Valgrind: $(basename $test) ==="
-            valgrind --leak-check=full --show-leak-kinds=all --error-exitcode=1 \
-              --track-origins=yes "$test" || true
-          done
+        # tests/CMakeLists.txt registers a valgrind_<suite> test, labelled
+        # "valgrind", for every C suite when it finds valgrind.
+        run: ctest --test-dir build -L valgrind --output-on-failure --no-tests=error
 
   report:
     name: Weekly Report
