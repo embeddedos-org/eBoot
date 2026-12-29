@@ -90,7 +90,7 @@ def detect_board_from_build():
     return None
 
 
-def resolve_image_path(image: str, board: str) -> str:
+def resolve_image_path(image: str) -> str:
     """Resolve the image path, looking for the same name in build output dirs.
 
     Only the image that was asked for is looked up. A missing image is
@@ -140,8 +140,7 @@ def handle_rpi4(config: dict, image: str, args) -> int:
         return 0
 
     print(f"  Copying {image} -> {dest}")
-    import shutil as sh
-    sh.copy2(image, dest)
+    shutil.copy2(image, dest)
 
     config_txt = mount_path / "config.txt"
     if not config_txt.exists():
@@ -299,7 +298,7 @@ def cmd_flash(args):
             sys.exit(1)
 
     cfg = get_board_config(boards, board)
-    image = resolve_image_path(args.image, board)
+    image = resolve_image_path(args.image)
 
     if not Path(image).exists():
         print(f"Error: image file not found: {image}", file=sys.stderr)

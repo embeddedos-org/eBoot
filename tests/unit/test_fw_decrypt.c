@@ -231,6 +231,11 @@ TEST(test_init_rejects_bad_arguments_and_unprovisioned_keys)
     memset(otp_key, 0, sizeof(otp_key));
     ASSERT(eos_fw_decrypt_init(&ctx, vec_iv) != EOS_OK);
 
+    /* So does an all-0xFF one: unprogrammed OTP reads back erased on many
+     * parts, and that key is as public as all-zero (see keystore.c). */
+    memset(otp_key, 0xFF, sizeof(otp_key));
+    ASSERT(eos_fw_decrypt_init(&ctx, vec_iv) == EOS_ERR_KEY);
+
     /* An OTP that cannot be read is not a reason to decrypt with garbage. */
     memcpy(otp_key, vec_key, sizeof(otp_key));
     otp_rc = EOS_ERR_FLASH;

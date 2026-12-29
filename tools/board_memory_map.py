@@ -225,7 +225,11 @@ def findings(initialisers, defined):
         value[field] = number
 
     flash = None
-    if value.get("flash_size"):
+    # A flash_base the table leaves out is 0, as in C. One it names that has
+    # no value (unevaluated or truncated, reported above) is not 0: checking
+    # containment against it would report every region outside flash.
+    if value.get("flash_size") and ("flash_base" in value
+                                    or "flash_base" not in initialisers):
         flash = (value.get("flash_base", 0), value["flash_size"])
         if flash[0] + flash[1] > FIELD_MAX + 1:
             out.append(("flash-wraps", "flash_size",
