@@ -221,7 +221,10 @@ int eos_fdt_get_prop(const void *fdt, uint32_t fdt_len,
             break;
         }
         case FDT_END_NODE:
-            if (in_target && depth == target_depth) in_target = false;
+            /* The target is closed and did not have the property. Stop here:
+             * a path without a unit address also matches the target's next
+             * sibling, and going on returned that node's value instead. */
+            if (in_target && depth == target_depth) return -5;
             /* Leaving a node un-matches it for the branch we return to. */
             if (matched >= depth - 1 && depth >= 2) matched = depth - 2;
             /* An unbalanced blob would drive depth negative and let a later
@@ -247,8 +250,8 @@ int eos_fdt_get_prop(const void *fdt, uint32_t fdt_len,
              * followed the blob into buf. */
             if (len > struct_size - offset) return -6;
 
-            /* depth, not just in_target: in_target is cleared by the
-             * target's own END_NODE, so it stays true for the whole subtree
+            /* depth, not just in_target: the target ends at its own
+             * END_NODE, so in_target stays true for the whole subtree
              * and a property on a *child* was returned as the target's own.
              * Real trees put properties before subnodes, so a property that
              * is present on the target is still found first -- the bug bit

@@ -83,6 +83,10 @@ int eos_fdt_load(uint32_t flash_addr, void *dest, uint32_t max_size);
  *                 the property's full length when -7 is returned, so the
  *                 caller can size a retry.
  *
+ * A path component without a unit address selects the first node of that name.
+ * If that node lacks the property the result is -5; a later sibling is not
+ * searched.
+ *
  * Returns -7 rather than truncating. A boot path reads bootargs through here,
  * and a silently clipped value that reports success loses whatever sat at the
  * end of the string.
