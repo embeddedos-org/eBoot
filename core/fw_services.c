@@ -13,6 +13,7 @@
 #include "eos_fwsvc.h"
 #include "eos_bootctl.h"
 #include "eos_hal.h"
+#include "eos_image.h"
 #include <string.h>
 
 /* Shared boot control block — initialized by bootloader before jump */
@@ -57,6 +58,24 @@ int eos_fw_get_status(eos_fw_status_t *out)
     return EOS_OK;
 }
 
+/* Record the version of the image a request names. Stage-1 does this for both
+ * slots on every boot; until then the control block still describes what was in
+ * the slot at the last scan. 0 means no image, as it does after a scan. */
+static void record_slot_version(eos_slot_t slot)
+{
+    eos_image_header_t hdr;
+    uint32_t version = 0;
+    uint32_t addr = eos_hal_slot_addr(slot);
+
+    if (addr != 0 && eos_image_parse_header(addr, &hdr) == EOS_OK)
+        version = hdr.image_version;
+
+    if (slot == EOS_SLOT_A)
+        fw_bctl.img_a_version = version;
+    else
+        fw_bctl.img_b_version = version;
+}
+
 int eos_fw_request_upgrade(eos_slot_t slot, eos_upgrade_mode_t mode)
 {
     int rc = ensure_loaded();
@@ -82,6 +101,7 @@ int eos_fw_request_upgrade(eos_slot_t slot, eos_upgrade_mode_t mode)
         fw_bctl.flags &= ~EOS_FLAG_UPGRADE_PENDING;
         fw_bctl.boot_attempts = 0;
     }
+    record_slot_version(slot);
 
     return eos_bootctl_save(&fw_bctl);
 }
