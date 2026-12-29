@@ -9,6 +9,7 @@ build_sim/
 *.map
 build-*/
 dist/
+docs/api/
 node_modules/
 __pycache__/
 *.pyc
