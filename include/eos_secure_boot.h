@@ -34,9 +34,9 @@ typedef struct {
 
 typedef enum {
     EOS_SBOOT_OK                = 0,
-    EOS_SBOOT_ERR_NO_IMAGE      = -1,
-    EOS_SBOOT_ERR_BAD_MAGIC     = -2,
-    EOS_SBOOT_ERR_BAD_HEADER    = -3,
+    EOS_SBOOT_ERR_NO_IMAGE      = -1,  /* No image magic, or a NULL argument */
+    EOS_SBOOT_ERR_BAD_MAGIC     = -2,  /* Not returned; see NO_IMAGE */
+    EOS_SBOOT_ERR_BAD_HEADER    = -3,  /* Unreadable or malformed header */
     EOS_SBOOT_ERR_INTEGRITY     = -4,  /* Hash mismatch */
     EOS_SBOOT_ERR_SIGNATURE     = -5,  /* Signature invalid */
     EOS_SBOOT_ERR_KEY_MISMATCH  = -6,  /* Key hash doesn't match OTP */

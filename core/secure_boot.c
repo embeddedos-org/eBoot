@@ -86,8 +86,11 @@ eos_secure_boot_result_t eos_secure_boot(const eos_secure_boot_config_t *cfg,
     eos_image_header_t hdr;
     int rc = eos_image_parse_header(cfg->image_addr, &hdr);
     if (rc != EOS_OK) {
-        attest_record(2, 0, NULL, NULL, EOS_SBOOT_ERR_BAD_HEADER);
-        return EOS_SBOOT_ERR_BAD_HEADER;
+        /* No image magic: the slot is empty, not damaged. */
+        eos_secure_boot_result_t result = (rc == EOS_ERR_NO_IMAGE)
+            ? EOS_SBOOT_ERR_NO_IMAGE : EOS_SBOOT_ERR_BAD_HEADER;
+        attest_record(2, 0, NULL, NULL, result);
+        return result;
     }
 
     /* ---- Step 2: Verify integrity (SHA-256 hash) ---- */
