@@ -311,6 +311,29 @@ TEST(test_write_rejects_bytes_past_the_image_container)
     ASSERT(eos_fw_update_write(&ctx, image, IMAGE_BUF_LEN + 1) == EOS_ERR_INVALID);
 }
 
+/* The boot path looks for the payload at hdr_size; the updater puts it at
+ * sizeof(eos_image_header_t). An image where the two differ was accepted and
+ * could never boot. */
+TEST(test_write_refuses_a_header_size_other_than_the_struct)
+{
+    static const uint16_t sizes[] = {
+        0, sizeof(eos_image_header_t) - 1, sizeof(eos_image_header_t) + 4
+    };
+    uint8_t image[IMAGE_BUF_LEN];
+    eos_fw_update_ctx_t ctx;
+
+    for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+        build_image(image, 3);
+        ((eos_image_header_t *)image)->hdr_size = sizes[i];
+
+        ASSERT(eos_fw_update_begin(&ctx, EOS_SLOT_B) == EOS_OK);
+        ASSERT(eos_fw_update_write(&ctx, image, IMAGE_BUF_LEN) == EOS_ERR_INVALID);
+        ASSERT(eos_fw_update_get_state(&ctx) == EOS_FW_STATE_ERROR);
+        ASSERT(ctx.last_error == EOS_ERR_INVALID);
+        ASSERT(sim_flash[SIM_SLOT_B_ADDR] == 0xFF);
+    }
+}
+
 /*
  * A block-framed transport asks how much of the container is still
  * outstanding so it can stop before its own padding. The header remainder
@@ -520,6 +543,7 @@ int main(void)
     run_test_finalize_tampered_tlv_area_is_refused();
     run_test_write_does_not_reach_verify_until_tlv_arrives();
     run_test_write_rejects_bytes_past_the_image_container();
+    run_test_write_refuses_a_header_size_other_than_the_struct();
     run_test_bytes_wanted_tracks_the_remaining_container();
     run_test_trailing_byte_is_rejected_the_same_across_chunk_boundaries();
     run_test_finalize_accepts_tlv_counter_equal_to_floor();

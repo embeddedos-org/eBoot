@@ -100,6 +100,15 @@ int eos_fw_update_write(eos_fw_update_ctx_t *ctx, const uint8_t *data, size_t le
                 return EOS_ERR_NO_IMAGE;
             }
 
+            /* The payload is written right after the header struct, while the
+             * boot path reads it at hdr_size. Any other hdr_size would be
+             * installed and then fail its integrity check on every boot. */
+            if (ctx->header.hdr_size != sizeof(eos_image_header_t)) {
+                ctx->state = EOS_FW_STATE_ERROR;
+                ctx->last_error = EOS_ERR_INVALID;
+                return EOS_ERR_INVALID;
+            }
+
             /* header + payload + TLV must fit the slot, overflow-safe. */
             if (ctx->header.image_size == 0 ||
                 ctx->slot_size < sizeof(eos_image_header_t)) {
