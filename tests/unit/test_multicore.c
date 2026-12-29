@@ -264,6 +264,148 @@ TEST(test_ipi_mailbox_fallback)
     ASSERT(dummy_mailbox == 0xDEADBEEF);
 }
 
+/* ---- Reset, wait, failed start and IPI ops ---- */
+
+static int op_rc;                   /* result the scripted ops return */
+static int op_calls;
+static uint8_t op_core;
+static uint32_t op_message;
+
+static int scripted_start(const eos_core_config_t *cfg)
+{
+    op_calls++;
+    op_core = cfg->core_id;
+    return op_rc;
+}
+
+static int scripted_core_op(uint8_t core_id)
+{
+    op_calls++;
+    op_core = core_id;
+    return op_rc;
+}
+
+static int scripted_ipi(uint8_t core_id, uint32_t message)
+{
+    op_calls++;
+    op_core = core_id;
+    op_message = message;
+    return op_rc;
+}
+
+static uint32_t wait_tick;
+static uint32_t wait_feeds;
+static uint32_t wait_get_tick(void) { return wait_tick++; }
+static void wait_feed(void) { wait_feeds++; }
+
+static const eos_board_ops_t wait_board_ops = {
+    .get_tick_ms   = wait_get_tick,
+    .watchdog_feed = wait_feed,
+};
+
+/* Core 1 reports RUNNING once the clock passes 5 ms. */
+static eos_core_state_t running_after_5ms(uint8_t core_id)
+{
+    (void)core_id;
+    return wait_tick > 5 ? EOS_CORE_STATE_RUNNING : EOS_CORE_STATE_STARTING;
+}
+
+static void ops_setup(const eos_multicore_ops_t *ops)
+{
+    mc_setup();
+    op_rc = EOS_OK;
+    op_calls = 0;
+    op_core = 0xFF;
+    op_message = 0;
+    wait_tick = 0;
+    wait_feeds = 0;
+    eos_hal_init(&wait_board_ops);
+    eos_multicore_init(ops);
+}
+
+TEST(test_reset_uses_the_reset_op)
+{
+    static const eos_multicore_ops_t ops = {
+        .start_core = mock_start_core,
+        .reset_core = scripted_core_op,
+    };
+    ops_setup(&ops);
+    ASSERT(eos_multicore_reset(1) == EOS_OK);
+    ASSERT(op_calls == 1);
+    ASSERT(op_core == 1);
+    ASSERT(mock_start_count == 0);
+
+    op_rc = EOS_ERR_TIMEOUT;
+    ASSERT(eos_multicore_reset(1) == EOS_ERR_TIMEOUT);
+
+    /* The primary core and an id past the table never reach the op. */
+    ASSERT(eos_multicore_reset(0) == EOS_ERR_INVALID);
+    ASSERT(eos_multicore_reset(EOS_MAX_CORES) == EOS_ERR_INVALID);
+    ASSERT(op_calls == 2);
+}
+
+TEST(test_reset_falls_back_to_stop_and_start)
+{
+    static const eos_multicore_ops_t ops = {
+        .start_core = mock_start_core,
+        .stop_core  = scripted_core_op,
+    };
+    ops_setup(&ops);
+    ASSERT(eos_multicore_start_smp(1, 0x08020000, 0x20010000) == EOS_OK);
+    ASSERT(eos_multicore_reset(1) == EOS_OK);
+    ASSERT(op_calls == 1);              /* stopped once */
+    ASSERT(mock_start_count == 2);      /* and started again */
+    ASSERT(eos_multicore_get_state(1) == EOS_CORE_STATE_RUNNING);
+
+    /* A core that did not stop is not started a second time. */
+    op_rc = EOS_ERR_TIMEOUT;
+    ASSERT(eos_multicore_reset(1) == EOS_ERR_TIMEOUT);
+    ASSERT(mock_start_count == 2);
+}
+
+TEST(test_failed_start_is_returned_and_marks_the_core)
+{
+    static const eos_multicore_ops_t ops = { .start_core = scripted_start };
+    ops_setup(&ops);
+    op_rc = EOS_ERR_TIMEOUT;
+    ASSERT(eos_multicore_start_smp(1, 0x08020000, 0x20010000) == EOS_ERR_TIMEOUT);
+    ASSERT(op_core == 1);
+    ASSERT(eos_multicore_get_state(1) == EOS_CORE_STATE_ERROR);
+
+    /* Waiting for that core ends at once instead of running to the timeout. */
+    ASSERT(eos_multicore_wait_state(1, EOS_CORE_STATE_RUNNING, 1000)
+           == EOS_ERR_GENERIC);
+    ASSERT(wait_feeds == 0);
+}
+
+TEST(test_wait_state_reaches_the_target_or_times_out)
+{
+    static const eos_multicore_ops_t ops = {
+        .start_core = mock_start_core,
+        .get_core_state = running_after_5ms,
+    };
+    ops_setup(&ops);
+    ASSERT(eos_multicore_wait_state(1, EOS_CORE_STATE_RUNNING, 100) == EOS_OK);
+    ASSERT(wait_feeds > 0);             /* the watchdog is fed while waiting */
+
+    ASSERT(eos_multicore_wait_state(1, EOS_CORE_STATE_STOPPED, 100)
+           == EOS_ERR_TIMEOUT);
+    ASSERT(eos_multicore_wait_state(EOS_MAX_CORES, EOS_CORE_STATE_RUNNING, 100)
+           == EOS_ERR_INVALID);
+}
+
+TEST(test_send_ipi_uses_the_op)
+{
+    static const eos_multicore_ops_t ops = { .send_ipi = scripted_ipi };
+    ops_setup(&ops);
+    ASSERT(eos_multicore_send_ipi(2, 0x1234u) == EOS_OK);
+    ASSERT(op_core == 2);
+    ASSERT(op_message == 0x1234u);
+
+    op_rc = EOS_ERR_TIMEOUT;
+    ASSERT(eos_multicore_send_ipi(2, 0x1234u) == EOS_ERR_TIMEOUT);
+}
+
 /* ---- AMP slot verification ----
  *
  * The AMP path parsed the slot header and started the core on it. A header
@@ -336,6 +478,11 @@ int main(void)
     run_test_boot_all();
     run_test_invalid_core_id();
     run_test_ipi_mailbox_fallback();
+    run_test_reset_uses_the_reset_op();
+    run_test_reset_falls_back_to_stop_and_start();
+    run_test_failed_start_is_returned_and_marks_the_core();
+    run_test_wait_state_reaches_the_target_or_times_out();
+    run_test_send_ipi_uses_the_op();
     run_test_amp_starts_a_verified_image();
     run_test_amp_refuses_a_failed_signature();
     run_test_amp_refuses_a_failed_integrity_check();
