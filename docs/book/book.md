@@ -678,7 +678,7 @@ int eos_ed25519_verify(const eos_ed25519_ctx_t *ctx,
 ![Figure: eBoot OTA Firmware Update Pipeline — download, verify, write, reboot cycle](images/firmware-update-flow.png)
 
 
-eBoot uses a stream-based firmware update pipeline that processes data in 256-byte chunks. The firmware image is never fully loaded into RAM — chunks are written directly to the target flash slot as they arrive.
+eBoot uses a stream-based firmware update pipeline that accepts the image in chunks of any size. The image is never fully loaded into RAM: only the 156-byte header is buffered, and payload and TLV chunks are written to the target slot as they arrive.
 
 ```c
 #include "eos_fw_update.h"
@@ -700,30 +700,32 @@ eos_fw_update_finalize(&ctx, EOS_UPGRADE_TEST);
 
 ### 6.2 Firmware Update API — `eos_fw_update.h`
 
-| Function | Signature | Description |
-|---|---|---|
-| `eos_fw_update_begin` | `int eos_fw_update_begin(eos_fw_update_ctx_t *ctx, uint8_t target_slot)` | Initialize update context and erase target slot |
-| `eos_fw_update_write` | `int eos_fw_update_write(eos_fw_update_ctx_t *ctx, const uint8_t *data, size_t len)` | Write a chunk to the target slot |
-| `eos_fw_update_finalize` | `int eos_fw_update_finalize(eos_fw_update_ctx_t *ctx, eos_upgrade_mode_t mode)` | Verify and commit the update |
-| `eos_fw_update_abort` | `int eos_fw_update_abort(eos_fw_update_ctx_t *ctx)` | Cancel an in-progress update |
-| `eos_fw_update_progress` | `uint32_t eos_fw_update_progress(const eos_fw_update_ctx_t *ctx)` | Get update progress (0-100%) |
+| Function | Description |
+|---|---|
+| `int eos_fw_update_begin(eos_fw_update_ctx_t *ctx, eos_slot_t slot)` | Start an update and erase `slot`. The active slot is refused with `EOS_ERR_INVALID` |
+| `int eos_fw_update_write(eos_fw_update_ctx_t *ctx, const uint8_t *data, size_t len)` | Write the next chunk of header, payload or TLV area |
+| `uint32_t eos_fw_update_bytes_wanted(const eos_fw_update_ctx_t *ctx)` | Bytes still wanted: the rest of the header until it is complete, then the rest of the payload and TLV area |
+| `int eos_fw_update_finalize(eos_fw_update_ctx_t *ctx, eos_upgrade_mode_t mode)` | Check the payload hash, the signature and the anti-rollback counter, then request the upgrade |
+| `void eos_fw_update_abort(eos_fw_update_ctx_t *ctx)` | Clear the context. The slot stays erased or partly written |
+| `uint8_t eos_fw_update_progress(const eos_fw_update_ctx_t *ctx)` | Progress, 0 to 100 |
+| `eos_fw_update_state_t eos_fw_update_get_state(const eos_fw_update_ctx_t *ctx)` | Current state |
 
 ### 6.3 Upgrade Modes
 
 | Mode | Behavior |
 |---|---|
-| `EOS_UPGRADE_TEST` | Boot new firmware once; if it fails to call `eos_slot_confirm_boot()`, rollback on next reset |
-| `EOS_UPGRADE_COMMIT` | Immediately commit new firmware as active; no automatic rollback |
-| `EOS_UPGRADE_FACTORY` | Replace factory image (irreversible) |
+| `EOS_UPGRADE_TEST` | The slot becomes pending. The next boot makes it active as a test boot. The application must call `eos_fw_confirm_running_image()` within `max_attempts` boots (3 by default), or stage-1 goes back to the other slot |
+| `EOS_UPGRADE_PERMANENT` | The slot becomes active and confirmed at once |
+
+The boot attempt counter also runs after a permanent upgrade, so the application still has to call `eos_fw_confirm_running_image()` after each boot.
 
 ### 6.4 Update State Machine
 
 ```
-IDLE ──▶ ERASING ──▶ RECEIVING ──▶ VERIFYING ──▶ COMMITTING ──▶ DONE
-  │                      │              │              │
-  │                      ▼              ▼              ▼
-  └──────────────────── ABORTED ◀── FAILED ◀────── FAILED
+IDLE ──▶ HEADER ──▶ PAYLOAD ──▶ TLV ──▶ VERIFY ──▶ COMPLETE
 ```
+
+The names in the header start with `EOS_FW_STATE_`. An image without a TLV area goes from `PAYLOAD` to `VERIFY`. A bad header, a flash error or a failed check in `eos_fw_update_finalize()` leads to `EOS_FW_STATE_ERROR`; `last_error` in the context holds the reason. `eos_fw_update_abort()` returns to `EOS_FW_STATE_IDLE` from any state.
 
 ---
 
@@ -1297,17 +1299,16 @@ During an update, new firmware is written to the inactive slot while the active 
 
 ### 15.2 OTA Update Sequence
 
-```bash
-# On the device (initiated by application):
-1. Application receives new firmware over network
-2. Application calls eos_fw_update_begin(EOS_SLOT_B)
-3. Application streams firmware chunks via eos_fw_update_write()
-4. Application calls eos_fw_update_finalize(EOS_UPGRADE_TEST)
-5. Device reboots
-6. eBoot verifies Slot B and boots it in test mode
-7. Application calls eos_slot_confirm_boot() on successful startup
-8. On next reboot, eBoot commits Slot B as permanent active slot
-```
+Slot A is active in this example. eBoot has no network code: getting the image to the device is the application's work.
+
+1. The application receives the new image.
+2. It calls `eos_fw_update_begin(&ctx, EOS_SLOT_B)`, which erases slot B.
+3. It passes the whole container, `[header][payload][TLV area]`, to `eos_fw_update_write()` in chunks.
+4. It calls `eos_fw_update_finalize(&ctx, EOS_UPGRADE_TEST)` and checks the result.
+5. It resets the device.
+6. Stage-1 verifies slot B, makes it the active slot and boots it as a test boot.
+7. The new application runs its self-test and calls `eos_fw_confirm_running_image()`.
+8. Slot B stays active. Without the call in step 7, stage-1 goes back to slot A after `max_attempts` boots.
 
 ---
 
@@ -1315,25 +1316,22 @@ During an update, new firmware is written to the inactive slot while the active 
 
 ### 16.1 Chunk Processing
 
-The firmware update pipeline processes data in 256-byte chunks by default:
+The caller chooses the chunk size. The context, `eos_fw_update_ctx_t` in `include/eos_fw_update.h`, is allocated by the caller and holds:
 
-```c
-typedef struct {
-    uint8_t          target_slot;
-    uint32_t         bytes_written;
-    uint32_t         expected_size;
-    eos_sha256_ctx_t hash_ctx;
-    uint8_t          sector_buffer[4096];
-    uint32_t         buffer_offset;
-    eos_fw_update_state_t state;
-} eos_fw_update_ctx_t;
-```
+| Fields | Purpose |
+|---|---|
+| `state`, `last_error` | State of section 6.4 and the reason for `EOS_FW_STATE_ERROR` |
+| `target_slot`, `target_addr`, `slot_size` | The slot being written |
+| `hdr_buf`, `hdr_received`, `header`, `header_parsed` | The header, collected until all 156 bytes are there |
+| `payload_written`, `payload_total`, `tlv_written`, `tlv_total`, `write_addr` | Position in the container |
+| `sha_ctx`, `crc_accum` | Running hash of the payload |
+| `total_received` | Bytes accepted, for the progress value |
 
 The update container is `[header][payload][TLV area]`, and `eos_fw_update_write()` must receive all three parts. Bytes beyond the complete container are rejected rather than discarded.
 
-### 16.2 Flash Sector Alignment
+### 16.2 Flash Alignment
 
-Most flash memories require sector-aligned writes. The update pipeline handles alignment automatically by accumulating data in a sector buffer before writing complete sectors to flash.
+`eos_fw_update_begin()` erases the whole slot. After that the pipeline does no alignment: each chunk goes to `eos_hal_flash_write()` as it is, at the next address, and the payload starts 156 bytes into the slot. There is no sector buffer. The `flash_write` operation of the board must therefore accept any address and length inside an erased slot. If the flash can only program larger units, the board port has to handle that.
 
 ---
 
