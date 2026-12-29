@@ -131,7 +131,7 @@ This separation allows Stage-0 to remain small and simple (typically 8-16 KB), m
 | Category | Features |
 |---|---|
 | **Boot Management** | Staged boot (stage-0 + stage-1), A/B slots with automatic rollback, boot policy engine |
-| **Secure Boot** | Self-contained SHA-256 [@fips180], CRC-32, Ed25519 [@bernstein2012] signature stubs, anti-rollback |
+| **Secure Boot** | Self-contained SHA-256 [@fips180], CRC-32, Ed25519 [@bernstein2012] signature verification, anti-rollback |
 | **Firmware Update** | Stream-based pipeline (256B chunks), XMODEM/YMODEM/raw transports, pluggable custom transports |
 | **Multicore** | SMP, AMP, lockstep boot; ARM PSCI, RISC-V SBI HSM, x86 SIPI, mailbox support |
 | **Hardware Config** | Declarative pin muxing, memory regions, interrupt priorities, clock trees via macros |
@@ -626,7 +626,7 @@ int eos_ed25519_verify(const eos_ed25519_ctx_t *ctx,
                         const uint8_t signature[64]);
 ```
 
-> **Note**: The Ed25519 implementation in eBoot is a verification stub. For production deployments requiring real cryptographic signature verification, integrate with a certified crypto library or hardware security module. See the security hardening guide in Chapter 12.
+> **Note**: `core/ed25519_verify.c` is a full verifier for RFC 8032 section 5.1.7. It verifies only; it does not sign. `tests/unit/test_ed25519.c` checks it against the RFC 8032 section 7.1 vectors, and `tests/unit/test_ed25519_contract.c` against a generated table of signatures that must be accepted or refused. These are host tests. The code has had no external review and no certification.
 
 ### 5.4 Verification Flow
 
@@ -1222,9 +1222,8 @@ python tools/eboot_verify.py \
 |---|---|---|---|
 | `eos_sha256()` | SHA-256 | 32 bytes | Image integrity verification |
 | `eos_sha256_init/update/final()` | SHA-256 (streaming) | 32 bytes | Large image hashing without full RAM |
-| `eos_crc32()` | CRC-32 | 4 bytes | Quick header/BCB integrity check |
-| `eos_crc32_update()` | CRC-32 (streaming) | 4 bytes | Incremental CRC computation |
-| `eos_ed25519_verify()` | Ed25519 | boolean | Firmware signature verification |
+| `eos_crc32_checked()` | CRC-32 of a flash region | 4 bytes | Integrity check that reports a failed read |
+| `eos_ed25519_verify()` | Ed25519 | status code: `EOS_OK` or a negative error | Firmware signature verification |
 
 ### 13.2 Performance Characteristics
 
@@ -1238,9 +1237,9 @@ python tools/eboot_verify.py \
 
 ### 13.3 Security Considerations
 
-- **SHA-256**: Full implementation following FIPS 180-4. Suitable for production use.
-- **CRC-32**: Used only for quick integrity checks (header, BCB). Not cryptographically secure.
-- **Ed25519**: Currently implemented as a verification stub. For production, replace with a certified implementation or hardware crypto accelerator.
+- **SHA-256**: Full implementation following FIPS 180-4, tested against known vectors in `tests/unit/test_crypto.c`. Not certified.
+- **CRC-32**: Detects accidental corruption, for example in the boot control block. Not cryptographically secure.
+- **Ed25519**: Full verify-only implementation of RFC 8032 section 5.1.7 (`core/ed25519_verify.c`), using the SHA-512 in `core/sha512.c`. Tested on the host against the RFC 8032 vectors. No external review and no certification.
 
 ---
 
