@@ -367,6 +367,19 @@ target_link_libraries(eboot_test_bootloader_protect PRIVATE eboot_core)
 add_test(NAME test_bootloader_protect COMMAND eboot_test_bootloader_protect)
 list(APPEND EBLDR_UNIT_TESTS test_bootloader_protect)
 
+# --- test_riscv64_virt_flash: program and erase use the CFI command set ---
+# The test #includes board_riscv64_virt.c with EBLDR_TEST_CFI_FLASH, which
+# sends each flash access of the driver to a small NOR model in the test.
+add_executable(eboot_test_riscv64_virt_flash unit/test_riscv64_virt_flash.c)
+target_compile_definitions(eboot_test_riscv64_virt_flash PRIVATE
+    EBLDR_TEST_CFI_FLASH)
+target_include_directories(eboot_test_riscv64_virt_flash PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../boards/riscv64_virt
+)
+target_link_libraries(eboot_test_riscv64_virt_flash PRIVATE eboot_core)
+add_test(NAME test_riscv64_virt_flash COMMAND eboot_test_riscv64_virt_flash)
+list(APPEND EBLDR_UNIT_TESTS test_riscv64_virt_flash)
+
 # --- test_bootloader_replace: privileged in-band stage-1 replacement ---
 # The request side verifies the staged image (structure, target, SHA-256
 # integrity, Ed25519 signature, anti-rollback counter) and writes the

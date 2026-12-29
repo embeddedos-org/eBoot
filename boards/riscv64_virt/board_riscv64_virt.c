@@ -18,6 +18,7 @@
 #define VIRT_UART0_BASE     0x10000000
 #define VIRT_FLASH_BASE     0x20000000
 #define VIRT_FLASH_SIZE     (32 * 1024 * 1024)
+#define VIRT_FLASH_SECTOR   (256 * 1024)
 #define VIRT_RAM_BASE       0x80000000
 
 /* Slot layout in flash */
@@ -41,7 +42,57 @@
 
 static volatile uint32_t tick_ms = 0;
 
-/* ---- Flash (memory-mapped on QEMU virt) ---- */
+/* ---- Flash (CFI parallel NOR on QEMU virt) ----
+ *
+ * The machine has pflash_cfi01 devices: two 16-bit chips side by side on a
+ * 32-bit bus. Reads are plain loads, but a plain store is a command, so data
+ * is programmed and erased with the Intel command set. Each command goes to
+ * both chips, and each chip reports its own status. The code runs from RAM:
+ * the array cannot be read while a command is in progress. */
+#define CFI_BOTH(x)         ((uint32_t)(x) * 0x00010001u)
+#define CFI_ERASE           0x20
+#define CFI_PROGRAM         0x40
+#define CFI_CLEAR_STATUS    0x50
+#define CFI_ERASE_CONFIRM   0xD0
+#define CFI_READ_ARRAY      0xFF
+#define CFI_STATUS_READY    CFI_BOTH(0x80)
+#define CFI_STATUS_ERRORS   CFI_BOTH(0x3A)  /* erase, program, VPP, locked */
+#define CFI_POLL_LIMIT      10000000u
+
+#ifdef EBLDR_TEST_CFI_FLASH
+/* Host unit tests supply a flash model: tests/unit/test_riscv64_virt_flash.c. */
+extern uint32_t eboot_test_flash_load(uint32_t addr);
+extern void eboot_test_flash_store(uint32_t addr, uint32_t value);
+#define flash_load32(addr)          eboot_test_flash_load(addr)
+#define flash_store32(addr, value)  eboot_test_flash_store((addr), (value))
+#else
+#define flash_load32(addr)          (*(volatile uint32_t *)(uintptr_t)(addr))
+#define flash_store32(addr, value)  (*(volatile uint32_t *)(uintptr_t)(addr) = (value))
+#endif
+
+static bool rv64_flash_in_range(uint32_t addr, size_t len)
+{
+    return addr >= VIRT_FLASH_BASE && len <= VIRT_FLASH_SIZE
+        && addr - VIRT_FLASH_BASE <= VIRT_FLASH_SIZE - len;
+}
+
+/* Run one two-cycle command on the word at addr and leave the flash readable. */
+static int rv64_flash_command(uint32_t addr, uint8_t command, uint32_t second)
+{
+    uint32_t status = 0;
+
+    flash_store32(addr, CFI_BOTH(CFI_CLEAR_STATUS));
+    flash_store32(addr, CFI_BOTH(command));
+    flash_store32(addr, second);
+    for (uint32_t i = 0; i < CFI_POLL_LIMIT; i++) {
+        status = flash_load32(addr);
+        if ((status & CFI_STATUS_READY) == CFI_STATUS_READY) break;
+    }
+    flash_store32(addr, CFI_BOTH(CFI_READ_ARRAY));
+
+    if ((status & CFI_STATUS_READY) != CFI_STATUS_READY) return EOS_ERR_TIMEOUT;
+    return (status & CFI_STATUS_ERRORS) ? EOS_ERR_FLASH : EOS_OK;
+}
 
 static int rv64_flash_read(uint32_t addr, void *buf, size_t len)
 {
@@ -51,14 +102,40 @@ static int rv64_flash_read(uint32_t addr, void *buf, size_t len)
 
 static int rv64_flash_write(uint32_t addr, const void *buf, size_t len)
 {
-    /* QEMU pflash: write-through for CFI flash model */
-    memcpy((void *)(uintptr_t)addr, buf, len);
+    const uint8_t *src = (const uint8_t *)buf;
+
+    if (!rv64_flash_in_range(addr, len)) return EOS_ERR_INVALID;
+
+    /* Whole words only; bytes outside the request keep their value. */
+    while (len > 0) {
+        uint32_t offset = addr & 3u;
+        size_t n = 4u - offset;
+        if (n > len) n = len;
+
+        uint32_t word = flash_load32(addr - offset);
+        memcpy((uint8_t *)&word + offset, src, n);
+        int rc = rv64_flash_command(addr - offset, CFI_PROGRAM, word);
+        if (rc != EOS_OK) return rc;
+
+        addr += (uint32_t)n;
+        src += n;
+        len -= n;
+    }
     return EOS_OK;
 }
 
 static int rv64_flash_erase(uint32_t addr, size_t len)
 {
-    memset((void *)(uintptr_t)addr, 0xFF, len);
+    if (!rv64_flash_in_range(addr, len)) return EOS_ERR_INVALID;
+    if (len == 0) return EOS_OK;
+
+    /* Every sector the range touches. */
+    uint32_t sector = addr & ~(uint32_t)(VIRT_FLASH_SECTOR - 1);
+    uint32_t last = (addr + (uint32_t)(len - 1)) & ~(uint32_t)(VIRT_FLASH_SECTOR - 1);
+    for (; sector <= last; sector += VIRT_FLASH_SECTOR) {
+        int rc = rv64_flash_command(sector, CFI_ERASE, CFI_BOTH(CFI_ERASE_CONFIRM));
+        if (rc != EOS_OK) return rc;
+    }
     return EOS_OK;
 }
 
