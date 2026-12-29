@@ -75,6 +75,17 @@ static eos_reset_reason_t sim_reset_reason(void) { return EOS_RESET_POWER_ON; }
 static bool sim_recovery_pin(void) { return false; }
 static void sim_system_reset(void) {}
 
+/* The mocked headers carry no TLV area, so every image has counter 0. */
+static uint32_t rollback_floor;
+static int      monotonic_result;
+
+static int sim_monotonic_read(uint32_t *value)
+{
+    if (monotonic_result != EOS_OK) return monotonic_result;
+    *value = rollback_floor;
+    return EOS_OK;
+}
+
 static const eos_board_ops_t sim_ops = {
     .flash_base          = 0,
     .flash_size          = SIM_FLASH_SIZE,
@@ -104,6 +115,7 @@ static const eos_board_ops_t sim_ops = {
     .disable_interrupts  = sim_noop,
     .enable_interrupts   = sim_noop,
     .deinit_peripherals  = sim_noop,
+    .monotonic_read      = sim_monotonic_read,
 };
 
 /* ---- Scriptable per-slot verification results ---- */
@@ -173,6 +185,8 @@ static int tests_passed = 0;
             slot_flags[i] = 0; \
         } \
         erase_result = EOS_OK; \
+        rollback_floor = 0; \
+        monotonic_result = EOS_OK; \
         erased_addr = 0; \
         erased_size = 0; \
         eos_hal_init(&sim_ops); \
@@ -273,6 +287,25 @@ TEST(test_payload_that_cannot_run_falls_back_to_the_other_slot)
     }
 }
 
+/* The jump refuses these images, so the scan must not offer them. */
+TEST(test_image_below_the_rollback_floor_is_invalid)
+{
+    make_valid(EOS_SLOT_A, EOS_VERSION_MAKE(1, 0, 0));
+    ASSERT(eos_slot_scan_all() == 1);
+
+    rollback_floor = 1;
+    ASSERT(eos_slot_scan_all() == 0);
+    ASSERT(eos_slot_get_state(EOS_SLOT_A) == EOS_SLOT_STATE_INVALID);
+    ASSERT(!eos_slot_is_valid(EOS_SLOT_A));
+    ASSERT(eos_slot_get_version(EOS_SLOT_A) == 0);
+
+    /* A floor that cannot be read proves nothing about the image. */
+    rollback_floor = 0;
+    monotonic_result = EOS_ERR_FLASH;
+    ASSERT(eos_slot_scan_all() == 0);
+    ASSERT(eos_slot_get_state(EOS_SLOT_A) == EOS_SLOT_STATE_INVALID);
+}
+
 TEST(test_invalid_slot_is_rejected)
 {
     ASSERT(!eos_slot_is_valid(EOS_SLOT_RECOVERY));
@@ -369,6 +402,7 @@ int main(void)
     run_test_scan_two_valid_slots();
     run_test_verification_failures_are_invalid();
     run_test_payload_that_cannot_run_falls_back_to_the_other_slot();
+    run_test_image_below_the_rollback_floor_is_invalid();
     run_test_invalid_slot_is_rejected();
     run_test_erase_updates_state_only_on_success();
     run_test_boot_attempts_drive_rollback();

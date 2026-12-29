@@ -14,6 +14,10 @@
 #include "eos_types.h"
 #include <string.h>
 
+/* Test device ("sifive,test1"): writing this value resets the machine */
+#define VIRT_TEST_DEVICE    (*(volatile uint32_t *)0x00100000)
+#define VIRT_TEST_RESET     0x7777
+
 /* QEMU virt machine memory map */
 #define VIRT_UART0_BASE     0x10000000
 #define VIRT_FLASH_BASE     0x20000000
@@ -39,7 +43,10 @@
 #define UART_DLL    (*(volatile uint8_t *)(VIRT_UART0_BASE + 0x00))
 #define UART_DLM    (*(volatile uint8_t *)(VIRT_UART0_BASE + 0x01))
 
-static volatile uint32_t tick_ms = 0;
+/* The "time" CSR counts at 10 MHz on this machine */
+#define VIRT_TICKS_PER_MS   10000U
+
+static uint32_t rv64_get_tick_ms(void);
 
 /* ---- Flash (memory-mapped on QEMU virt) ---- */
 
@@ -89,11 +96,11 @@ static int rv64_uart_send(const void *buf, size_t len)
 static int rv64_uart_recv(void *buf, size_t len, uint32_t timeout_ms)
 {
     uint8_t *p = (uint8_t *)buf;
-    uint32_t start = tick_ms;
+    uint32_t start = rv64_get_tick_ms();
 
     for (size_t i = 0; i < len; i++) {
         while (!(UART_LSR & 0x01)) {  /* Wait data ready */
-            if ((tick_ms - start) >= timeout_ms) return EOS_ERR_TIMEOUT;
+            if ((rv64_get_tick_ms() - start) >= timeout_ms) return EOS_ERR_TIMEOUT;
         }
         p[i] = UART_RBR;
     }
@@ -109,14 +116,9 @@ static eos_reset_reason_t rv64_get_reset_reason(void)
 
 static void rv64_system_reset(void)
 {
-    /* SBI ecall for system reset: EID=0x53525354 (SRST), FID=0 */
-#if defined(__riscv)
-    register unsigned long a7 __asm ("a7") = 0x53525354;
-    register unsigned long a6 __asm ("a6") = 0;
-    register unsigned long a0 __asm ("a0") = 0;  /* SHUTDOWN */
-    register unsigned long a1 __asm ("a1") = 0;  /* COLD REBOOT */
-    __asm volatile ("ecall" : "+r"(a0) : "r"(a1), "r"(a6), "r"(a7));
-#endif
+    /* The machine restarts, so this write does not return. It works in M-mode
+     * and under OpenSBI; an SBI call works only when there is firmware below. */
+    VIRT_TEST_DEVICE = VIRT_TEST_RESET;
     while (1) {}
 }
 
@@ -133,8 +135,13 @@ static void rv64_jump(uint32_t vector_addr)
 
 static uint32_t rv64_get_tick_ms(void)
 {
-    /* Read RISC-V mtime register via memory-mapped CLINT */
-    return tick_ms;
+    /* rdtime works in M-mode and under OpenSBI, which does not let the code
+     * above it read mtime in the CLINT. */
+    uint64_t time = 0;
+#if defined(__riscv)
+    __asm volatile ("rdtime %0" : "=r"(time));
+#endif
+    return (uint32_t)(time / VIRT_TICKS_PER_MS);
 }
 
 /* ---- Interrupt control ---- */

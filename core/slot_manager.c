@@ -10,6 +10,7 @@
 #include "eos_bootctl.h"
 #include "eos_image.h"
 #include "eos_slot_manager.h"
+#include "eos_rollback.h"
 #include "eos_hal.h"
 
 /* Per-slot cached state */
@@ -73,6 +74,19 @@ static int verify_slot(eos_slot_t slot)
     /* A slot the jump would refuse must not be selected: the boot policy
      * falls back to the other slot only from here, not from a failed jump. */
     rc = eos_image_check_runnable(&si->header);
+    if (rc != EOS_OK) {
+        si->state = EOS_SLOT_STATE_INVALID;
+        return rc;
+    }
+
+    /* The jump refuses an image below the anti-rollback floor, so such an
+     * image is no boot candidate either. Calling it valid made the policy
+     * select it again on every boot, and the refused jump end in recovery,
+     * while the other slot held an image that could boot. */
+    uint32_t counter = 0;
+    rc = eos_rollback_read_image_counter(addr, &counter);
+    if (rc == EOS_OK)
+        rc = eos_rollback_verify(counter);
     if (rc != EOS_OK) {
         si->state = EOS_SLOT_STATE_INVALID;
         return rc;
