@@ -30,7 +30,6 @@
 #define SPARC_CPU_HZ                80000000
 #define SPARC_BOARD_ID              0x1401
 
-void board_sparc_early_init(void);
 const eos_board_ops_t *board_sparc_get_ops(void);
 
 #endif /* BOARD_SPARC_H */

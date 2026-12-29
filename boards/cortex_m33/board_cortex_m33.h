@@ -30,7 +30,6 @@
 #define CORTEX_M33_CPU_HZ                110000000
 #define CORTEX_M33_BOARD_ID              0x3301
 
-void board_cortex_m33_early_init(void);
 const eos_board_ops_t *board_cortex_m33_get_ops(void);
 
 #endif /* BOARD_CORTEX_M33_H */

@@ -39,7 +39,6 @@
 #define POWERPC_CPU_HZ              800000000
 #define POWERPC_BOARD_ID            0x1101
 
-void board_powerpc_early_init(void);
 const eos_board_ops_t *board_powerpc_get_ops(void);
 
 #endif /* BOARD_POWERPC_H */

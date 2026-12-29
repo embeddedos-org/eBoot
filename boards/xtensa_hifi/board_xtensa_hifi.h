@@ -30,7 +30,6 @@
 #define XTENSA_HIFI_CPU_HZ                800000000
 #define XTENSA_HIFI_BOARD_ID              0xFD01
 
-void board_xtensa_hifi_early_init(void);
 const eos_board_ops_t *board_xtensa_hifi_get_ops(void);
 
 #endif /* BOARD_XTENSA_HIFI_H */

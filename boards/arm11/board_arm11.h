@@ -30,7 +30,6 @@
 #define ARM11_CPU_HZ                700000000
 #define ARM11_BOARD_ID              0xCB01
 
-void board_arm11_early_init(void);
 const eos_board_ops_t *board_arm11_get_ops(void);
 
 #endif /* BOARD_ARM11_H */

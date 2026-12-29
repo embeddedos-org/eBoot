@@ -30,7 +30,6 @@
 #define IA64_CPU_HZ                2530000000
 #define IA64_BOARD_ID              0x0901
 
-void board_ia64_early_init(void);
 const eos_board_ops_t *board_ia64_get_ops(void);
 
 #endif /* BOARD_IA64_H */

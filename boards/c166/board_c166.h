@@ -30,7 +30,6 @@
 #define C166_CPU_HZ                80000000
 #define C166_BOARD_ID              0xF401
 
-void board_c166_early_init(void);
 const eos_board_ops_t *board_c166_get_ops(void);
 
 #endif /* BOARD_C166_H */

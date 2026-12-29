@@ -30,7 +30,6 @@
 #define MCS8051_CPU_HZ                24000000
 #define MCS8051_BOARD_ID              0xFF01
 
-void board_8051_early_init(void);
 const eos_board_ops_t *board_8051_get_ops(void);
 
 #endif /* BOARD_MCS8051_H */

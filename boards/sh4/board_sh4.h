@@ -30,7 +30,6 @@
 #define SH7750_CPU_HZ                200000000
 #define SH7750_BOARD_ID              0x0C01
 
-void board_sh4_early_init(void);
 const eos_board_ops_t *board_sh4_get_ops(void);
 
 #endif /* BOARD_SH4_H */

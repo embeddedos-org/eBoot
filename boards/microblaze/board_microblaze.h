@@ -30,7 +30,6 @@
 #define MICROBLAZE_CPU_HZ                200000000
 #define MICROBLAZE_BOARD_ID              0xF501
 
-void board_microblaze_early_init(void);
 const eos_board_ops_t *board_microblaze_get_ops(void);
 
 #endif /* BOARD_MICROBLAZE_H */

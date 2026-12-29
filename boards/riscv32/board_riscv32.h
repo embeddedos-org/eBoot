@@ -30,7 +30,6 @@
 #define RISCV32_CPU_HZ                160000000
 #define RISCV32_BOARD_ID              0x0101
 
-void board_riscv32_early_init(void);
 const eos_board_ops_t *board_riscv32_get_ops(void);
 
 #endif /* BOARD_RISCV32_H */

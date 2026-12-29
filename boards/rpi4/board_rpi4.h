@@ -31,7 +31,6 @@
 #define RPI4_BOARD_ID               0xB711
 #define RPI4_PLATFORM               EOS_PLATFORM_ARM_CA72
 
-void board_rpi4_early_init(void);
 const eos_board_ops_t *board_rpi4_get_ops(void);
 
 #endif /* BOARD_RPI4_H */

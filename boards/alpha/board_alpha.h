@@ -30,7 +30,6 @@
 #define ALPHA_CPU_HZ                1250000000
 #define ALPHA_BOARD_ID              0x0A01
 
-void board_alpha_early_init(void);
 const eos_board_ops_t *board_alpha_get_ops(void);
 
 #endif /* BOARD_ALPHA_H */

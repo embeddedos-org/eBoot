@@ -30,7 +30,6 @@
 #define PIC32_CPU_HZ                80000000
 #define PIC32_BOARD_ID              0xD701
 
-void board_pic32_early_init(void);
 const eos_board_ops_t *board_pic32_get_ops(void);
 
 #endif /* BOARD_PIC32_H */

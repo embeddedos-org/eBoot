@@ -30,7 +30,6 @@
 #define V850_CPU_HZ                 32000000
 #define V850_BOARD_ID               0x1301
 
-void board_v850_early_init(void);
 const eos_board_ops_t *board_v850_get_ops(void);
 
 #endif /* BOARD_V850_H */

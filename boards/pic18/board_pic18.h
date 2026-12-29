@@ -30,7 +30,6 @@
 #define PIC18_CPU_HZ                48000000
 #define PIC18_BOARD_ID              0xD401
 
-void board_pic18_early_init(void);
 const eos_board_ops_t *board_pic18_get_ops(void);
 
 #endif /* BOARD_PIC18_H */

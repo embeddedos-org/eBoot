@@ -30,7 +30,6 @@
 #define ARM9_CPU_HZ                400000000
 #define ARM9_BOARD_ID              0xC901
 
-void board_arm9_early_init(void);
 const eos_board_ops_t *board_arm9_get_ops(void);
 
 #endif /* BOARD_ARM9_H */

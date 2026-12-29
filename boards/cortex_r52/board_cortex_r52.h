@@ -30,7 +30,6 @@
 #define CORTEX_R52_CPU_HZ                800000000
 #define CORTEX_R52_BOARD_ID              0xA521
 
-void board_cortex_r52_early_init(void);
 const eos_board_ops_t *board_cortex_r52_get_ops(void);
 
 #endif /* BOARD_CORTEX_R52_H */

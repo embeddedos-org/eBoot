@@ -33,7 +33,6 @@
 #define SIFIVE_BOARD_ID            0x5F74
 #define SIFIVE_PLATFORM            EOS_PLATFORM_RISCV64
 
-void board_sifive_u_early_init(void);
 const eos_board_ops_t *board_sifive_u_get_ops(void);
 
 #endif /* BOARD_SIFIVE_U_H */

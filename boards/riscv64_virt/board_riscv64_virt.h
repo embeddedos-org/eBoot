@@ -28,7 +28,6 @@
 
 #define RISCV64_PLATFORM            EOS_PLATFORM_RISCV64
 
-void board_riscv64_virt_early_init(void);
 const eos_board_ops_t *board_riscv64_virt_get_ops(void);
 
 #endif /* BOARD_RISCV64_VIRT_H */

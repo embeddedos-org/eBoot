@@ -30,7 +30,6 @@
 #define ARM7TDMI_CPU_HZ                60000000
 #define ARM7TDMI_BOARD_ID              0xC701
 
-void board_arm7tdmi_early_init(void);
 const eos_board_ops_t *board_arm7tdmi_get_ops(void);
 
 #endif /* BOARD_ARM7TDMI_H */

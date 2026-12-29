@@ -30,7 +30,6 @@
 #define CORTEX_A15_CPU_HZ                1500000000
 #define CORTEX_A15_BOARD_ID              0xBA51
 
-void board_cortex_a15_early_init(void);
 const eos_board_ops_t *board_cortex_a15_get_ops(void);
 
 #endif /* BOARD_CORTEX_A15_H */

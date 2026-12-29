@@ -30,7 +30,6 @@
 #define CORTEX_A9_CPU_HZ                866000000
 #define CORTEX_A9_BOARD_ID              0xB901
 
-void board_cortex_a9_early_init(void);
 const eos_board_ops_t *board_cortex_a9_get_ops(void);
 
 #endif /* BOARD_CORTEX_A9_H */

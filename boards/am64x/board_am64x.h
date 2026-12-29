@@ -34,7 +34,6 @@
 #define AM64X_BOARD_ID              0xAA64
 #define AM64X_PLATFORM              EOS_PLATFORM_ARM_CA53
 
-void board_am64x_early_init(void);
 const eos_board_ops_t *board_am64x_get_ops(void);
 
 #endif /* BOARD_AM64X_H */

@@ -30,7 +30,6 @@
 #define DSPIC_CPU_HZ                40000000
 #define DSPIC_BOARD_ID              0xD601
 
-void board_dspic_early_init(void);
 const eos_board_ops_t *board_dspic_get_ops(void);
 
 #endif /* BOARD_DSPIC_H */

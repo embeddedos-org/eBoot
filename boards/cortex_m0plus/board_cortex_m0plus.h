@@ -30,7 +30,6 @@
 #define CORTEX_M0PLUS_CPU_HZ                32000000
 #define CORTEX_M0PLUS_BOARD_ID              0x00A1
 
-void board_cortex_m0plus_early_init(void);
 const eos_board_ops_t *board_cortex_m0plus_get_ops(void);
 
 #endif /* BOARD_CORTEX_M0PLUS_H */

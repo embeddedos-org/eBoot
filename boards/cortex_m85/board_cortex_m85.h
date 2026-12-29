@@ -30,7 +30,6 @@
 #define CORTEX_M85_CPU_HZ                480000000
 #define CORTEX_M85_BOARD_ID              0x8501
 
-void board_cortex_m85_early_init(void);
 const eos_board_ops_t *board_cortex_m85_get_ops(void);
 
 #endif /* BOARD_CORTEX_M85_H */

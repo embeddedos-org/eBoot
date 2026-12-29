@@ -30,7 +30,6 @@
 #define CORTEX_R4_CPU_HZ                220000000
 #define CORTEX_R4_BOARD_ID              0xA401
 
-void board_cortex_r4_early_init(void);
 const eos_board_ops_t *board_cortex_r4_get_ops(void);
 
 #endif /* BOARD_CORTEX_R4_H */

@@ -30,7 +30,6 @@
 #define SHARC_CPU_HZ                450000000
 #define SHARC_BOARD_ID              0xFA01
 
-void board_sharc_early_init(void);
 const eos_board_ops_t *board_sharc_get_ops(void);
 
 #endif /* BOARD_SHARC_H */

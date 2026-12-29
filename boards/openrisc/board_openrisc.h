@@ -30,7 +30,6 @@
 #define OPENRISC_CPU_HZ                100000000
 #define OPENRISC_BOARD_ID              0xF701
 
-void board_openrisc_early_init(void);
 const eos_board_ops_t *board_openrisc_get_ops(void);
 
 #endif /* BOARD_OPENRISC_H */

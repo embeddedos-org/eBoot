@@ -30,7 +30,6 @@
 #define NRF52_CPU_HZ                64000000
 #define NRF52_BOARD_ID              0x0152
 
-void board_nrf52_early_init(void);
 const eos_board_ops_t *board_nrf52_get_ops(void);
 
 #endif /* BOARD_NRF52_H */
