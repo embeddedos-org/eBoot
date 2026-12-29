@@ -19,10 +19,12 @@ Key Generation:
     python sign_image.py --genkey --output keys/
     Creates keys/private.pem and keys/public.pem (Ed25519 keypair)
     Also writes keys/public_key.hex, the value for -DEBLDR_PRODUCTION_KEY.
+    Refuses if any of the three files exists; --force replaces them.
 """
 
 import argparse
 import hashlib
+import os
 import struct
 import sys
 import zlib
@@ -310,14 +312,28 @@ def verify_image(image_path: Path, key_path: Path) -> int:
     return 0
 
 
-def generate_keypair(output_dir: Path):
-    """Generate an Ed25519 keypair and save to files."""
+def generate_keypair(output_dir: Path, force: bool = False):
+    """Generate an Ed25519 keypair and save to files.
+
+    Existing key files are kept unless `force` is set: devices built with a
+    key can be given signed firmware only for as long as that key exists.
+    """
     try:
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
         from cryptography.hazmat.primitives import serialization
     except ImportError:
         print("Error: 'cryptography' package required for key generation.", file=sys.stderr)
         print("Install with: pip install cryptography", file=sys.stderr)
+        sys.exit(1)
+
+    priv_path = output_dir / "private.pem"
+    pub_path = output_dir / "public.pem"
+    hex_path = output_dir / "public_key.hex"
+    existing = [str(p) for p in (priv_path, pub_path, hex_path) if os.path.lexists(p)]
+    if existing and not force:
+        print(f"Error: key file already exists: {', '.join(existing)}", file=sys.stderr)
+        print("Choose another --output, or pass --force to replace the keypair.",
+              file=sys.stderr)
         sys.exit(1)
 
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -327,7 +343,6 @@ def generate_keypair(output_dir: Path):
     public_key = private_key.public_key()
 
     # Save private key
-    priv_path = output_dir / "private.pem"
     priv_pem = private_key.private_bytes(
         encoding=serialization.Encoding.PEM,
         format=serialization.PrivateFormat.PKCS8,
@@ -337,7 +352,6 @@ def generate_keypair(output_dir: Path):
     print(f"Private key saved: {priv_path}")
 
     # Save public key
-    pub_path = output_dir / "public.pem"
     pub_pem = public_key.public_bytes(
         encoding=serialization.Encoding.PEM,
         format=serialization.PublicFormat.SubjectPublicKeyInfo
@@ -358,7 +372,7 @@ def generate_keypair(output_dir: Path):
     # bootloader takes its anchor from -DEBLDR_PRODUCTION_KEY=<64 hex> at
     # configure time (cmake/ProductionKey.cmake, docs/key_lifecycle.md), and
     # that is what is written here.
-    write_public_key_hex(pub_raw, output_dir / "public_key.hex")
+    write_public_key_hex(pub_raw, hex_path)
 
 
 def write_public_key_hex(pub_raw: bytes, path: Path):
@@ -404,6 +418,8 @@ def main():
     parser.add_argument('--key', '-k', help='Private key file (for ed25519)')
     parser.add_argument('--verify', action='store_true', help='Verify instead of sign')
     parser.add_argument('--genkey', action='store_true', help='Generate Ed25519 keypair')
+    parser.add_argument('--force', action='store_true',
+                        help='With --genkey: replace an existing keypair')
     parser.add_argument('--extract-pubkey', help='Extract public key from private key')
     parser.add_argument('--output', '-o', help='Output directory (for --genkey) or file')
 
@@ -411,7 +427,7 @@ def main():
 
     if args.genkey:
         output_dir = Path(args.output) if args.output else Path('keys')
-        generate_keypair(output_dir)
+        generate_keypair(output_dir, args.force)
         return
 
     if args.extract_pubkey:
