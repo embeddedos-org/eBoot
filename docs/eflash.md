@@ -175,6 +175,8 @@ Boards that don't use a simple CLI flash command (like RPi4's SD card copy or QE
 | "tool is not installed" | Run `eflash.py check --board <name>` for install instructions |
 | "refusing to flash" | The file is empty, truncated, an ELF the board cannot take, or not the `.eimg` its name says. Rebuild it, or pass `--force` if that is what you want |
 | "flash address ... is not a number" | Write a hex address as `0x...`; `--force` does not skip this |
+| "must be quoted" | Put quotes around `flash_address` in `configs/flash_tools.yaml` |
+| "not a regular file" | Give `--image` a file, not a directory or a pipe; `--force` does not skip this |
 | "image file not found" | Build first: `cmake --build build` |
 | Flash fails on STM32 | Ensure ST-Link is connected and drivers installed |
 | ESP32 won't enter bootloader | Hold BOOT button while pressing RESET, then flash |

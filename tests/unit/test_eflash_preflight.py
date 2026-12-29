@@ -229,9 +229,16 @@ def test_a_bad_address_stops_a_raw_binary_too(tmp_path, monkeypatch, capsys, for
     assert "--force" not in err
 
 
-@pytest.mark.parametrize("address", [0x08000000, 0])
-def test_an_unquoted_yaml_address_reaches_the_tool(tmp_path, monkeypatch, address):
+@pytest.mark.parametrize("text, stops", [
+    ("01000000", True),   # YAML reads this as octal 0x40000
+    ("0x08000000", True),
+    ("0", True),
+    ('"0x08000000"', False),
+])
+def test_an_unquoted_yaml_address_is_refused(tmp_path, monkeypatch, capsys,
+                                             text, stops):
     image = _write(tmp_path, "fw.bin", b"\x00\x20" * 100)
-    code, ran = _flash_openocd_board(monkeypatch, image, flash_address=address)
-    assert code == 0
-    assert str(address) in ran[0].split("fw.bin")[1]
+    code, ran = _flash_openocd_board(
+        monkeypatch, image, flash_address=eflash.yaml.safe_load(text))
+    assert (code, bool(ran)) == ((1, False) if stops else (0, True))
+    assert ("must be quoted" in capsys.readouterr().err) is stops

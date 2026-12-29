@@ -407,7 +407,13 @@ def cmd_flash(args):
         sys.exit(1)
 
     address = args.address or cfg.get("flash_address")
-    address = "" if address is None else str(address)  # YAML may hold a number
+    if address is None:
+        address = ""
+    elif not isinstance(address, str):
+        # YAML has already read 01000000 as octal: the number may be wrong.
+        print(f"Error: flash_address of '{board}' in {FLASH_TOOLS_YAML.name} "
+              "must be quoted", file=sys.stderr)
+        sys.exit(1)
     # A bad address is no property of the image, so --force does not apply.
     if "{address}" in (cfg.get("flash_command") or ""):
         try:
