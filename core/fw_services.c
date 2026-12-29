@@ -32,6 +32,17 @@ static int ensure_loaded(void)
     return rc;
 }
 
+/* Result of a change to fw_bctl that ended in a save. When the save failed,
+ * fw_bctl holds a change the caller is told did not happen; drop it, so the
+ * next call reloads what is on flash instead of acting on that change, or
+ * writing it with a later one. */
+static int saved(int rc)
+{
+    if (rc != EOS_OK)
+        fw_bctl_loaded = false;
+    return rc;
+}
+
 int eos_fw_get_status(eos_fw_status_t *out)
 {
     if (!out)
@@ -83,7 +94,7 @@ int eos_fw_request_upgrade(eos_slot_t slot, eos_upgrade_mode_t mode)
         fw_bctl.boot_attempts = 0;
     }
 
-    return eos_bootctl_save(&fw_bctl);
+    return saved(eos_bootctl_save(&fw_bctl));
 }
 
 int eos_fw_confirm_running_image(void)
@@ -92,7 +103,7 @@ int eos_fw_confirm_running_image(void)
     if (rc != EOS_OK)
         return rc;
 
-    return eos_bootctl_confirm(&fw_bctl);
+    return saved(eos_bootctl_confirm(&fw_bctl));
 }
 
 int eos_fw_request_recovery(void)
@@ -101,7 +112,7 @@ int eos_fw_request_recovery(void)
     if (rc != EOS_OK)
         return rc;
 
-    return eos_bootctl_request_recovery(&fw_bctl);
+    return saved(eos_bootctl_request_recovery(&fw_bctl));
 }
 
 int eos_fw_factory_reset(void)
@@ -110,7 +121,7 @@ int eos_fw_factory_reset(void)
     if (rc != EOS_OK)
         return rc;
 
-    return eos_bootctl_request_factory_reset(&fw_bctl);
+    return saved(eos_bootctl_request_factory_reset(&fw_bctl));
 }
 
 int eos_fw_read_boot_log(void *buf, size_t len)
