@@ -231,6 +231,12 @@ target_link_libraries(eboot_test_boot_verify_failclosed PRIVATE eboot_core)
 add_test(NAME test_boot_verify_failclosed COMMAND eboot_test_boot_verify_failclosed)
 list(APPEND EBLDR_UNIT_TESTS test_boot_verify_failclosed)
 
+# --- test_rtos_boot_refusal: eos_rtos_boot() refuses before it tears anything down ---
+add_executable(eboot_test_rtos_boot_refusal unit/test_rtos_boot_refusal.c)
+target_link_libraries(eboot_test_rtos_boot_refusal PRIVATE eboot_core)
+add_test(NAME test_rtos_boot_refusal COMMAND eboot_test_rtos_boot_refusal)
+list(APPEND EBLDR_UNIT_TESTS test_rtos_boot_refusal)
+
 # --- test_fdt_loader: device tree parsing against malformed blobs ---
 # core/fdt_loader.c was in no source list, so it had never been compiled.
 add_executable(eboot_test_fdt_loader unit/test_fdt_loader.c)
