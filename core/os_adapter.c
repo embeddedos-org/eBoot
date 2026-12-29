@@ -25,14 +25,23 @@ static const eos_boot_os_adapter_t *g_boot_adapter = NULL;
 
 /* ---- Default bare-metal adapter ---- */
 
+/* Nesting depth, so only the outermost unlock re-enables interrupts. Changed
+ * only while they are disabled. The HAL cannot report whether interrupts were
+ * already off before the first lock, so that unlock always enables them. */
+static uint32_t lock_depth = 0;
+
 static void default_mutex_lock(void)
 {
     eos_hal_disable_interrupts();
+    lock_depth++;
 }
 
 static void default_mutex_unlock(void)
 {
-    eos_hal_enable_interrupts();
+    if (lock_depth > 0)
+        lock_depth--;
+    if (lock_depth == 0)
+        eos_hal_enable_interrupts();
 }
 
 static void default_delay_ms(uint32_t ms)
