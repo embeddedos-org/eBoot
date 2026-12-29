@@ -556,31 +556,38 @@ int eos_slot_confirm_boot(eos_boot_control_t *ctrl);
 
 ### 5.1 Image Header Format
 
-Every firmware image managed by eBoot begins with a standardized header:
+Every image starts with a 156-byte header, followed by the payload and an optional TLV area: `[header][payload][TLV area]`. The fields are little-endian. `include/eos_image.h` defines `eos_image_header_t` and pins these offsets with static assertions:
 
-```c
-typedef struct {
-    uint32_t magic;           // EOS_IMAGE_MAGIC (0x454F5349)
-    uint32_t header_size;     // Size of this header in bytes
-    uint32_t image_size;      // Size of firmware payload
-    uint32_t version;         // Firmware version (semantic)
-    uint32_t build_timestamp; // Unix timestamp of build
-    uint8_t  hash[32];        // SHA-256 hash of payload
-    uint8_t  signature[64];   // Ed25519 signature (optional)
-    uint32_t flags;           // Image flags
-    uint32_t header_crc;      // CRC-32 of header fields
-} eos_image_header_t;
-```
+| Offset | Field | Size | Meaning |
+|---|---|---|---|
+| 0 | `magic` | 4 | `EOS_IMG_MAGIC` (0x454F5349) |
+| 4 | `hdr_version` | 2 | `EOS_IMAGE_HDR_VERSION` (2) |
+| 6 | `hdr_size` | 2 | Header size in bytes, at least 156 |
+| 8 | `image_size` | 4 | Payload size, without header and TLV area |
+| 12 | `load_addr` | 4 | Load address |
+| 16 | `entry_addr` | 4 | Entry point |
+| 20 | `image_version` | 4 | Firmware version (section 14.2) |
+| 24 | `flags` | 4 | `EOS_IMG_FLAG_*` |
+| 28 | `hash` | 32 | Hash of the payload |
+| 60 | `sig_type` | 1 | `eos_sig_type_t`; `EOS_SIG_ED25519` is 3 |
+| 61 | `sig_len` | 1 | Signature length, 64 for Ed25519 |
+| 62 | `tlv_len` | 2 | Size of the TLV area; 0 means none |
+| 64 | `tlv_hash` | 28 | First 28 bytes of the SHA-256 of the TLV area |
+| 92 | `signature` | 64 | Ed25519 signature over bytes 0 to 91 |
+
+There is no header CRC: the signature covers every other field. The signature is not optional. No build option skips the check.
 
 ### 5.2 Image Verification API — `eos_image.h`
 
 | Function | Description |
 |---|---|
-| `eos_image_validate_header` | Validate header magic, size, and CRC |
-| `eos_image_verify_hash` | Compute SHA-256 of payload and compare to header hash |
-| `eos_image_verify_signature` | Verify Ed25519 signature against embedded public key |
-| `eos_image_get_version` | Extract version from image header |
-| `eos_image_get_size` | Get total image size (header + payload) |
+| `int eos_image_parse_header(uint32_t addr, eos_image_header_t *out)` | Read the header from flash; check magic, header version, sizes and entry address |
+| `bool eos_image_fits_slot(const eos_image_header_t *hdr, uint32_t slot_size)` | Check that header, payload and TLV area fit in the slot |
+| `int eos_image_verify_integrity(const eos_image_header_t *hdr, uint32_t addr)` | Check the payload against `hash`. `addr` is the address of the header |
+| `int eos_image_verify_signature(const eos_image_header_t *hdr)` | Check the Ed25519 signature with the active key of the keystore |
+| `int eos_image_check_version(uint32_t candidate_version, uint32_t min_version)` | Compare two version numbers. The boot path uses the security counter instead (Chapter 14) |
+
+The version and the payload size are the `image_version` and `image_size` fields of the parsed header.
 
 ### 5.3 Cryptographic Services — `eos_crypto_boot.h`
 
@@ -598,32 +605,30 @@ typedef struct {
 
 void eos_sha256_init(eos_sha256_ctx_t *ctx);
 void eos_sha256_update(eos_sha256_ctx_t *ctx, const uint8_t *data, size_t len);
-void eos_sha256_final(eos_sha256_ctx_t *ctx, uint8_t hash[32]);
+void eos_sha256_final(eos_sha256_ctx_t *ctx, uint8_t digest[32]);
 
 // One-shot convenience
-void eos_sha256(const uint8_t *data, size_t len, uint8_t hash[32]);
+void eos_sha256(const void *data, size_t len, uint8_t digest[32]);
 ```
 
 #### CRC-32
 
 ```c
-// CRC-32 (ISO 3309 / ITU-T V.42)
-uint32_t eos_crc32(const uint8_t *data, size_t len);
-uint32_t eos_crc32_update(uint32_t crc, const uint8_t *data, size_t len);
+// CRC-32 (ISO 3309 / ITU-T V.42) of a flash region, from eos_image.h
+int eos_crc32_checked(uint32_t addr, size_t len, uint32_t *out_crc);
+
+// CRC-32 of a RAM buffer, from eos_crc32_buf.h
+static inline uint32_t eos_crc32_buf(const void *data, size_t len);
 ```
 
 #### Ed25519 Signature Verification
 
 ```c
 // Ed25519 signature verification (verify-only, no signing)
-typedef struct {
-    uint8_t public_key[32];
-} eos_ed25519_ctx_t;
-
-int eos_ed25519_init(eos_ed25519_ctx_t *ctx, const uint8_t public_key[32]);
-int eos_ed25519_verify(const eos_ed25519_ctx_t *ctx,
-                        const uint8_t *message, size_t msg_len,
-                        const uint8_t signature[64]);
+// Returns EOS_OK, EOS_ERR_SIGNATURE, or EOS_ERR_INVALID on a null argument
+int eos_ed25519_verify(const uint8_t signature[64],
+                       const uint8_t public_key[32],
+                       const uint8_t *message, size_t msg_len);
 ```
 
 > **Note**: The Ed25519 implementation in eBoot is a verification stub. For production deployments requiring real cryptographic signature verification, integrate with a certified crypto library or hardware security module. See the security hardening guide in Chapter 12.
@@ -639,28 +644,28 @@ int eos_ed25519_verify(const eos_ed25519_ctx_t *ctx,
           ▼
 ┌─────────────────────┐     Fail     ┌──────────────┐
 │  Validate header    │─────────────▶│ Reject image │
-│  (magic + CRC-32)   │              └──────────────┘
+│  (magic, version,   │              └──────────────┘
+│   sizes, slot fit)  │
 └─────────┬───────────┘
           │ Pass
           ▼
 ┌─────────────────────┐     Fail     ┌──────────────┐
-│  Compute SHA-256    │─────────────▶│ Reject image │
-│  of payload         │              └──────────────┘
-│  Compare to header  │
+│  Check payload      │─────────────▶│ Reject image │
+│  against the hash   │              └──────────────┘
+│  in the header      │
 └─────────┬───────────┘
           │ Pass
           ▼
 ┌─────────────────────┐     Fail     ┌──────────────┐
 │  Verify Ed25519     │─────────────▶│ Reject image │
-│  signature          │              └──────────────┘
-│  (if policy requires│
-│   signatures)       │
+│  signature over     │              └──────────────┘
+│  header bytes 0-91  │
 └─────────┬───────────┘
           │ Pass
           ▼
 ┌─────────────────────┐     Fail     ┌──────────────┐
 │  Check anti-rollback│─────────────▶│ Reject image │
-│  version counter    │              └──────────────┘
+│  security counter   │              └──────────────┘
 └─────────┬───────────┘
           │ Pass
           ▼
