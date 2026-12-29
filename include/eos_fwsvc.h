@@ -54,6 +54,16 @@ int eos_fw_get_status(eos_fw_status_t *out);
 int eos_fw_request_upgrade(eos_slot_t slot, eos_upgrade_mode_t mode);
 
 /**
+ * @brief Slot the running image was in when it requested a permanent upgrade.
+ * An EOS_UPGRADE_PERMANENT request changes the active slot at once, while the
+ * device keeps running from the old one until it resets. That slot must not
+ * be erased before the reset.
+ * @return The slot still running, or EOS_SLOT_NONE if no permanent upgrade
+ *         was requested since the last reset.
+ */
+eos_slot_t eos_fw_switched_from(void);
+
+/**
  * @brief Confirm the currently running image as known-good.
  * Must be called after a successful test boot to prevent rollback.
  * @return EOS_OK on success.

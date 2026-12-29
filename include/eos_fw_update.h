@@ -77,7 +77,8 @@ typedef struct {
  *
  * @param ctx   Update context (caller-allocated).
  * @param slot  Target slot (must not be the active slot).
- * @return EOS_OK on success.
+ * @return EOS_OK on success, EOS_ERR_BUSY if the device still runs from
+ *         @p slot after a permanent upgrade request (reset first).
  */
 int eos_fw_update_begin(eos_fw_update_ctx_t *ctx, eos_slot_t slot);
 
