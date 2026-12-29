@@ -98,6 +98,12 @@ target_link_libraries(eboot_test_runtime_svc PRIVATE eboot_core)
 add_test(NAME test_runtime_svc COMMAND eboot_test_runtime_svc)
 list(APPEND EBLDR_UNIT_TESTS test_runtime_svc)
 
+# --- test_flash_failure_paths: failed erases and writes in updates and saves ---
+add_executable(eboot_test_flash_failure_paths unit/test_flash_failure_paths.c)
+target_link_libraries(eboot_test_flash_failure_paths PRIVATE eboot_core)
+add_test(NAME test_flash_failure_paths COMMAND eboot_test_flash_failure_paths)
+list(APPEND EBLDR_UNIT_TESTS test_flash_failure_paths)
+
 # --- test_board_config: Declarative hardware config ---
 add_executable(eboot_test_board_config unit/test_board_config.c)
 target_link_libraries(eboot_test_board_config PRIVATE eboot_core)
