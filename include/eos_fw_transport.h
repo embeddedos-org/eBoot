@@ -62,7 +62,10 @@ typedef struct {
     int  (*send_status)(eos_fw_transport_t *tp, uint8_t status);
 
     /**
-     * Check if data is available (non-blocking).
+     * Check if data is available (non-blocking). Optional: NULL when the
+     * transport cannot tell without receiving, so check it before calling.
+     * It is NULL in the built-in UART transports; call receive() with a
+     * timeout_ms instead.
      */
     bool (*data_available)(eos_fw_transport_t *tp);
 } eos_fw_transport_ops_t;

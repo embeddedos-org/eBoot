@@ -124,6 +124,12 @@ target_link_libraries(eboot_test_board_registry PRIVATE eboot_core)
 add_test(NAME test_board_registry COMMAND eboot_test_board_registry)
 list(APPEND EBLDR_UNIT_TESTS test_board_registry)
 
+# --- test_fw_transport_ops: what the built-in UART transports offer ---
+add_executable(eboot_test_fw_transport_ops unit/test_fw_transport_ops.c)
+target_link_libraries(eboot_test_fw_transport_ops PRIVATE eboot_core)
+add_test(NAME test_fw_transport_ops COMMAND eboot_test_fw_transport_ops)
+list(APPEND EBLDR_UNIT_TESTS test_fw_transport_ops)
+
 # --- test_slot_manager: Firmware slot management ---
 add_executable(eboot_test_slot_manager unit/test_slot_manager.c)
 target_link_libraries(eboot_test_slot_manager PRIVATE eboot_core)
