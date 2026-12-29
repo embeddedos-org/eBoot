@@ -9,11 +9,15 @@
  * Self-contained Ed25519 verification for embedded bootloaders. No signing,
  * no key generation, no dynamic allocation, no libc beyond <string.h>.
  *
- * Verification follows RFC 8032 section 5.1.7 exactly:
- *   1. Decode R from sig[0..31] and A from the public key.
- *   2. Reject a non-canonical S (S must be < L, the group order).
+ * Verification follows RFC 8032 section 5.1.7, in the cofactorless form:
+ *   1. Reject a non-canonical S (S must be < L, the group order).
+ *   2. Decode A from the public key, and reject a key off the curve or
+ *      outside the prime-order subgroup. A y coordinate >= p is reduced
+ *      mod p rather than refused as section 5.1.3 asks; the encodings that
+ *      decode this way are refused by the subgroup check.
  *   3. k = SHA-512(R || A || M) reduced mod L.
- *   4. Accept iff [S]B == R + [k]A.
+ *   4. Accept iff [S]B - [k]A encodes to the 32 bytes of R. R itself is
+ *      never decoded.
  *
  * Because the challenge uses SHA-512 as the standard requires, signatures
  * from any conforming signer verify here — including tools/sign_image.py,
