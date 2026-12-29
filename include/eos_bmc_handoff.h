@@ -15,6 +15,10 @@
 
 #include "eos_types.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef enum {
     EOS_BMC_BOOT_START,
     EOS_BMC_BOOT_STAGE0,
@@ -37,5 +41,9 @@ int  eos_bmc_handoff_report_phase(eos_bmc_handoff_t *bmc, eos_bmc_boot_phase_t p
 int  eos_bmc_handoff_report_error(eos_bmc_handoff_t *bmc, uint32_t error_code);
 int  eos_bmc_handoff_check_override(const eos_bmc_handoff_t *bmc);
 void eos_bmc_handoff_dump(const eos_bmc_handoff_t *bmc);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* EOS_BMC_HANDOFF_H */
