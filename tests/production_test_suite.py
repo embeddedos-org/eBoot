@@ -34,8 +34,8 @@ from pathlib import Path
 # Constants (must mirror eos_types.h and eos_image.h exactly)
 # ─────────────────────────────────────────────────────────────────────────────
 EOS_IMG_MAGIC       = 0x454F5349   # "EOSI" — eos_types.h
-EOS_BOOTCTL_MAGIC   = 0xB007C071
-EOS_HDR_MIN_SIZE    = 128          # sizeof(eos_image_header_t)
+EOS_BOOTCTL_MAGIC   = 0x45424354   # "EBCT"
+EOS_HDR_MIN_SIZE    = 156          # sizeof(eos_image_header_t)
 EOS_HDR_MAX_SIZE    = 4096
 EOS_IMG_MAX_SIZE    = 16 * 1024 * 1024  # 16 MB
 EOS_SIG_MAX_SIZE    = 64
@@ -49,10 +49,10 @@ SIG_SHA256  = 2
 SIG_ED25519 = 3
 
 # Image flags
-IMG_FLAG_HASH_SHA256 = (1 << 0)
-IMG_FLAG_ENCRYPTED   = (1 << 1)
-IMG_FLAG_COMPRESSED  = (1 << 2)
-IMG_FLAG_SIGNED      = (1 << 3)
+IMG_FLAG_ENCRYPTED   = (1 << 0)
+IMG_FLAG_COMPRESSED  = (1 << 1)
+IMG_FLAG_SIGNED      = (1 << 5)
+IMG_FLAG_HASH_SHA256 = (1 << 6)
 
 # Slot IDs
 SLOT_A    = 0
@@ -60,24 +60,24 @@ SLOT_B    = 1
 SLOT_NONE = 0xFF
 
 # Boot flags
-FLAG_UPGRADE_PENDING = (1 << 0)
+FLAG_FORCE_RECOVERY  = (1 << 0)
 FLAG_TEST_BOOT       = (1 << 1)
 FLAG_CONFIRMED       = (1 << 2)
 FLAG_ROLLBACK        = (1 << 3)
-FLAG_FORCE_RECOVERY  = (1 << 4)
-FLAG_FACTORY_RESET   = (1 << 5)
+FLAG_FACTORY_RESET   = (1 << 4)
+FLAG_UPGRADE_PENDING = (1 << 5)
 
 # Error codes
 EOS_OK                = 0
-EOS_ERR_INVALID       = -1
-EOS_ERR_FLASH         = -2
+EOS_ERR_GENERIC       = -1
+EOS_ERR_INVALID       = -2
 EOS_ERR_CRC           = -3
 EOS_ERR_SIGNATURE     = -4
 EOS_ERR_NO_IMAGE      = -5
-EOS_ERR_GENERIC       = -6
-EOS_ERR_ANTI_ROLLBACK = -10
-EOS_ERR_VERSION       = -11
-EOS_ERR_FULL          = -14
+EOS_ERR_FLASH         = -6
+EOS_ERR_VERSION       = -10
+EOS_ERR_FULL          = -11
+EOS_ERR_ANTI_ROLLBACK = -14
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Python model of the bootloader logic (mirrors C implementation)
@@ -740,7 +740,7 @@ def run_security_tests():
     # 4.13 Integer overflow guard: progress calculation
     # Simulate: payload_total near UINT32_MAX
     MAX_U32 = 0xFFFFFFFF
-    hdr_size = 128
+    hdr_size = EOS_HDR_MIN_SIZE
     payload_total = MAX_U32 - hdr_size + 1  # would overflow in naive addition
     # Safe calculation using 64-bit
     total_64 = (hdr_size + payload_total) & 0xFFFFFFFFFFFFFFFF
@@ -988,8 +988,6 @@ def run_static_analysis_tests():
 
     # 6.8 Required test files exist
     required_tests = [
-        "tests/run_comprehensive_tests.py",
-        "tests/run_extended_tests.py",
         "tests/production_test_suite.py",
         "tests/unit/test_bootctl.c",
         "tests/unit/test_crypto.c",
@@ -1002,7 +1000,8 @@ def run_static_analysis_tests():
 
     # 6.9 CI workflow files exist and cover required jobs
     ci_yml = (repo / ".github/workflows/ci.yml").read_text()
-    check("SA-6.9: CI workflow has sanitizer job", 'sanitize' in ci_yml or 'sanitizer' in ci_yml.lower())
+    nightly_yml = (repo / ".github/workflows/nightly.yml").read_text()
+    check("SA-6.9: Nightly workflow has sanitizer job", '-fsanitize=address,undefined' in nightly_yml)
     check("SA-6.10: CI workflow has cross-compile job", 'cross' in ci_yml.lower())
     check("SA-6.11: CI workflow has test job", 'ctest' in ci_yml or 'test' in ci_yml.lower())
 
@@ -1139,12 +1138,12 @@ def run_cross_platform_tests():
     section("CATEGORY 8: Cross-Platform & Endianness Tests")
 
     # 8.1 Little-endian magic parsing
-    data = struct.pack('<I', EOS_IMG_MAGIC) + b'\x01\x00' + b'\x80\x00' + \
+    data = struct.pack('<I', EOS_IMG_MAGIC) + b'\x01\x00' + b'\x9c\x00' + \
            b'\x00\x04\x00\x00' + b'\x00\x00\x01\x08' + b'\x00\x00\x01\x08' + \
            b'\x01\x00\x00\x00' + b'\x00\x00\x00\x00' + b'\x00'*32 + \
            b'\x00\x00' + b'\x00'*30 + b'\x00'*64
     rc, fields = parse_header(data, 0x08010000)
-    check("Cross-8.1: Little-endian magic parsed correctly", rc == EOS_OK or rc == EOS_ERR_INVALID)
+    check("Cross-8.1: Little-endian magic parsed correctly", rc == EOS_OK)
 
     # 8.2 CRC32 result is 32-bit (fits in uint32_t)
     for size in [1, 100, 1000, 65536]:
@@ -1224,9 +1223,9 @@ def main():
     print(f"\n{'='*60}")
     print(f"  FINAL RESULTS: {PASS_COUNT}/{total} PASSED")
     if FAIL_COUNT == 0:
-        print(f"  ✅ ALL {total} TESTS PASSED — eBoot v3.0.2 IS PRODUCTION READY")
+        print(f"  ✅ ALL {total} TESTS PASSED")
     else:
-        print(f"  ❌ {FAIL_COUNT} TESTS FAILED — NOT PRODUCTION READY")
+        print(f"  ❌ {FAIL_COUNT} TESTS FAILED")
         print("\nFailed tests:")
         for d in FAIL_DETAILS:
             print(f"  {d}")
