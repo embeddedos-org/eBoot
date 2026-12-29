@@ -353,6 +353,16 @@ add_test(NAME test_x86_uart_send_bounded COMMAND eboot_test_x86_uart_send_bounde
 set_tests_properties(test_x86_uart_send_bounded PROPERTIES TIMEOUT 30)
 list(APPEND EBLDR_UNIT_TESTS test_x86_uart_send_bounded)
 
+# --- test_imx8m_watchdog: starting the i.MX 8M watchdog must not reset the board ---
+# The test #includes board_imx8m.c with the WDOG1 base pointed at a RAM array.
+add_executable(eboot_test_imx8m_watchdog unit/test_imx8m_watchdog.c)
+target_include_directories(eboot_test_imx8m_watchdog PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../boards/imx8m
+)
+target_link_libraries(eboot_test_imx8m_watchdog PRIVATE eboot_core)
+add_test(NAME test_imx8m_watchdog COMMAND eboot_test_imx8m_watchdog)
+list(APPEND EBLDR_UNIT_TESTS test_imx8m_watchdog)
+
 # --- test_stage0_libc_min: the memcpy/memset stage-0 links ---
 # stage0/libc_min.c is #included under other names, so the shipping source
 # is what runs and the host C library is still there to compare against.

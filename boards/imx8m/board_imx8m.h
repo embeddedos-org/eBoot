@@ -23,6 +23,7 @@
 
 #define IMX8M_UART1_BASE            0x30860000
 #define IMX8M_UART2_BASE            0x30890000
+#define IMX8M_WDOG1_BASE            0x30280000
 
 #define IMX8M_SLOT_A_ADDR           0x08100000
 #define IMX8M_SLOT_A_SIZE           (16 * 1024 * 1024)
