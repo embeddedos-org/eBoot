@@ -127,6 +127,15 @@ def resolve_image_path(image: str) -> str:
     return image
 
 
+def parse_address(address: str) -> int:
+    """The flash address as a number; an empty one is 0."""
+    try:
+        return int(address or "0", 0)
+    except ValueError:
+        raise ValueError(f"the flash address {address!r} is not a number; "
+                         "write a hex address as 0x...") from None
+
+
 def _elf_would_be_misplaced(config: dict, address: str) -> bool:
     """True if an ELF file cannot end up where this board needs it.
 
@@ -139,13 +148,7 @@ def _elf_would_be_misplaced(config: dict, address: str) -> bool:
     if ("{device}" in command or config.get("custom_handler") == "rpi4"
             or config.get("tool") in RAW_WRITERS):
         return True
-    if "{address}" not in command:
-        return False
-    try:
-        return int(address or "0", 0) != 0
-    except ValueError:
-        raise ValueError(f"the flash address {address!r} is not a number; "
-                         "write a hex address as 0x...") from None
+    return "{address}" in command and parse_address(address) != 0
 
 
 def check_image(image: str, config: dict, address: str = "") -> str:
@@ -398,8 +401,20 @@ def cmd_flash(args):
     if not Path(image).exists():
         print(f"Error: image file not found: {image}", file=sys.stderr)
         sys.exit(1)
+    # Not for --force to override: the check below would eat the start of a pipe.
+    if not Path(image).is_file():
+        print(f"Error: not a regular file: {image}", file=sys.stderr)
+        sys.exit(1)
 
-    address = args.address or cfg.get("flash_address", "")
+    address = args.address or cfg.get("flash_address")
+    address = "" if address is None else str(address)  # YAML may hold a number
+    # A bad address is no property of the image, so --force does not apply.
+    if "{address}" in (cfg.get("flash_command") or ""):
+        try:
+            parse_address(address)
+        except ValueError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            sys.exit(1)
     try:
         print(f"Image check: {check_image(image, cfg, address)}")
     except (OSError, ValueError) as exc:

@@ -7,6 +7,7 @@ flash handed whatever bytes sat at --image to the vendor tool: a truncated
 .eimg, an empty file, or an ELF where the board takes raw bytes.
 """
 
+import os
 import struct
 import subprocess
 import sys
@@ -188,6 +189,49 @@ def test_a_directory_is_refused_without_a_traceback(tmp_path):
     image.mkdir()
     proc, written = _flash(str(image))
     assert proc.returncode == 1
-    assert "refusing to flash" in proc.stderr
+    assert "not a regular file" in proc.stderr
     assert "Traceback" not in proc.stderr
     assert not written.exists()
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs a named pipe")
+def test_a_pipe_is_refused_also_with_force(tmp_path):
+    pipe = tmp_path / "pipe.bin"
+    os.mkfifo(pipe)  # no writer: opening it would block
+    proc, written = _flash(str(pipe), "--force")
+    assert proc.returncode == 1
+    assert "not a regular file" in proc.stderr
+    assert not written.exists()
+
+
+def _flash_openocd_board(monkeypatch, image, *extra, **config):
+    cfg = {**eflash.load_board_configs()["stm32f4"], **config}
+    ran = []
+    monkeypatch.setattr(eflash, "load_board_configs", lambda: {"stm32f4": cfg})
+    monkeypatch.setattr(eflash, "check_tool_installed", lambda check: True)
+    monkeypatch.setattr(eflash, "run_command",
+                        lambda cmd, dry_run=False: ran.append(cmd) or 0)
+    monkeypatch.setattr(sys, "argv", [
+        "eflash.py", "flash", "--board", "stm32f4", "--image", image, *extra])
+    with pytest.raises(SystemExit) as done:
+        eflash.main()
+    return done.value.code, ran
+
+
+@pytest.mark.parametrize("force", [(), ("--force",)])
+def test_a_bad_address_stops_a_raw_binary_too(tmp_path, monkeypatch, capsys, force):
+    image = _write(tmp_path, "fw.bin", b"\x00\x20" * 100)
+    code, ran = _flash_openocd_board(
+        monkeypatch, image, "--address", "08000000", *force)
+    assert (code, ran) == (1, [])
+    err = capsys.readouterr().err
+    assert "flash address '08000000'" in err
+    assert "--force" not in err
+
+
+@pytest.mark.parametrize("address", [0x08000000, 0])
+def test_an_unquoted_yaml_address_reaches_the_tool(tmp_path, monkeypatch, address):
+    image = _write(tmp_path, "fw.bin", b"\x00\x20" * 100)
+    code, ran = _flash_openocd_board(monkeypatch, image, flash_address=address)
+    assert code == 0
+    assert str(address) in ran[0].split("fw.bin")[1]
