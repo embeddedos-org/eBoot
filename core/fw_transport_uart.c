@@ -141,13 +141,6 @@ static int uart_raw_send_status(eos_fw_transport_t *tp, uint8_t status)
     return eos_hal_uart_send(&status, 1);
 }
 
-static bool uart_raw_data_available(eos_fw_transport_t *tp)
-{
-    (void)tp;
-    uint8_t probe;
-    return (eos_hal_uart_recv(&probe, 0, 0) == EOS_OK);
-}
-
 static const eos_fw_transport_ops_t uart_raw_ops = {
     .name           = "uart-raw",
     .type           = EOS_TRANSPORT_UART_RAW,
@@ -155,7 +148,7 @@ static const eos_fw_transport_ops_t uart_raw_ops = {
     .deinit         = uart_raw_deinit,
     .receive        = uart_raw_receive,
     .send_status    = uart_raw_send_status,
-    .data_available = uart_raw_data_available,
+    .data_available = NULL,   /* the HAL cannot poll the UART */
 };
 
 const eos_fw_transport_ops_t *eos_fw_transport_uart_raw(void)
@@ -322,7 +315,7 @@ static const eos_fw_transport_ops_t uart_xmodem_ops = {
     .deinit         = uart_raw_deinit,
     .receive        = xmodem_receive,
     .send_status    = uart_raw_send_status,
-    .data_available = uart_raw_data_available,
+    .data_available = NULL,   /* the HAL cannot poll the UART */
 };
 
 const eos_fw_transport_ops_t *eos_fw_transport_uart_xmodem(void)
@@ -556,7 +549,7 @@ static const eos_fw_transport_ops_t uart_ymodem_ops = {
     .deinit         = uart_raw_deinit,
     .receive        = ymodem_receive,
     .send_status    = uart_raw_send_status,
-    .data_available = uart_raw_data_available,
+    .data_available = NULL,   /* the HAL cannot poll the UART */
 };
 
 const eos_fw_transport_ops_t *eos_fw_transport_uart_ymodem(void)
