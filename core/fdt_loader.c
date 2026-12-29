@@ -116,23 +116,26 @@ int eos_fdt_validate(const void *fdt_blob, uint32_t avail)
 
 int eos_fdt_load(uint32_t flash_addr, void *dest, uint32_t max_size)
 {
-    if (!dest || max_size < sizeof(fdt_header_t)) return -1;
+    if (!dest) return -1;
+    if (max_size < sizeof(fdt_header_t)) return -4;
 
-    /* Read header first to get total size */
-    const void *src = (const void *)(uintptr_t)flash_addr;
-    memcpy(dest, src, sizeof(fdt_header_t));
+    /* Read header first to get total size. Through the HAL, not through a
+     * pointer: not every board maps its flash, and a read can fail. */
+    if (eos_hal_flash_read(flash_addr, dest, sizeof(fdt_header_t)) != EOS_OK)
+        return -9;
+    if (fdt_hdr_u32(dest, offsetof(fdt_header_t, magic)) != FDT_MAGIC)
+        return -2;
 
-    /* Only the header has been copied so far, but max_size is what the caller
-     * really owns, so that is the bound the blob has to satisfy. */
-    int rc = eos_fdt_validate(dest, max_size);
-    if (rc != 0) return rc;
-
+    /* Checked here and not left to eos_fdt_validate(), which cannot tell a
+     * good blob in a small buffer from a blob that lies about its size. */
     uint32_t total = fdt_hdr_u32(dest, offsetof(fdt_header_t, totalsize));
+    if (total < sizeof(fdt_header_t)) return -6;
     if (total > max_size) return -4;
 
-    /* Copy full DTB */
-    memcpy(dest, src, total);
-    return 0;
+    /* Copy full DTB, then validate the copy the caller will use. */
+    if (eos_hal_flash_read(flash_addr, dest, total) != EOS_OK)
+        return -9;
+    return eos_fdt_validate(dest, total);
 }
 
 int eos_fdt_get_prop(const void *fdt, uint32_t fdt_len,
