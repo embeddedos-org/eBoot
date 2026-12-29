@@ -396,6 +396,18 @@ def extract_pubkey(key_path: Path, output_path: Path):
 
 
 def main():
+    try:
+        _run()
+    except (ValueError, OSError) as e:
+        # A short or corrupt image raises ValueError from verify_header
+        # or the HEADER_SIZE check, and a missing, unreadable or read-only
+        # path raises OSError; report both cleanly, not as a traceback.
+        # (#240)
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
+
+
+def _run():
     parser = argparse.ArgumentParser(description='eBootloader Image Signing Tool')
     parser.add_argument('--image', '-i', help='Image file (.eimg)')
     parser.add_argument('--method', '-m',
@@ -429,29 +441,22 @@ def main():
         print(f"Error: image not found: {args.image}", file=sys.stderr)
         sys.exit(1)
 
-    try:
-        if args.verify:
-            sys.exit(verify_image(image_path, Path(args.key) if args.key else None))
+    if args.verify:
+        sys.exit(verify_image(image_path, Path(args.key) if args.key else None))
 
-        if args.method == 'crc32':
-            sign_crc32(image_path)
-        elif args.method == 'sha256':
-            sign_sha256(image_path)
-        elif args.method == 'ed25519':
-            if not args.key:
-                print("Error: --key required for ed25519 signing", file=sys.stderr)
-                sys.exit(1)
-            key_path = Path(args.key)
-            if not key_path.exists():
-                print(f"Error: key file not found: {args.key}", file=sys.stderr)
-                sys.exit(1)
-            sign_ed25519(image_path, key_path)
-    except ValueError as e:
-        # A short or corrupt image raises ValueError from verify_header
-        # or the HEADER_SIZE check; report it cleanly, not as a
-        # traceback. (#240)
-        print(f"Error: {e}", file=sys.stderr)
-        sys.exit(1)
+    if args.method == 'crc32':
+        sign_crc32(image_path)
+    elif args.method == 'sha256':
+        sign_sha256(image_path)
+    elif args.method == 'ed25519':
+        if not args.key:
+            print("Error: --key required for ed25519 signing", file=sys.stderr)
+            sys.exit(1)
+        key_path = Path(args.key)
+        if not key_path.exists():
+            print(f"Error: key file not found: {args.key}", file=sys.stderr)
+            sys.exit(1)
+        sign_ed25519(image_path, key_path)
 
 
 if __name__ == '__main__':
