@@ -46,11 +46,13 @@ int eos_rtos_configure_mpu(const eos_rtos_boot_config_t *cfg)
             /* Configure MPU for privileged-only access to flash/RAM */
             eos_mpu_ctx_t mpu;
             eos_mpu_init(&mpu);
-            /* Flash — privileged read-only, executable, cacheable */
-            eos_mpu_add_region(&mpu, cfg->entry_addr & 0xFFF00000, 0x200000,
+            /* Flash — privileged read-only, executable, cacheable.
+             * A region base must be a multiple of the region size. */
+            eos_mpu_add_region(&mpu, cfg->entry_addr & 0xFFE00000, 0x200000,
                                EOS_MPU_PRIV_RO, true, true);
-            /* RAM — privileged read-write, no execute, cacheable */
-            eos_mpu_add_region(&mpu, cfg->stack_addr & 0xFFF00000, 0x100000,
+            /* RAM — privileged read-write, no execute, cacheable.
+             * stack_addr is one past the stack, so it can be past the RAM. */
+            eos_mpu_add_region(&mpu, (cfg->stack_addr - 1) & 0xFFF00000, 0x100000,
                                EOS_MPU_PRIV_RW, false, true);
             /* Peripherals — privileged RW, no execute, no cache */
             eos_mpu_add_region(&mpu, 0x40000000, 0x20000000,
@@ -73,10 +75,10 @@ int eos_rtos_configure_mpu(const eos_rtos_boot_config_t *cfg)
             eos_mpu_add_region(&mpu, cfg->heap_start, cfg->heap_size,
                                EOS_MPU_PRIV_RW, false, true);
             /* Task stacks — unprivileged RW, no execute */
-            eos_mpu_add_region(&mpu, cfg->stack_addr & 0xFFF00000, 0x40000,
+            eos_mpu_add_region(&mpu, (cfg->stack_addr - 1) & 0xFFF00000, 0x40000,
                                EOS_MPU_FULL_RW, false, true);
             /* Shared memory — full RW, no execute */
-            eos_mpu_add_region(&mpu, (cfg->stack_addr & 0xFFF00000) + 0x40000, 0x10000,
+            eos_mpu_add_region(&mpu, ((cfg->stack_addr - 1) & 0xFFF00000) + 0x40000, 0x10000,
                                EOS_MPU_FULL_RW, false, true);
             /* Peripherals — privileged only, no execute, no cache */
             eos_mpu_add_region(&mpu, 0x40000000, 0x20000000,

@@ -118,6 +118,12 @@ target_include_directories(eboot_test_qemu_arm64_timer PRIVATE
 add_test(NAME test_qemu_arm64_timer COMMAND eboot_test_qemu_arm64_timer)
 list(APPEND EBLDR_UNIT_TESTS test_qemu_arm64_timer)
 
+# --- test_rtos_mpu_regions: RTOS MPU regions are aligned and hold the stack ---
+add_executable(eboot_test_rtos_mpu_regions unit/test_rtos_mpu_regions.c)
+target_link_libraries(eboot_test_rtos_mpu_regions PRIVATE eboot_core)
+add_test(NAME test_rtos_mpu_regions COMMAND eboot_test_rtos_mpu_regions)
+list(APPEND EBLDR_UNIT_TESTS test_rtos_mpu_regions)
+
 # --- test_board_registry: Runtime board selection ---
 add_executable(eboot_test_board_registry unit/test_board_registry.c)
 target_link_libraries(eboot_test_board_registry PRIVATE eboot_core)
