@@ -20,6 +20,7 @@ Usage:
 import argparse
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -61,6 +62,13 @@ def check_tool_installed(tool_check: str) -> bool:
         return True
     cmd = tool_check.split()[0]
     return shutil.which(cmd) is not None
+
+
+def parse_address(text: str) -> str:
+    """A --address value as 0xXXXXXXXX; ValueError unless it is a hex uint32."""
+    if not re.fullmatch(r"(0[xX])?[0-9a-fA-F]{1,8}", text):
+        raise ValueError(f"--address '{text}' is not a 32-bit hex address")
+    return f"0x{int(text, 16):08X}"
 
 
 def run_command(cmd: str, dry_run: bool = False) -> int:
@@ -298,6 +306,18 @@ def cmd_flash(args):
             sys.exit(1)
 
     cfg = get_board_config(boards, board)
+    if args.address:
+        # A command with no {address} would run at its own address and still
+        # report the one that was asked for.
+        if "{address}" not in (cfg.get("flash_command") or ""):
+            print(f"Error: --address is not supported for board '{board}': "
+                  f"its flash command takes no address", file=sys.stderr)
+            sys.exit(1)
+        try:
+            args.address = parse_address(args.address)
+        except ValueError as e:
+            print(f"Error: {e}", file=sys.stderr)
+            sys.exit(1)
     image = resolve_image_path(args.image)
 
     if not Path(image).exists():
