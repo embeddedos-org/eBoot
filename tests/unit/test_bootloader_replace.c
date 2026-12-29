@@ -89,6 +89,7 @@ typedef struct {
     int fail_erase_once;
     bool has_unprotect;
     bool has_protect;
+    bool has_protect_status;
     bool has_board_id;
     bool has_region;
 } mock_ctx_t;
@@ -296,6 +297,8 @@ static void apply_ops(void)
         g_ctx.has_unprotect ? sim_unprotect : NULL;
     mock_ops.flash_protect_bootloader =
         g_ctx.has_protect ? sim_protect : NULL;
+    mock_ops.flash_protect_status =
+        g_ctx.has_protect_status ? sim_protect_status : NULL;
     mock_ops.bootloader_protect_needs_reset = g_ctx.needs_reset;
     eos_hal_init(&mock_ops);
 }
@@ -309,6 +312,7 @@ static void setup(void)
     g_ctx.monotonic_rc = EOS_OK;
     g_ctx.has_unprotect = true;
     g_ctx.has_protect = true;
+    g_ctx.has_protect_status = true;
     g_ctx.has_board_id = true;
     g_ctx.has_region = true;
     g_ctx.protected = true;  /* a fielded device boots with WRP applied */
@@ -599,6 +603,24 @@ TEST(test_request_refuses_without_an_unprotect_primitive)
     ASSERT(call_request(EOS_SLOT_RECOVERY) == EOS_ERR_NOT_SUPPORTED);
 }
 
+TEST(test_request_refuses_without_a_protect_primitive)
+{
+    g_ctx.has_protect = false;
+    apply_ops();
+    stage_good();
+
+    ASSERT(call_request(EOS_SLOT_RECOVERY) == EOS_ERR_NOT_SUPPORTED);
+}
+
+TEST(test_request_refuses_without_a_protect_status_primitive)
+{
+    g_ctx.has_protect_status = false;
+    apply_ops();
+    stage_good();
+
+    ASSERT(call_request(EOS_SLOT_RECOVERY) == EOS_ERR_NOT_SUPPORTED);
+}
+
 TEST(test_request_refuses_without_a_board_identity)
 {
     g_ctx.has_board_id = false;
@@ -849,6 +871,27 @@ TEST(test_executor_halts_when_wrp_reapply_fails)
                   EOS_BTLDR_FIXTURE_PAYLOAD_LEN) == 0);
     load_bctl(&bctl);
     ASSERT(bctl.replace_intent.state == EOS_BTLDR_REPLACE_COPYING);
+}
+
+/* Without the status op the executor used to erase and rewrite stage-1, fail
+ * to confirm the protection, and halt -- on this boot and every later one. */
+TEST(test_executor_refuses_a_board_without_a_protect_status_primitive)
+{
+    eos_bootctl_t bctl;
+
+    stage_good();
+    write_intent_for_good(EOS_BTLDR_REPLACE_PENDING);
+    g_ctx.has_protect_status = false;
+    apply_ops();
+
+    load_bctl(&bctl);
+    ASSERT(call_executor(&bctl) == EBLR_REPLACE_PROCEED);
+    ASSERT(g_ctx.unprotect_called == 0);
+    ASSERT(g_ctx.stage1_erase_called == 0);
+    ASSERT(g_ctx.stage1_write_called == 0);
+    ASSERT(sim_flash[STAGE1_ADDR - FLASH_BASE] == 0xA5);
+    load_bctl(&bctl);
+    ASSERT(bctl.replace_intent.magic != EOS_BTLDR_REPLACE_MAGIC);
 }
 
 TEST(test_executor_halts_when_the_copy_write_fails)
@@ -1182,6 +1225,8 @@ int main(void)
     run_test_request_refuses_a_rollback_image();
     run_test_request_refuses_without_a_monotonic_counter();
     run_test_request_refuses_without_an_unprotect_primitive();
+    run_test_request_refuses_without_a_protect_primitive();
+    run_test_request_refuses_without_a_protect_status_primitive();
     run_test_request_refuses_without_a_board_identity();
     run_test_request_refuses_without_a_bootloader_region();
     run_test_request_refuses_an_empty_staging_slot();
@@ -1194,6 +1239,7 @@ int main(void)
     run_test_executor_refuses_a_record_that_disagrees_with_the_image();
     run_test_executor_halts_when_wrp_lift_fails();
     run_test_executor_halts_when_wrp_reapply_fails();
+    run_test_executor_refuses_a_board_without_a_protect_status_primitive();
     run_test_executor_halts_when_the_copy_write_fails();
     run_test_executor_clears_an_unknown_version_and_boots();
     run_test_executor_clears_an_unknown_state_and_boots();
