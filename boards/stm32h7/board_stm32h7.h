@@ -14,8 +14,10 @@
 
 #define STM32H7_FLASH_BASE          0x08000000
 #define STM32H7_FLASH_SIZE          (2 * 1024 * 1024)
-#define STM32H7_RAM_BASE            0x20000000
+#define STM32H7_RAM_BASE            0x24000000  /* AXI SRAM */
 #define STM32H7_RAM_SIZE            (512 * 1024)
+#define STM32H7_DTCM_BASE           0x20000000
+#define STM32H7_DTCM_SIZE           (128 * 1024)
 
 #define STM32H7_STAGE0_ADDR         0x08000000
 #define STM32H7_STAGE0_SIZE         (32 * 1024)
