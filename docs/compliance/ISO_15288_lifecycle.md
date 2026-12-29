@@ -1,16 +1,18 @@
-# ISO/IEC/IEEE 15288:2023 — eboot
+# ISO/IEC/IEEE 15288:2023 mapping — eboot
 
-## Lifecycle Process Mapping
+This page maps life cycle processes to files in this repository. It is not an
+assessment and claims no compliance. "None" means eBoot has nothing for that
+process.
 
-| Process | Implementation |
+| Process | What exists |
 |---|---|
-| Requirements | Product profiles, hardware target specs |
-| Architecture | Monorepo layers, HAL abstraction, provider pattern |
-| Implementation | C11/Go/Python, SPDX headers, quality macros |
-| Integration | CMake build system, ebuild orchestrator |
-| Verification | Unit tests, CI pipeline, QEMU board testing |
-| Validation | Full-stack QEMU boot, integration suite |
-| Operation | Service manager, GDB stub, core dump handler |
-| Maintenance | OTA updates, loadable drivers, device tree |
-| Configuration | Git, semantic versioning, tagged releases |
-| Quality | ISO 25000 mapping, SBOM, REUSE compliance |
+| Requirements | Issues on GitHub; `docs/threat_model.md` for security. No separate requirements specification |
+| Architecture | `docs/architecture.md`, `docs/adr/`, `docs/design/` |
+| Implementation | C11 in `core/`, `hal/`, `stage0/`, `stage1/` and `boards/`; Python in `tools/` and `scripts/` |
+| Integration | CMake (`CMakeLists.txt`); `build.yaml` for `ebuild` |
+| Verification | C suites and Python tests in `tests/`; `.github/workflows/` runs them, cross-compiles `stm32f4` and runs cppcheck and CodeQL |
+| Validation | None on hardware, and no CI job boots eBoot in an emulator |
+| Operation | Boot log (`core/boot_log.c`) and UART recovery (`core/recovery.c`, `tools/uart_recovery.py`) |
+| Maintenance | Firmware update (`core/fw_update.c`, `docs/update-flow.md`) and stage-1 replacement (ADR-022) |
+| Configuration management | Git and `CHANGELOG.md`; version in `CMakeLists.txt` |
+| Quality assurance | Pull request checks in `.github/workflows/`; `docs/compliance/ISO_25000_SQuaRE.md` |
