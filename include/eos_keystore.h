@@ -108,11 +108,18 @@ int eos_keystore_get_security_version(const eos_keystore_t *ks,
                                       uint32_t *version_out);
 
 /**
- * @brief Set the anti-rollback security version.
- * Must be >= current version (anti-rollback enforcement).
+ * @brief Set the security version held in this keystore context.
+ *
+ * Changes @p ks only, in RAM: it does not advance the device's monotonic
+ * counter and is lost at reset. On a board with a counter,
+ * eos_keystore_check_security_version() compares against the counter, not
+ * against this value. eos_rollback_commit() raises the device floor.
+ *
  * @param ks      Keystore context.
- * @param version New security version.
- * @return EOS_OK on success, EOS_ERR_ANTI_ROLLBACK if version < current.
+ * @param version New security version, >= the one in @p ks.
+ * @return EOS_OK on success, EOS_ERR_ANTI_ROLLBACK if @p version is below the
+ *         version in @p ks, EOS_ERR_KEY if there is no active key slot,
+ *         EOS_ERR_INVALID if @p ks is NULL.
  */
 int eos_keystore_set_security_version(eos_keystore_t *ks, uint32_t version);
 

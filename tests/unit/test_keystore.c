@@ -177,6 +177,44 @@ TEST(test_keystore_security_version)
     ASSERT(rc == EOS_OK);
 }
 
+static uint32_t device_counter;
+static int device_counter_read(uint32_t *value)
+{
+    *value = device_counter;
+    return EOS_OK;
+}
+static int device_counter_increment(void)
+{
+    device_counter++;
+    return EOS_OK;
+}
+
+/* set_security_version() changes the RAM context only. The device counter
+ * does not move, and check_security_version() keeps following the counter. */
+TEST(test_set_security_version_does_not_raise_the_device_floor)
+{
+    static const eos_board_ops_t counter_board = {
+        .monotonic_read = device_counter_read,
+        .monotonic_increment = device_counter_increment,
+    };
+    device_counter = 5;
+    eos_hal_init(&counter_board);
+
+    eos_keystore_t ks;
+    ASSERT(eos_keystore_init(&ks) == EOS_OK);
+    ASSERT(eos_keystore_set_security_version(&ks, 9) == EOS_OK);
+
+    uint32_t version = 0;
+    ASSERT(eos_keystore_get_security_version(&ks, &version) == EOS_OK);
+    ASSERT(version == 9);
+
+    ASSERT(device_counter == 5);
+    ASSERT(eos_keystore_check_security_version(&ks, 5) == EOS_OK);
+    ASSERT(eos_keystore_check_security_version(&ks, 4) == EOS_ERR_ANTI_ROLLBACK);
+
+    otp_detach();
+}
+
 
 /* A device with OTP keys whose revocation store cannot be read must not keep
  * using those keys. Revocation exists to retire a key believed compromised, so
@@ -397,6 +435,7 @@ int main(void)
     run_test_keystore_get_active_key();
     run_test_keystore_null_args();
     run_test_keystore_security_version();
+    run_test_set_security_version_does_not_raise_the_device_floor();
     run_test_unreadable_revocation_store_does_not_grant_keys();
     run_test_revocation_flags_are_honoured();
     run_test_erased_revoke_byte_revokes_nothing();
