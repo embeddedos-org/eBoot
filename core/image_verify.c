@@ -123,12 +123,20 @@ int eos_image_verify_integrity(const eos_image_header_t *hdr, uint32_t addr)
 
     /* SHA-256 verification when flag is set */
     if (hdr->flags & EOS_IMG_FLAG_HASH_SHA256) {
+        if (hdr->image_size == 0)
+            return EOS_ERR_INVALID;
         int rc = eos_crypto_verify_image(payload_addr, hdr->image_size, hdr->hash);
         /* Double-check for fault injection resistance */
         int rc2 = eos_crypto_verify_image(payload_addr, hdr->image_size, hdr->hash);
-        if (rc != EOS_OK || rc2 != EOS_OK)
-            return EOS_ERR_CRC;
-        return EOS_OK;
+        if (rc == EOS_OK && rc2 == EOS_OK)
+            return EOS_OK;
+        /* eos_crypto_verify_image() reports a hash mismatch as
+         * EOS_ERR_SIGNATURE. Anything else is a failed flash read, which is
+         * a failing part and not a corrupt image. */
+        if ((rc != EOS_OK && rc != EOS_ERR_SIGNATURE) ||
+            (rc2 != EOS_OK && rc2 != EOS_ERR_SIGNATURE))
+            return EOS_ERR_FLASH;
+        return EOS_ERR_CRC;
     }
 
     /* CRC32 fallback.
