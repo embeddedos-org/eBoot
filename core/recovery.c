@@ -369,6 +369,10 @@ static int recovery_handle_verify(eos_slot_t slot)
         !eos_image_fits_slot(&hdr, slot_size))
         return recovery_send_nack();
 
+    /* Nothing on the device can decode such a payload, so it cannot boot. */
+    if (hdr.flags & (EOS_IMG_FLAG_ENCRYPTED | EOS_IMG_FLAG_COMPRESSED))
+        return recovery_send_nack();
+
     /* eos_image_verify_integrity() adds hdr_size internally — pass base addr only */
     rc = eos_image_verify_integrity(&hdr, addr);
     if (rc != EOS_OK)

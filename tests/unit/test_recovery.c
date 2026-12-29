@@ -546,6 +546,44 @@ TEST(test_verify_rejects_oversized_image_before_reading_payload)
     ASSERT(verify_payload_bytes_read == 0);
 }
 
+/* VERIFY must not acknowledge an encrypted or compressed image: nothing on the
+ * device can decode it, so it will not boot (#443). It is refused on its
+ * header, before the payload is read. */
+static void check_verify_refuses_flag(uint32_t flag)
+{
+    eos_image_header_t hdr;
+    fill_header(&hdr, 0x200);   /* fits the slot and holds entry_addr */
+    hdr.flags = EOS_IMG_FLAG_HASH_SHA256 | flag;
+    memcpy(&sim_flash[SIM_SLOT_A_ADDR], &hdr, sizeof(hdr));
+
+    script_auth(SIM_SHARED_SECRET);
+    uint8_t pkt[8];
+    put_pkt(pkt, RCVR_CMD_VERIFY, EOS_SLOT_A, 0, 0);
+    script_append(pkt, sizeof(pkt));
+
+    eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    if (setjmp(exit_jmp) == 0) {
+        eos_recovery_enter(&bctl);
+    }
+
+    /* auth ACK then VERIFY NACK */
+    ASSERT(out_len >= 35);
+    ASSERT(out_buf[33] == RCVR_ACK);
+    ASSERT(out_buf[34] == RCVR_NACK);
+    ASSERT(verify_payload_bytes_read == 0);
+}
+
+TEST(test_verify_refuses_an_encrypted_image)
+{
+    check_verify_refuses_flag(EOS_IMG_FLAG_ENCRYPTED);
+}
+
+TEST(test_verify_refuses_a_compressed_image)
+{
+    check_verify_refuses_flag(EOS_IMG_FLAG_COMPRESSED);
+}
+
 #define RCVR_CMD_INFO 0x02
 #define RCVR_CAP_RNG  0x01
 #define RCVR_CAP_OTP  0x02
@@ -1600,6 +1638,8 @@ int main(void)
     run_test_write_refuses_a_slot_the_board_leaves_unmapped();
     run_test_auth_refuses_when_the_board_has_no_entropy_source();
     run_test_verify_rejects_oversized_image_before_reading_payload();
+    run_test_verify_refuses_an_encrypted_image();
+    run_test_verify_refuses_a_compressed_image();
     run_test_info_sends_the_packed_layout_the_client_parses_and_nothing_else();
     run_test_info_reports_a_board_without_an_entropy_source();
     run_test_requested_factory_reset_is_carried_out_on_entry();
