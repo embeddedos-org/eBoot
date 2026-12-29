@@ -156,6 +156,25 @@ TEST(test_write_integer_overflow)
 }
 
 /* ================================================================
+ * REGRESSION: a NULL buffer was handed to the driver
+ * ================================================================ */
+
+TEST(test_null_buffer_is_refused)
+{
+    eos_storage_dev_t dev;
+    setup(&dev);
+
+    ASSERT(eos_storage_read(&dev, 0, NULL, 16u) == -1);
+    ASSERT(g_ctx.read_called == 0);
+    ASSERT(eos_storage_write(&dev, 0, NULL, 16u) == -1);
+    ASSERT(g_ctx.write_called == 0);
+
+    /* an empty transfer needs no buffer */
+    ASSERT(eos_storage_read(&dev, 0, NULL, 0u) == 0);
+    ASSERT(eos_storage_write(&dev, 0, NULL, 0u) == 0);
+}
+
+/* ================================================================
  * FUNCTIONAL: normal operations still work correctly after fix
  * ================================================================ */
 
@@ -220,6 +239,7 @@ int main(void)
     run_test_erase_integer_overflow();
     run_test_read_integer_overflow();
     run_test_write_integer_overflow();
+    run_test_null_buffer_is_refused();
     run_test_valid_read_write_erase();
     run_test_write_protect_blocks_write_and_erase();
     run_test_dump_out_of_range_type();
