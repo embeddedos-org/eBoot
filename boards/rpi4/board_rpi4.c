@@ -90,7 +90,10 @@ static int rpi4_uart_send(const void *buf, size_t len)
 {
     const uint8_t *p = (const uint8_t *)buf;
     for (size_t i = 0; i < len; i++) {
-        while (UART0_FR & (1 << 5)) {}  /* Wait TX FIFO not full */
+        uint32_t spins = EOS_UART_TX_SPINS;
+        while (UART0_FR & (1 << 5)) {  /* Wait TX FIFO not full */
+            if (--spins == 0) return EOS_ERR_TIMEOUT;
+        }
         UART0_DR = p[i];
     }
     return EOS_OK;

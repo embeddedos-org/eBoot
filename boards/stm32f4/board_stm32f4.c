@@ -638,10 +638,16 @@ static int stm32f4_uart_send(const void *buf, size_t len)
 {
     const uint8_t *p = (const uint8_t *)buf;
     for (size_t i = 0; i < len; i++) {
-        while (!(USART2_SR & (1 << 7))); /* TXE */
+        uint32_t spins = EOS_UART_TX_SPINS;
+        while (!(USART2_SR & (1 << 7))) { /* TXE */
+            if (--spins == 0) return EOS_ERR_TIMEOUT;
+        }
         USART2_DR = p[i];
     }
-    while (!(USART2_SR & (1 << 6))); /* TC */
+    uint32_t spins = EOS_UART_TX_SPINS;
+    while (!(USART2_SR & (1 << 6))) { /* TC */
+        if (--spins == 0) return EOS_ERR_TIMEOUT;
+    }
     return EOS_OK;
 }
 

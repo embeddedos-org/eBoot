@@ -150,7 +150,10 @@ static int x86_uart_send(const void *buf, size_t len)
 {
     const uint8_t *p = (const uint8_t *)buf;
     for (size_t i = 0; i < len; i++) {
-        while (!(inb(COM1_LSR) & 0x20)) {}  /* Wait for THR empty */
+        uint32_t spins = EOS_UART_TX_SPINS;
+        while (!(inb(COM1_LSR) & 0x20)) {  /* Wait for THR empty */
+            if (--spins == 0) return EOS_ERR_TIMEOUT;
+        }
         outb(COM1_DATA, p[i]);
     }
     return EOS_OK;

@@ -131,7 +131,10 @@ static int r5_uart_send(const void *buf, size_t len)
 {
     const uint8_t *data = (const uint8_t *)buf;
     for (size_t i = 0; i < len; i++) {
-        while (!(SCI_FLR & SCI_FLR_TXRDY)) {}
+        uint32_t spins = EOS_UART_TX_SPINS;
+        while (!(SCI_FLR & SCI_FLR_TXRDY)) {
+            if (--spins == 0) return EOS_ERR_TIMEOUT;
+        }
         SCI_TD = data[i];
     }
     return EOS_OK;

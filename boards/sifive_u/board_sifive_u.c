@@ -38,7 +38,10 @@ static int sifive_uart_send(const void *buf, size_t len)
 {
     const uint8_t *p = (const uint8_t *)buf;
     for (size_t i = 0; i < len; i++) {
-        while (UART_TXDATA & 0x80000000) {}  /* TX full */
+        uint32_t spins = EOS_UART_TX_SPINS;
+        while (UART_TXDATA & 0x80000000) {  /* TX full */
+            if (--spins == 0) return EOS_ERR_TIMEOUT;
+        }
         UART_TXDATA = p[i];
     }
     return EOS_OK;
