@@ -41,6 +41,10 @@ import argparse
 import hashlib
 import struct
 import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from imgpack import write_output_atomically  # noqa: E402
 
 # Image header constants (must match eos_image.h)
 EOS_IMG_MAGIC = 0x454F5349    # "EOSI" (matches eos_types.h)
@@ -227,6 +231,10 @@ def cmd_sign(args):
         print("Error: pip install cryptography")
         sys.exit(1)
 
+    if Path(args.input).resolve() == Path(args.output).resolve():
+        print("Error: input and output paths must be different", file=sys.stderr)
+        sys.exit(1)
+
     # Load private key
     with open(args.key, 'rb') as f:
         private_key = serialization.load_pem_private_key(f.read(), password=None)
@@ -275,8 +283,11 @@ def cmd_sign(args):
     # Output: [header][payload][tlv]
     output = header + payload + tlv
 
-    with open(args.output, 'wb') as f:
-        f.write(output)
+    try:
+        write_output_atomically(Path(args.output), output)
+    except OSError as e:
+        print(f"Error: cannot write output image: {e}", file=sys.stderr)
+        sys.exit(1)
 
     print(f"Signed image: {args.output}")
     print(f"  Payload:    {len(payload)} bytes")
