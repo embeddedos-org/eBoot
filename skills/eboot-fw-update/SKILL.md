@@ -20,17 +20,32 @@ Install is a streamed session into the **inactive** slot:
 
 ```c
 eos_fw_update_ctx_t ctx;
-eos_fw_update_begin(&ctx, EOS_SLOT_B);            /* erases target slot */
-while (data_available) {
+int rc = eos_fw_update_begin(&ctx, EOS_SLOT_B);   /* erases target slot */
+uint32_t want = eos_fw_update_bytes_wanted(&ctx);
+
+while (rc == EOS_OK && want > 0) {
+    size_t len = receive_chunk(chunk, sizeof(chunk));  /* your transport */
+    size_t used = 0;
+    if (len == 0)
+        rc = EOS_ERR_TIMEOUT;                     /* the sender went away */
     /* Feed exactly the container: header, payload, then the
        authenticated TLV tail (hdr.tlv_len bytes). Bytes past the
-       container are rejected, not discarded. On a block-framed
-       transport (e.g. XMODEM padding), ask how much is wanted
-       instead of pushing padding in: */
-    uint32_t want = eos_fw_update_bytes_wanted(&ctx);
-    eos_fw_update_write(&ctx, chunk, min(chunk_len, want));
+       container are rejected, not discarded, so stop at `want` and
+       leave a transport's padding (e.g. XMODEM) unwritten. While the
+       header arrives, `want` is only the rest of the header: ask again
+       and write the rest of the same chunk, or its payload is lost. */
+    while (rc == EOS_OK && used < len && want > 0) {
+        size_t n = len - used < want ? len - used : want;
+        rc = eos_fw_update_write(&ctx, chunk + used, n);
+        used += n;
+        want = eos_fw_update_bytes_wanted(&ctx);
+    }
 }
-eos_fw_update_finalize(&ctx, EOS_UPGRADE_TEST);   /* or EOS_UPGRADE_PERMANENT */
+if (rc != EOS_OK) {
+    eos_fw_update_abort(&ctx);
+    return rc;
+}
+return eos_fw_update_finalize(&ctx, EOS_UPGRADE_TEST);  /* or EOS_UPGRADE_PERMANENT */
 ```
 
 Boot the new image in test mode, self-test, then confirm —

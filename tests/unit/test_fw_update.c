@@ -378,6 +378,44 @@ TEST(test_trailing_byte_is_rejected_the_same_across_chunk_boundaries)
     ASSERT(eos_fw_update_progress(&single) == eos_fw_update_progress(&split));
 }
 
+/* The install loop of skills/eboot-fw-update/SKILL.md, on a transport that
+ * delivers 256-byte blocks. The first block holds the whole header and the
+ * start of the payload, and the last one ends in padding. */
+TEST(test_block_sized_chunks_install_with_the_documented_loop)
+{
+    uint8_t stream[((IMAGE_BUF_LEN + 255) / 256) * 256];
+    eos_fw_update_ctx_t ctx;
+    size_t received = 0;
+    int rc;
+    uint32_t want;
+
+    persist_bootctl();
+    memset(stream, 0x1A, sizeof(stream));
+    build_image(stream, 9);
+
+    rc = eos_fw_update_begin(&ctx, EOS_SLOT_B);
+    want = eos_fw_update_bytes_wanted(&ctx);
+    while (rc == EOS_OK && want > 0) {
+        const uint8_t *chunk = &stream[received];
+        size_t len = 256;
+        size_t used = 0;
+
+        ASSERT(received < sizeof(stream));
+        received += len;
+        while (rc == EOS_OK && used < len && want > 0) {
+            size_t n = len - used < want ? len - used : want;
+            rc = eos_fw_update_write(&ctx, chunk + used, n);
+            used += n;
+            want = eos_fw_update_bytes_wanted(&ctx);
+        }
+    }
+
+    ASSERT(rc == EOS_OK);
+    ASSERT(received == sizeof(stream));
+    ASSERT(memcmp(&sim_flash[SIM_SLOT_B_ADDR], stream, IMAGE_BUF_LEN) == 0);
+    ASSERT(eos_fw_update_finalize(&ctx, EOS_UPGRADE_TEST) == EOS_OK);
+}
+
 TEST(test_finalize_accepts_tlv_counter_equal_to_floor)
 {
     uint8_t image[IMAGE_BUF_LEN];
@@ -522,6 +560,7 @@ int main(void)
     run_test_write_rejects_bytes_past_the_image_container();
     run_test_bytes_wanted_tracks_the_remaining_container();
     run_test_trailing_byte_is_rejected_the_same_across_chunk_boundaries();
+    run_test_block_sized_chunks_install_with_the_documented_loop();
     run_test_finalize_accepts_tlv_counter_equal_to_floor();
     run_test_begin_refuses_active_slot_and_leaves_it_intact();
     run_test_begin_accepts_inactive_slot();
