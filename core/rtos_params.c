@@ -6,8 +6,9 @@
  * @file rtos_params.c
  * @brief Boot parameter block passed from bootloader to RTOS
  *
- * Stores clock configuration, memory map, peripheral state, and
- * boot metadata in a known shared memory location.
+ * Carries the RTOS type, tick, priorities and heap of the boot config.
+ * The bootloader does not know the other fields: boot_slot is
+ * EOS_SLOT_NONE, reset_reason is EOS_RESET_UNKNOWN and the rest are 0.
  */
 
 #include "eos_rtos_boot.h"
@@ -87,6 +88,10 @@ int eos_rtos_params_store(const eos_rtos_boot_config_t *cfg)
     boot_params.num_priorities = cfg->num_priorities;
     boot_params.heap_start = cfg->heap_start;
     boot_params.heap_size = cfg->heap_size;
+
+    /* 0 would claim slot A and a power-on reset. */
+    boot_params.boot_slot = EOS_SLOT_NONE;
+    boot_params.reset_reason = EOS_RESET_UNKNOWN;
 
     boot_params.crc32 = compute_params_crc(&boot_params);
 
