@@ -17,15 +17,7 @@
 #define CORTEX_M0_RAM_BASE              0x20000000
 #define CORTEX_M0_RAM_SIZE              (4*1024)
 
-#define CORTEX_M0_SLOT_A_ADDR           (CORTEX_M0_FLASH_BASE + 0x20000)
-#define CORTEX_M0_SLOT_A_SIZE           (CORTEX_M0_FLASH_SIZE / 3)
-#define CORTEX_M0_SLOT_B_ADDR           (CORTEX_M0_FLASH_BASE + CORTEX_M0_FLASH_SIZE / 3 + 0x20000)
-#define CORTEX_M0_SLOT_B_SIZE           (CORTEX_M0_FLASH_SIZE / 3)
-#define CORTEX_M0_RECOVERY_ADDR         (CORTEX_M0_FLASH_BASE + 2 * CORTEX_M0_FLASH_SIZE / 3)
-#define CORTEX_M0_RECOVERY_SIZE         (CORTEX_M0_FLASH_SIZE / 8)
-#define CORTEX_M0_BOOTCTL_ADDR          (CORTEX_M0_FLASH_BASE + CORTEX_M0_FLASH_SIZE - 0x2000)
-#define CORTEX_M0_BOOTCTL_BACKUP_ADDR   (CORTEX_M0_FLASH_BASE + CORTEX_M0_FLASH_SIZE - 0x4000)
-#define CORTEX_M0_LOG_ADDR              (CORTEX_M0_FLASH_BASE + CORTEX_M0_FLASH_SIZE - 0x6000)
+/* No slots, recovery image or boot-control block: see board_cortex_m0.c (#199). */
 
 #define CORTEX_M0_CPU_HZ                48000000
 #define CORTEX_M0_BOARD_ID              0x0001

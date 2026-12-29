@@ -17,15 +17,7 @@
 #define PIC16_RAM_BASE              0x0020
 #define PIC16_RAM_SIZE              (368)
 
-#define PIC16_SLOT_A_ADDR           (PIC16_FLASH_BASE + 0x20000)
-#define PIC16_SLOT_A_SIZE           (PIC16_FLASH_SIZE / 3)
-#define PIC16_SLOT_B_ADDR           (PIC16_FLASH_BASE + PIC16_FLASH_SIZE / 3 + 0x20000)
-#define PIC16_SLOT_B_SIZE           (PIC16_FLASH_SIZE / 3)
-#define PIC16_RECOVERY_ADDR         (PIC16_FLASH_BASE + 2 * PIC16_FLASH_SIZE / 3)
-#define PIC16_RECOVERY_SIZE         (PIC16_FLASH_SIZE / 8)
-#define PIC16_BOOTCTL_ADDR          (PIC16_FLASH_BASE + PIC16_FLASH_SIZE - 0x2000)
-#define PIC16_BOOTCTL_BACKUP_ADDR   (PIC16_FLASH_BASE + PIC16_FLASH_SIZE - 0x4000)
-#define PIC16_LOG_ADDR              (PIC16_FLASH_BASE + PIC16_FLASH_SIZE - 0x6000)
+/* No slots, recovery image or boot-control block: see board_pic16.c (#199). */
 
 #define PIC16_CPU_HZ                20000000
 #define PIC16_BOARD_ID              0xD301
