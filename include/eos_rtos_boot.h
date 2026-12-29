@@ -52,6 +52,9 @@ eos_rtos_type_t eos_rtos_detect(uint32_t image_addr);
 
 /**
  * Configure the MPU for the target RTOS before handoff.
+ *
+ * Returns EOS_ERR_GENERIC when a region is refused or the map cannot be
+ * applied, and EOS_ERR_INVALID for EOS_MPU_PROTECTED without a heap.
  */
 int eos_rtos_configure_mpu(const eos_rtos_boot_config_t *cfg);
 

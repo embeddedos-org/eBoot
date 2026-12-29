@@ -58,11 +58,13 @@ int eos_rtos_configure_mpu(const eos_rtos_boot_config_t *cfg)
             /* System control — privileged only */
             eos_mpu_add_region(&mpu, 0xE0000000, 0x10000,
                                EOS_MPU_PRIV_RW, false, false);
-            eos_mpu_apply(&mpu);
+            if (mpu.count != 4 || eos_mpu_apply(&mpu) != 0)
+                return EOS_ERR_GENERIC;
             break;
         }
 
         case EOS_MPU_PROTECTED: {
+            if (cfg->heap_size == 0) return EOS_ERR_INVALID;
             /* Full MPU setup with separate regions for kernel/task isolation */
             eos_mpu_ctx_t mpu;
             eos_mpu_init(&mpu);
@@ -84,7 +86,8 @@ int eos_rtos_configure_mpu(const eos_rtos_boot_config_t *cfg)
             /* System control — privileged only */
             eos_mpu_add_region(&mpu, 0xE0000000, 0x10000,
                                EOS_MPU_PRIV_RW, false, false);
-            eos_mpu_apply(&mpu);
+            if (mpu.count != 6 || eos_mpu_apply(&mpu) != 0)
+                return EOS_ERR_GENERIC;
             break;
         }
 
