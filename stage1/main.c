@@ -69,7 +69,7 @@ int eboot_main(void)
     int rc = eboot_select_slot(&bctl, &target);
 
     if (rc == EOS_OK && target != EOS_SLOT_NONE) {
-        eos_boot_log_append(EOS_LOG_SLOT_SELECTED, target, 0);
+        /* The policy has logged its choice: SLOT_SELECTED or ROLLBACK. */
 
         /* The boot decision is complete: this stage-1 image has
          * proven itself. Commit its security counter (ADR-022 §4),

@@ -215,6 +215,12 @@ target_link_libraries(eboot_test_ecc PRIVATE eboot_core)
 add_test(NAME test_ecc COMMAND eboot_test_ecc)
 list(APPEND EBLDR_UNIT_TESTS test_ecc)
 
+# --- test_stage1_selection_log: one boot log entry per slot selection ---
+add_executable(eboot_test_stage1_selection_log unit/test_stage1_selection_log.c)
+target_link_libraries(eboot_test_stage1_selection_log PRIVATE eboot_stage1)
+add_test(NAME test_stage1_selection_log COMMAND eboot_test_stage1_selection_log)
+list(APPEND EBLDR_UNIT_TESTS test_stage1_selection_log)
+
 
 # --- test_fw_decrypt: Streaming AES-256-GCM firmware decryption ---
 # Anchored here rather than after test_keystore: #82 inserts its own
