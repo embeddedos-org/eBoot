@@ -18,7 +18,15 @@
 /* ---- STM32F4 Register Definitions ---- */
 
 /* RCC */
+#ifdef EBLDR_TEST_RCC_REGS
+/* Host unit tests redirect the RCC registers at a RAM array:
+ * tests/unit/test_stm32f4_reset_reason.c provides eboot_test_rcc_regs[].
+ * Device builds are unaffected. */
+extern uint32_t eboot_test_rcc_regs[];
+#define RCC_BASE        ((uintptr_t)eboot_test_rcc_regs)
+#else
 #define RCC_BASE        0x40023800
+#endif
 #define RCC_CR          (*(volatile uint32_t *)(RCC_BASE + 0x00))
 #define RCC_CFGR        (*(volatile uint32_t *)(RCC_BASE + 0x08))
 #define RCC_AHB1ENR     (*(volatile uint32_t *)(RCC_BASE + 0x30))
@@ -572,11 +580,14 @@ static eos_reset_reason_t stm32f4_get_reset_reason(void)
     uint32_t csr = RCC_CSR;
     RCC_CSR |= (1 << 24); /* RMVF — clear flags */
 
-    if (csr & (1 << 29)) return EOS_RESET_WATCHDOG;
+    /* Several flags are set at once: a power-on sets POR, BOR and PIN. So
+     * the most specific cause is tested first and PIN last. */
+    if (csr & ((1 << 30) | (1 << 29))) return EOS_RESET_WATCHDOG; /* WWDG, IWDG */
     if (csr & (1 << 28)) return EOS_RESET_SOFTWARE;
-    if (csr & (1 << 26)) return EOS_RESET_PIN;
+    if (csr & (1u << 31)) return EOS_RESET_UNKNOWN; /* LPWR: no code for it */
+    if (csr & (1 << 27)) return EOS_RESET_POWER_ON;
     if (csr & (1 << 25)) return EOS_RESET_BROWNOUT;
-    if (csr & (1u << 31)) return EOS_RESET_LOCKUP;
+    if (csr & (1 << 26)) return EOS_RESET_PIN;
 
     return EOS_RESET_POWER_ON;
 }

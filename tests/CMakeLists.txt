@@ -408,6 +408,20 @@ target_link_libraries(eboot_test_stm32f4_debug_lock PRIVATE eboot_core)
 add_test(NAME test_stm32f4_debug_lock COMMAND eboot_test_stm32f4_debug_lock)
 list(APPEND EBLDR_UNIT_TESTS test_stm32f4_debug_lock)
 
+# --- test_stm32f4_reset_reason: RCC_CSR flags to a reset reason ---
+# Same host-redirect harness as the debug-lock test, plus the RCC registers.
+add_executable(eboot_test_stm32f4_reset_reason
+    unit/test_stm32f4_reset_reason.c
+    ../boards/stm32f4/board_stm32f4.c)
+target_compile_definitions(eboot_test_stm32f4_reset_reason PRIVATE
+    EBLDR_TEST_OTP_WINDOW EBLDR_TEST_FLASH_REGS EBLDR_TEST_RCC_REGS)
+target_include_directories(eboot_test_stm32f4_reset_reason PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../boards/stm32f4
+)
+target_link_libraries(eboot_test_stm32f4_reset_reason PRIVATE eboot_core)
+add_test(NAME test_stm32f4_reset_reason COMMAND eboot_test_stm32f4_reset_reason)
+list(APPEND EBLDR_UNIT_TESTS test_stm32f4_reset_reason)
+
 # --- test_stm32f4_bootloader_protect: WRP option-byte bootloader protection on STM32F4 ---
 # Same host-redirect harness as the debug-lock test: board_stm32f4.c is
 # compiled on host with the OTP window and the flash registers at RAM
