@@ -193,6 +193,40 @@ def write_output_atomically(output_path: Path, data: bytes) -> None:
         raise
 
 
+def _read_firmware(input_path: Path) -> bytes:
+    """Read the raw firmware, exiting 1 with a message if it cannot be used.
+
+    The size is checked before reading, and at most one byte past the limit
+    is read, so an oversized input cannot exhaust memory.
+    """
+    try:
+        validate_image_size(input_path.stat().st_size)
+        with input_path.open("rb") as input_file:
+            return input_file.read(MAX_IMAGE_SIZE + 1)
+    except OSError as e:
+        print(f"Error: cannot read input file: {e}", file=sys.stderr)
+        sys.exit(1)
+    except ValueError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
+
+
+def _print_summary(input_name, output_name, image_size, header_size,
+                   image_version, load_addr, entry_addr, image_crc):
+    ver_major = (image_version >> 24) & 0xFF
+    ver_minor = (image_version >> 16) & 0xFF
+    ver_patch = image_version & 0xFFFF
+
+    print(f"eBootloader Image Packed:")
+    print(f"  Input:      {input_name} ({image_size} bytes)")
+    print(f"  Output:     {output_name} ({header_size + image_size} bytes)")
+    print(f"  Version:    {ver_major}.{ver_minor}.{ver_patch}")
+    print(f"  Load addr:  0x{load_addr:08X}")
+    print(f"  Entry addr: 0x{entry_addr:08X}")
+    print(f"  CRC32:      0x{image_crc:08X}")
+    print(f"  Header:     {header_size} bytes")
+
+
 def main():
     parser = argparse.ArgumentParser(
         description='eBootloader Image Packer — creates .eimg images'
@@ -216,18 +250,7 @@ def main():
         print("Error: input and output paths must be different", file=sys.stderr)
         sys.exit(1)
 
-    try:
-        # Check the size before reading, and never read more than one byte
-        # past the limit, so an oversized input cannot exhaust memory.
-        validate_image_size(input_path.stat().st_size)
-        with input_path.open("rb") as input_file:
-            firmware_data = input_file.read(MAX_IMAGE_SIZE + 1)
-    except OSError as e:
-        print(f"Error: cannot read input file: {e}", file=sys.stderr)
-        sys.exit(1)
-    except ValueError as e:
-        print(f"Error: {e}", file=sys.stderr)
-        sys.exit(1)
+    firmware_data = _read_firmware(input_path)
     image_size = len(firmware_data)
 
     try:
@@ -256,18 +279,8 @@ def main():
         print(f"Error: cannot write output image: {e}", file=sys.stderr)
         sys.exit(1)
 
-    ver_major = (image_version >> 24) & 0xFF
-    ver_minor = (image_version >> 16) & 0xFF
-    ver_patch = image_version & 0xFFFF
-
-    print(f"eBootloader Image Packed:")
-    print(f"  Input:      {args.input} ({image_size} bytes)")
-    print(f"  Output:     {args.output} ({len(header) + image_size} bytes)")
-    print(f"  Version:    {ver_major}.{ver_minor}.{ver_patch}")
-    print(f"  Load addr:  0x{load_addr:08X}")
-    print(f"  Entry addr: 0x{entry_addr:08X}")
-    print(f"  CRC32:      0x{image_crc:08X}")
-    print(f"  Header:     {len(header)} bytes")
+    _print_summary(args.input, args.output, image_size, len(header),
+                   image_version, load_addr, entry_addr, image_crc)
 
 
 if __name__ == '__main__':

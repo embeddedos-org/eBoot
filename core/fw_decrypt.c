@@ -89,13 +89,17 @@ int eos_fw_decrypt_init(eos_fw_decrypt_ctx_t *ctx, const uint8_t *iv)
         return EOS_ERR_NOT_SUPPORTED;
     }
 
-    /* Check key is not all zeros (not provisioned) */
+    /* Check key is neither all zeros nor all 0xFF (not provisioned):
+     * unprogrammed OTP reads back as either, and both are public. Same
+     * rule as slot_is_provisioned() in keystore.c. */
     const uint8_t zero[EOS_AES_KEY_SIZE] = {0};
     volatile uint8_t diff = 0;
+    volatile uint8_t diff_erased = 0;
     for (size_t i = 0; i < EOS_AES_KEY_SIZE; i++) {
         diff |= ctx->key[i] ^ zero[i];
+        diff_erased |= ctx->key[i] ^ 0xFF;
     }
-    if (diff == 0) {
+    if (diff == 0 || diff_erased == 0) {
         secure_zero(ctx, sizeof(*ctx));
         return EOS_ERR_KEY;
     }
