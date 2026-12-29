@@ -9,13 +9,12 @@
 
 #include "board_stm32mp1.h"
 #include "eos_board_registry.h"
-#include <string.h>
 
-static int stm32mp1_flash_read(uint32_t addr, void *buf, size_t len)
-{
-    memcpy(buf, (const void *)(uintptr_t)addr, len);
-    return 0;
-}
+/* No flash driver yet: the eMMC is a block device and is not mapped into the
+ * CPU's address space, so a slot address is an offset into it and must not be
+ * dereferenced. The three flash entries of the ops table are NULL, so
+ * eos_hal_flash_read/write/erase() return an error instead of reporting an
+ * operation that did not happen (#179). */
 
 static void stm32mp1_watchdog_init(uint32_t timeout_ms) { (void)timeout_ms; }
 static void stm32mp1_watchdog_feed(void) {}
@@ -54,7 +53,7 @@ static const eos_board_ops_t stm32mp1_ops = {
     .recovery_addr       = STM32MP1_RECOVERY_ADDR,
     .recovery_size       = STM32MP1_RECOVERY_SIZE,
     .bootctl_addr        = STM32MP1_BOOTCTL_ADDR,
-    .flash_read          = stm32mp1_flash_read,
+    .flash_read          = NULL,
     .flash_write         = NULL,
     .flash_erase         = NULL,
     .watchdog_init       = stm32mp1_watchdog_init,

@@ -2664,7 +2664,7 @@
       "file": "boards/stm32mp1/board_stm32mp1.c",
       "ops_table": "stm32mp1_ops",
       "operations": {
-        "flash_read": "code",
+        "flash_read": "absent",
         "flash_write": "absent",
         "flash_erase": "absent",
         "watchdog_init": "no-op",
@@ -2944,9 +2944,9 @@
     "boards": 83,
     "by_operation": {
       "flash_read": {
-        "code": 10,
+        "code": 9,
         "err-stub": 2,
-        "absent": 71
+        "absent": 72
       },
       "flash_write": {
         "code": 3,
