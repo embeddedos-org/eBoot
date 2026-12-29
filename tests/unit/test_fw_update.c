@@ -431,6 +431,35 @@ TEST(test_begin_accepts_inactive_slot)
     ASSERT(eos_fw_update_get_state(&ctx) == EOS_FW_STATE_HEADER);
 }
 
+/* A context in the middle of an update of slot B, then a begin that is
+ * refused: the old session used to stay open, and the next write went on
+ * into slot B with EOS_OK. */
+TEST(test_refused_begin_closes_the_previous_session)
+{
+    static const eos_slot_t refused[] = { EOS_SLOT_A, EOS_SLOT_RECOVERY };
+    uint8_t image[IMAGE_BUF_LEN];
+    eos_fw_update_ctx_t ctx;
+
+    persist_bootctl_active(EOS_SLOT_A);
+    build_image(image, 3);
+
+    for (size_t i = 0; i < sizeof(refused) / sizeof(refused[0]); i++) {
+        ASSERT(eos_fw_update_begin(&ctx, EOS_SLOT_B) == EOS_OK);
+        ASSERT(eos_fw_update_write(&ctx, image, 200) == EOS_OK);
+
+        ASSERT(eos_fw_update_begin(&ctx, refused[i]) == EOS_ERR_INVALID);
+        ASSERT(eos_fw_update_get_state(&ctx) == EOS_FW_STATE_ERROR);
+        ASSERT(ctx.last_error == EOS_ERR_INVALID);
+        ASSERT(eos_fw_update_write(&ctx, image + 200, 16) == EOS_ERR_INVALID);
+        ASSERT(sim_flash[SIM_SLOT_B_ADDR + 200] == 0xFF);
+    }
+
+    /* The context is reusable: a later begin starts afresh. */
+    ASSERT(eos_fw_update_begin(&ctx, EOS_SLOT_B) == EOS_OK);
+    ASSERT(eos_fw_update_get_state(&ctx) == EOS_FW_STATE_HEADER);
+    ASSERT(ctx.last_error == EOS_OK);
+}
+
 TEST(test_begin_refuses_default_active_slot_without_bootctl)
 {
     eos_fw_update_ctx_t ctx;
@@ -525,6 +554,7 @@ int main(void)
     run_test_finalize_accepts_tlv_counter_equal_to_floor();
     run_test_begin_refuses_active_slot_and_leaves_it_intact();
     run_test_begin_accepts_inactive_slot();
+    run_test_refused_begin_closes_the_previous_session();
     run_test_begin_refuses_default_active_slot_without_bootctl();
     run_test_read_image_counter_returns_tlv_counter();
     run_test_read_image_counter_no_tlv_reports_zero();
