@@ -26,11 +26,21 @@ static volatile uint32_t *pci_ecam_addr(uint32_t ecam_base,
     return (volatile uint32_t *)(uintptr_t)addr;
 }
 
+#ifdef EBLDR_TEST_PCI_CONFIG
+/* Host tests supply the config space: an ECAM address is 32 bits wide and a
+ * host pointer is not, so the window cannot be mapped portably. */
+uint32_t ebldr_test_pci_read32(uint32_t addr);
+#endif
+
 static uint32_t pci_read32(uint32_t ecam, uint8_t bus, uint8_t dev,
                            uint8_t func, uint16_t reg)
 {
     const volatile uint32_t *const p = pci_ecam_addr(ecam, bus, dev, func, reg);
+#ifdef EBLDR_TEST_PCI_CONFIG
+    return ebldr_test_pci_read32((uint32_t)(uintptr_t)p);
+#else
     return *p;
+#endif
 }
 
 int eos_pci_init(eos_pci_bus_t *bus, uint32_t ecam_base)
@@ -70,6 +80,10 @@ int eos_pci_enumerate(eos_pci_bus_t *bus)
                 dev->bar[i] = pci_read32(bus->ecam_base, b, d, 0,
                                          (uint16_t)(0x10 + i * 4));
             }
+            /* A bridge header has two BARs. 0x18-0x24 hold its bus numbers
+             * and forwarding windows, which are not addresses to map. */
+            if (dev->is_bridge)
+                memset(&dev->bar[2], 0, 4 * sizeof(dev->bar[0]));
 
             uint32_t irq = pci_read32(bus->ecam_base, b, d, 0, 0x3C);
             dev->irq_line = (uint8_t)(irq & 0xFF);

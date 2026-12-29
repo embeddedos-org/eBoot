@@ -51,6 +51,14 @@ target_link_libraries(eboot_test_fw_transport PRIVATE eboot_core)
 add_test(NAME test_fw_transport COMMAND eboot_test_fw_transport)
 list(APPEND EBLDR_UNIT_TESTS test_fw_transport)
 
+# --- test_pci_bridge_bars: a type-1 header has two BARs ---
+add_executable(eboot_test_pci_bridge_bars unit/test_pci_bridge_bars.c)
+target_include_directories(eboot_test_pci_bridge_bars PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../include
+)
+add_test(NAME test_pci_bridge_bars COMMAND eboot_test_pci_bridge_bars)
+list(APPEND EBLDR_UNIT_TESTS test_pci_bridge_bars)
+
 # --- test_fw_update_sig: install path must authenticate, not just hash ---
 add_executable(eboot_test_fw_update_sig unit/test_fw_update_sig.c)
 target_link_libraries(eboot_test_fw_update_sig PRIVATE eboot_core)
