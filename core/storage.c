@@ -49,6 +49,11 @@ int eos_storage_erase(eos_storage_dev_t *dev, uint32_t off, uint32_t len)
     if (!dev || !dev->initialized || !dev->ops->erase) return -1;
     if (dev->write_protect) return -1;
     if (off > dev->total_size || len > dev->total_size - off) return -1;
+    /* The media erases whole sectors, so an unaligned range would also wipe
+     * data the caller did not name. sector_size 0 means the size is unknown. */
+    if (dev->sector_size != 0 &&
+        (off % dev->sector_size != 0 || len % dev->sector_size != 0))
+        return -1;
     return dev->ops->erase(dev->ctx, off, len);
 }
 

@@ -121,6 +121,35 @@ TEST(test_erase_out_of_bounds)
 }
 
 /* ================================================================
+ * REGRESSION: eos_storage_erase -- ranges that are not whole sectors
+ * reached the driver, which can only erase whole sectors.
+ * ================================================================ */
+
+TEST(test_erase_rejects_unaligned_range)
+{
+    eos_storage_dev_t dev;
+    setup(&dev);
+
+    ASSERT(eos_storage_erase(&dev, 100u, 10u) == -1);
+    ASSERT(eos_storage_erase(&dev, 100u, MOCK_SECTOR_SIZE) == -1);
+    ASSERT(eos_storage_erase(&dev, MOCK_SECTOR_SIZE, 10u) == -1);
+    ASSERT(g_ctx.erase_called == 0);
+
+    ASSERT(eos_storage_erase(&dev, MOCK_SECTOR_SIZE, 2u * MOCK_SECTOR_SIZE) == 0);
+    ASSERT(g_ctx.erase_called == 1);
+}
+
+TEST(test_erase_alignment_needs_a_known_sector_size)
+{
+    eos_storage_dev_t dev;
+    setup(&dev);
+    dev.sector_size = 0;   /* driver has no get_erase_size() */
+
+    ASSERT(eos_storage_erase(&dev, 100u, 10u) == 0);
+    ASSERT(g_ctx.erase_called == 1);
+}
+
+/* ================================================================
  * REGRESSION: integer overflow bypass via uint32 wrap-around
  * off + len wraps to small value, passing naive > total_size check.
  * ================================================================ */
@@ -217,6 +246,8 @@ int main(void)
     printf("=== eBoot Storage Bounds & Overflow Regression Tests ===\n");
 
     run_test_erase_out_of_bounds();
+    run_test_erase_rejects_unaligned_range();
+    run_test_erase_alignment_needs_a_known_sector_size();
     run_test_erase_integer_overflow();
     run_test_read_integer_overflow();
     run_test_write_integer_overflow();
