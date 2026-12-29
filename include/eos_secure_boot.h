@@ -53,9 +53,10 @@ typedef struct {
     uint32_t stage;                 /* Boot stage (0=ROM, 1=stage0, 2=stage1, 3=kernel) */
     uint32_t image_version;         /* Image version that was verified */
     uint8_t  hash[32];              /* SHA-256 measurement of the image */
-    uint8_t  key_hash[32];          /* SHA-256 of the signing key used */
+    uint8_t  key_hash[32];          /* SHA-256 of the signing key; all zero
+                                       if no signature was verified */
     int      verify_result;         /* 0=pass, negative=error code */
-    uint32_t timestamp_ticks;       /* SysTick count at verification time */
+    uint32_t timestamp_ticks;       /* eos_hal_get_tick_ms() when recorded */
 } eos_attest_entry_t;
 
 typedef struct {

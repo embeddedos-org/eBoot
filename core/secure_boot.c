@@ -14,6 +14,7 @@
 #include "eos_image.h"
 #include "eos_rollback.h"
 #include "eos_crypto_boot.h"
+#include "eos_keystore.h"
 #include "eos_hal.h"
 #include <string.h>
 
@@ -57,7 +58,7 @@ static void attest_record(uint32_t stage, uint32_t version,
     if (hash) memcpy(e->hash, hash, 32);
     if (key_hash) memcpy(e->key_hash, key_hash, 32);
     e->verify_result = result;
-    e->timestamp_ticks = 0; /* Would use SysTick in real HW */
+    e->timestamp_ticks = eos_hal_get_tick_ms();
 
     g_attest_log.count++;
 
@@ -67,6 +68,23 @@ static void attest_record(uint32_t stage, uint32_t version,
     if (hash) memcpy(chain_input + 32, hash, 32);
     else      memset(chain_input + 32, 0, 32);
     eos_sha256(chain_input, 64, g_attest_log.chain_hash);
+}
+
+/* SHA-256 of the key eos_image_verify_signature() has just accepted: the
+ * keystore's active key. Returns NULL if the key cannot be read back, so the
+ * entry then says "not recorded" (all zero) rather than naming a wrong key. */
+static const uint8_t *hash_signing_key(uint8_t out[EOS_SHA256_DIGEST_SIZE])
+{
+    eos_keystore_t ks;
+    const uint8_t *key = NULL;
+    size_t key_len = 0;
+
+    if (eos_keystore_init(&ks) != EOS_OK ||
+        eos_keystore_get_active_key(&ks, &key, &key_len) != EOS_OK)
+        return NULL;
+
+    eos_crypto_hash(key, key_len, out);
+    return out;
 }
 
 /* ============================================================
@@ -98,6 +116,9 @@ eos_secure_boot_result_t eos_secure_boot(const eos_secure_boot_config_t *cfg,
         return EOS_SBOOT_ERR_INTEGRITY;
     }
 
+    uint8_t key_hash_buf[EOS_SHA256_DIGEST_SIZE];
+    const uint8_t *key_hash = NULL;     /* set once a signature verified */
+
     /* ---- Step 3: Verify signature ---- */
     if (cfg->require_signature) {
         rc = eos_image_verify_signature(&hdr);
@@ -105,6 +126,8 @@ eos_secure_boot_result_t eos_secure_boot(const eos_secure_boot_config_t *cfg,
             attest_record(2, hdr.image_version, hdr.hash, NULL, EOS_SBOOT_ERR_SIGNATURE);
             return EOS_SBOOT_ERR_SIGNATURE;
         }
+
+        key_hash = hash_signing_key(key_hash_buf);
 
         /* ---- Step 4: Verify signing key against OTP root-of-trust ---- */
         /*
@@ -130,7 +153,7 @@ eos_secure_boot_result_t eos_secure_boot(const eos_secure_boot_config_t *cfg,
         if (rc != EOS_OK) {
             /* The anchor could not be read, so it cannot be checked. A
              * verification step that cannot run must fail, not pass. */
-            attest_record(2, hdr.image_version, hdr.hash, NULL,
+            attest_record(2, hdr.image_version, hdr.hash, key_hash,
                           EOS_SBOOT_ERR_SIGNATURE);
             return EOS_SBOOT_ERR_SIGNATURE;
         }
@@ -139,7 +162,7 @@ eos_secure_boot_result_t eos_secure_boot(const eos_secure_boot_config_t *cfg,
         if (secure_compare(otp_key_hash, zeros, OTP_KEY_HASH_SIZE) != 0) {
             /* Provisioned, and nothing here compares against it. Refuse
              * rather than boot on a key this function has not checked. */
-            attest_record(2, hdr.image_version, hdr.hash, NULL,
+            attest_record(2, hdr.image_version, hdr.hash, key_hash,
                           EOS_SBOOT_ERR_SIGNATURE);
             return EOS_SBOOT_ERR_SIGNATURE;
         }
@@ -151,7 +174,7 @@ eos_secure_boot_result_t eos_secure_boot(const eos_secure_boot_config_t *cfg,
     if (cfg->min_version > 0) {
         rc = eos_image_check_version(hdr.image_version, cfg->min_version);
         if (rc != EOS_OK) {
-            attest_record(2, hdr.image_version, hdr.hash, NULL, EOS_SBOOT_ERR_ROLLBACK);
+            attest_record(2, hdr.image_version, hdr.hash, key_hash, EOS_SBOOT_ERR_ROLLBACK);
             return EOS_SBOOT_ERR_ROLLBACK;
         }
     }
@@ -161,13 +184,13 @@ eos_secure_boot_result_t eos_secure_boot(const eos_secure_boot_config_t *cfg,
     uint32_t img_counter = 0;
     rc = eos_rollback_read_image_counter(cfg->image_addr, &img_counter);
     if (rc != EOS_OK) {
-        attest_record(2, hdr.image_version, hdr.hash, NULL, EOS_SBOOT_ERR_BAD_HEADER);
+        attest_record(2, hdr.image_version, hdr.hash, key_hash, EOS_SBOOT_ERR_BAD_HEADER);
         return EOS_SBOOT_ERR_BAD_HEADER;
     }
 
     rc = eos_rollback_verify(img_counter);
     if (rc != EOS_OK) {
-        attest_record(2, hdr.image_version, hdr.hash, NULL, EOS_SBOOT_ERR_ROLLBACK);
+        attest_record(2, hdr.image_version, hdr.hash, key_hash, EOS_SBOOT_ERR_ROLLBACK);
         return EOS_SBOOT_ERR_ROLLBACK;
     }
 
@@ -183,7 +206,7 @@ eos_secure_boot_result_t eos_secure_boot(const eos_secure_boot_config_t *cfg,
          * image the policy exists to reject — a plaintext one — was the one
          * case that skipped the check and booted. */
         if (!(hdr.flags & EOS_IMG_FLAG_ENCRYPTED)) {
-            attest_record(2, hdr.image_version, hdr.hash, NULL,
+            attest_record(2, hdr.image_version, hdr.hash, key_hash,
                           EOS_SBOOT_ERR_DECRYPT);
             return EOS_SBOOT_ERR_DECRYPT;
         }
@@ -199,7 +222,7 @@ eos_secure_boot_result_t eos_secure_boot(const eos_secure_boot_config_t *cfg,
         /* Decryption is not implemented, so an encrypted image cannot be
          * verified either. Fail closed, and record it like every other
          * failure path in this function does. */
-        attest_record(2, hdr.image_version, hdr.hash, NULL,
+        attest_record(2, hdr.image_version, hdr.hash, key_hash,
                       EOS_SBOOT_ERR_DECRYPT);
         return EOS_SBOOT_ERR_DECRYPT;
     }
@@ -220,14 +243,14 @@ eos_secure_boot_result_t eos_secure_boot(const eos_secure_boot_config_t *cfg,
      */
     if (cfg->lock_debug) {
         if (eos_secure_boot_lock_debug() != EOS_OK) {
-            attest_record(2, hdr.image_version, hdr.hash, NULL,
+            attest_record(2, hdr.image_version, hdr.hash, key_hash,
                           EOS_SBOOT_ERR_POLICY);
             return EOS_SBOOT_ERR_POLICY;
         }
     }
 
     /* ---- Step 8: Record successful attestation ---- */
-    attest_record(2, hdr.image_version, hdr.hash, NULL, EOS_SBOOT_OK);
+    attest_record(2, hdr.image_version, hdr.hash, key_hash, EOS_SBOOT_OK);
 
     /* ---- Step 9: Return entry point ---- */
     *entry_out = hdr.entry_addr;
