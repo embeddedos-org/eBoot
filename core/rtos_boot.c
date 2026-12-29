@@ -10,7 +10,6 @@
 #include "eos_rtos_boot.h"
 #include "eos_mpu_boot.h"
 #include "eos_hal.h"
-#include <string.h>
 
 #define RTOS_MAGIC_OFFSET    0x200
 #define FREERTOS_MAGIC       0x46524545  /* "FREE" */
@@ -21,8 +20,8 @@
 eos_rtos_type_t eos_rtos_detect(uint32_t image_addr)
 {
     uint32_t magic = 0;
-    const void *ptr = (const void *)(uintptr_t)(image_addr + RTOS_MAGIC_OFFSET);
-    memcpy(&magic, ptr, sizeof(magic));
+    if (eos_hal_flash_read(image_addr + RTOS_MAGIC_OFFSET, &magic, sizeof(magic)) != EOS_OK)
+        return EOS_RTOS_NONE;
 
     switch (magic) {
         case FREERTOS_MAGIC: return EOS_RTOS_FREERTOS;

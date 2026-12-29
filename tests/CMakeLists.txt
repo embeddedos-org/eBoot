@@ -162,6 +162,12 @@ target_include_directories(eboot_test_ed25519_contract PRIVATE
 add_test(NAME test_ed25519_contract COMMAND eboot_test_ed25519_contract)
 list(APPEND EBLDR_UNIT_TESTS test_ed25519_contract)
 
+# --- test_rtos_detect: eos_rtos_detect() reads the image through the HAL ---
+add_executable(eboot_test_rtos_detect unit/test_rtos_detect.c)
+target_link_libraries(eboot_test_rtos_detect PRIVATE eboot_core)
+add_test(NAME test_rtos_detect COMMAND eboot_test_rtos_detect)
+list(APPEND EBLDR_UNIT_TESTS test_rtos_detect)
+
 # --- test_keystore: Key management ---
 add_executable(eboot_test_keystore unit/test_keystore.c)
 target_link_libraries(eboot_test_keystore PRIVATE eboot_core)
