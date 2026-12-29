@@ -361,6 +361,25 @@ add_executable(eboot_test_stage0_libc_min unit/test_stage0_libc_min.c)
 add_test(NAME test_stage0_libc_min COMMAND eboot_test_stage0_libc_min)
 list(APPEND EBLDR_UNIT_TESTS test_stage0_libc_min)
 
+# --- test_printf_build: The core compiles with EBOOT_ENABLE_PRINTF ---
+add_executable(eboot_test_printf_build
+    unit/test_printf_build.c
+    ../core/runtime_services.c
+    ../core/clock_init.c
+    ../core/storage.c
+    ../core/dram_init.c
+    ../core/pci_enum.c
+    ../core/mpu_boot.c)
+target_link_libraries(eboot_test_printf_build PRIVATE eboot_hal)
+target_compile_definitions(eboot_test_printf_build PRIVATE EBOOT_ENABLE_PRINTF)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    # Only a warning before GCC 14.
+    target_compile_options(eboot_test_printf_build PRIVATE
+        -Werror=implicit-function-declaration)
+endif()
+add_test(NAME test_printf_build COMMAND eboot_test_printf_build)
+list(APPEND EBLDR_UNIT_TESTS test_printf_build)
+
 # --- test_bootloader_protect: HAL allow-list + core policy ---
 add_executable(eboot_test_bootloader_protect unit/test_bootloader_protect.c)
 target_link_libraries(eboot_test_bootloader_protect PRIVATE eboot_core)
