@@ -198,6 +198,34 @@ TEST(test_write_protect_blocks_write_and_erase)
     ASSERT(eos_storage_read(&dev, 0, buf, 16) == 0);
 }
 
+static int mock_init_fails(void *ctx) { (void)ctx; return EOS_ERR_FLASH; }
+
+TEST(test_failed_reinit_makes_device_unusable)
+{
+    eos_storage_dev_t dev;
+    setup(&dev);
+    ASSERT(dev.initialized);
+
+    eos_storage_ops_t ops = mock_ops;
+    ops.init = mock_init_fails;
+    dev.ops = &ops;
+    ASSERT(eos_storage_init(&dev) == EOS_ERR_FLASH);
+
+    uint8_t buf[16] = {0};
+    ASSERT(!dev.initialized);
+    ASSERT(eos_storage_read(&dev, 0, buf, sizeof(buf)) == -1);
+    ASSERT(eos_storage_write(&dev, 0, buf, sizeof(buf)) == -1);
+    ASSERT(eos_storage_erase(&dev, 0, MOCK_SECTOR_SIZE) == -1);
+    ASSERT(g_ctx.read_called == 0);
+    ASSERT(g_ctx.write_called == 0);
+    ASSERT(g_ctx.erase_called == 0);
+
+    /* a later successful init brings it back */
+    dev.ops = &mock_ops;
+    ASSERT(eos_storage_init(&dev) == 0);
+    ASSERT(eos_storage_read(&dev, 0, buf, sizeof(buf)) == 0);
+}
+
 TEST(test_dump_out_of_range_type)
 {
     /* eos_storage_dump must not read past the types[] array when
@@ -222,6 +250,7 @@ int main(void)
     run_test_write_integer_overflow();
     run_test_valid_read_write_erase();
     run_test_write_protect_blocks_write_and_erase();
+    run_test_failed_reinit_makes_device_unusable();
     run_test_dump_out_of_range_type();
 
     printf("\nResults: %d/%d passed\n", tests_passed, tests_run);
