@@ -51,6 +51,9 @@ typedef struct {
 } eos_dram_training_t;
 
 int  eos_dram_init(eos_dram_config_t *cfg);
+/* Returns EOS_ERR_NOT_SUPPORTED with result->valid false: there is no board hook
+ * for training yet. A port that trains its own controller sets
+ * cfg->training_done itself; eos_dram_test() requires it. */
 int  eos_dram_train(eos_dram_config_t *cfg, eos_dram_training_t *result);
 int  eos_dram_test(const eos_dram_config_t *cfg);
 void eos_dram_dump(const eos_dram_config_t *cfg);

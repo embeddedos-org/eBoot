@@ -34,15 +34,9 @@ int eos_dram_train(eos_dram_config_t *cfg, eos_dram_training_t *result)
 
     memset(result, 0, sizeof(*result));
 
-    /* Hardware-specific training sequence:
-     * 1. Write known patterns to DRAM
-     * 2. Sweep read/write delays
-     * 3. Find optimal DQS/CLK alignment
-     * 4. Store trained values */
-
-    result->valid = true;
-    cfg->training_done = true;
-    return EOS_OK;
+    /* eos_board_ops_t has no DRAM hook, so there is nothing here that could
+     * train the memory. Say so instead of reporting delays nobody measured. */
+    return EOS_ERR_NOT_SUPPORTED;
 }
 
 int eos_dram_test(const eos_dram_config_t *cfg)
