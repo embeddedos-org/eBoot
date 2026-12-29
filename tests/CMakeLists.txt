@@ -209,6 +209,16 @@ target_include_directories(eboot_test_storage_dump PRIVATE
 add_test(NAME test_storage_dump COMMAND eboot_test_storage_dump)
 list(APPEND EBLDR_UNIT_TESTS test_storage_dump)
 
+# --- test_dump_labels: clock, DRAM and BMC dump label bounds ---
+# Built the same way as test_storage_dump, and for the same reason.
+add_executable(eboot_test_dump_labels unit/test_dump_labels.c)
+target_compile_definitions(eboot_test_dump_labels PRIVATE EBOOT_ENABLE_PRINTF)
+target_include_directories(eboot_test_dump_labels PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../include
+)
+add_test(NAME test_dump_labels COMMAND eboot_test_dump_labels)
+list(APPEND EBLDR_UNIT_TESTS test_dump_labels)
+
 # --- test_ecc: ECC memory range validation ---
 add_executable(eboot_test_ecc unit/test_ecc.c)
 target_link_libraries(eboot_test_ecc PRIVATE eboot_core)
