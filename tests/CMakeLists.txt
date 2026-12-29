@@ -124,6 +124,14 @@ target_link_libraries(eboot_test_board_registry PRIVATE eboot_core)
 add_test(NAME test_board_registry COMMAND eboot_test_board_registry)
 list(APPEND EBLDR_UNIT_TESTS test_board_registry)
 
+# --- test_rtos_params_unknown: Boot parameters do not claim what is not known ---
+add_executable(eboot_test_rtos_params_unknown unit/test_rtos_params_unknown.c)
+target_include_directories(eboot_test_rtos_params_unknown PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../include
+)
+add_test(NAME test_rtos_params_unknown COMMAND eboot_test_rtos_params_unknown)
+list(APPEND EBLDR_UNIT_TESTS test_rtos_params_unknown)
+
 # --- test_slot_manager: Firmware slot management ---
 add_executable(eboot_test_slot_manager unit/test_slot_manager.c)
 target_link_libraries(eboot_test_slot_manager PRIVATE eboot_core)
