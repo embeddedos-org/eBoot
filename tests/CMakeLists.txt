@@ -124,6 +124,14 @@ target_link_libraries(eboot_test_board_registry PRIVATE eboot_core)
 add_test(NAME test_board_registry COMMAND eboot_test_board_registry)
 list(APPEND EBLDR_UNIT_TESTS test_board_registry)
 
+# --- test_board_registry_limits: full table, detect() fallback, the macro ---
+# Compiles hal/board_registry.c into the test, which needs its counter. The
+# archive's copy is then never pulled in.
+add_executable(eboot_test_board_registry_limits unit/test_board_registry_limits.c)
+target_link_libraries(eboot_test_board_registry_limits PRIVATE eboot_core)
+add_test(NAME test_board_registry_limits COMMAND eboot_test_board_registry_limits)
+list(APPEND EBLDR_UNIT_TESTS test_board_registry_limits)
+
 # --- test_slot_manager: Firmware slot management ---
 add_executable(eboot_test_slot_manager unit/test_slot_manager.c)
 target_link_libraries(eboot_test_slot_manager PRIVATE eboot_core)
