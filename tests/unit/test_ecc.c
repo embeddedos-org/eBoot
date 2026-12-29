@@ -57,11 +57,28 @@ static void test_check_preserves_boundary_semantics(void)
     CHECK(eos_ecc_check_region(&ctx, 0x1FFFu, 2) == -1);
 }
 
+static void test_page_count_includes_a_partial_page(void)
+{
+    eos_ecc_ctx_t ctx;
+
+    CHECK(eos_ecc_init(&ctx, 0x1000u, 2048u) == 0);
+    CHECK(ctx.total_pages == 1);
+    CHECK(eos_ecc_init(&ctx, 0x1000u, 4096u) == 0);
+    CHECK(ctx.total_pages == 1);
+    CHECK(eos_ecc_init(&ctx, 0x1000u, 6144u) == 0);
+    CHECK(ctx.total_pages == 2);
+    CHECK(eos_ecc_init(&ctx, 0x1000u, 0u) == 0);
+    CHECK(ctx.total_pages == 0);
+    CHECK(eos_ecc_init(&ctx, 0u, 0xFFFFFFFCu) == 0);   /* must not wrap */
+    CHECK(ctx.total_pages == 0x100000u);
+}
+
 int main(void)
 {
     test_init_rejects_wrapped_range();
     test_check_rejects_wrapped_request();
     test_check_preserves_boundary_semantics();
+    test_page_count_includes_a_partial_page();
 
     if (failures != 0) {
         fprintf(stderr, "%d ECC test(s) failed\n", failures);

@@ -18,7 +18,7 @@ int eos_ecc_init(eos_ecc_ctx_t *ctx, uint32_t base, uint32_t size)
     memset(ctx, 0, sizeof(*ctx));
     ctx->base_addr = base;
     ctx->size_bytes = size;
-    ctx->total_pages = size / 4096;
+    ctx->total_pages = size / 4096 + (size % 4096 != 0);  /* count a partial last page */
     ctx->scrub_interval_ms = 100;
     ctx->enabled = 1;
     return 0;
