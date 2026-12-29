@@ -63,6 +63,12 @@ target_link_libraries(eboot_test_fw_update PRIVATE eboot_core)
 add_test(NAME test_fw_update COMMAND eboot_test_fw_update)
 list(APPEND EBLDR_UNIT_TESTS test_fw_update)
 
+# --- test_board_config_apply: apply order and error stop with board ops ---
+add_executable(eboot_test_board_config_apply unit/test_board_config_apply.c)
+target_link_libraries(eboot_test_board_config_apply PRIVATE eboot_core)
+add_test(NAME test_board_config_apply COMMAND eboot_test_board_config_apply)
+list(APPEND EBLDR_UNIT_TESTS test_board_config_apply)
+
 # --- test_jump_app: stage-1 jump uses the authenticated TLV counter ---
 add_executable(eboot_test_jump_app unit/test_jump_app.c)
 target_link_libraries(eboot_test_jump_app PRIVATE eboot_stage1)
