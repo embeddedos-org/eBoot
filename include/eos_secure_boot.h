@@ -76,10 +76,16 @@ typedef struct {
  *   1. Parse image header at image_addr
  *   2. Verify header magic and format version
  *   3. Compute SHA-256 of image payload, compare to header hash
- *   4. Verify Ed25519 signature over the hash
+ *   4. Verify the Ed25519 signature over the signed header prefix
+ *      (EOS_IMG_SIGNED_LEN bytes, which include the hash), if
+ *      cfg->require_signature is set
  *   5. Check signing key hash against OTP root-of-trust
- *   6. Check image version against anti-rollback counter
- *   7. Decrypt image if encrypted (AES-256-GCM)
+ *   6. Check anti-rollback: image_version against cfg->min_version, and the
+ *      image's EOS_TLV_MIN_SEC_VER value (0 if it has none) against the
+ *      device's monotonic counter
+ *   7. Refuse the boot if cfg->require_encryption is set: decryption is not
+ *      implemented here, so the result is EOS_SBOOT_ERR_DECRYPT for every
+ *      image, encrypted or not
  *   8. Record attestation measurements
  *   9. Return entry point on success
  *
