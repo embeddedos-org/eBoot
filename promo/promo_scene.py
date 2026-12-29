@@ -45,7 +45,7 @@ class ProductPromo(Scene):
 
         # FEATURES
         features = [
-            ("01", "Secure Boot Chain", "Cryptographic verification of every boot stage from ROM to kernel", DUR["f1"]),
+            ("01", "Secure Boot Chain", "Stage 0 checks Stage 1, and Stage 1 checks the signature of your image before it boots", DUR["f1"]),
             ("02", "Multi-Architecture Support", "Boots ARM Cortex-M, RISC-V, and x86 targets from a unified codebase", DUR["f2"]),
             ("03", "OTA Firmware Updates", "Atomic over-the-air updates with automatic rollback on failure", DUR["f3"]),
         ]
@@ -76,7 +76,7 @@ class ProductPromo(Scene):
         # ARCHITECTURE
         arch_label = Text("Architecture", font_size=20, color=GRAY_B)
         arch_label.to_edge(UP, buff=0.6)
-        components = ["ROM Stub", "Stage 1", "Stage 2", "Kernel Loader", "OTA Agent"]
+        components = ["Stage 0", "Stage 1", "Your App or OS"]
         boxes = VGroup()
         for comp in components:
             box = VGroup(
@@ -109,7 +109,7 @@ class ProductPromo(Scene):
         cta_line.next_to(cta_name, DOWN, buff=0.3)
         cta_url = Text("github.com/embeddedos-org/eBoot", font_size=22, color=ManimColor(ACCENT))
         cta_url.next_to(cta_line, DOWN, buff=0.3)
-        cta_badge = Text("Open Source  |  MIT License  |  Production Ready", font_size=16, color=GRAY_B)
+        cta_badge = Text("Open Source  |  MIT License", font_size=16, color=GRAY_B)
         cta_badge.next_to(cta_url, DOWN, buff=0.3)
         star = Text("Star us on GitHub", font_size=18, color=YELLOW).set_opacity(0.8)
         star.next_to(cta_badge, DOWN, buff=0.4)
