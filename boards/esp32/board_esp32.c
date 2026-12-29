@@ -87,12 +87,20 @@ static int esp32_uart_recv(void *buf, size_t len, uint32_t timeout_ms)
 static eos_reset_reason_t esp32_get_reset_reason(void)
 {
     uint32_t reason = RTC_CNTL_RESET_STATE & 0x3F;
+    /* Causes as numbered by RESET_REASON in ESP-IDF's esp32/rom/rtc.h. The
+     * ones without an EOS_RESET_* value, such as 5 (deep-sleep wake), are
+     * UNKNOWN. */
     switch (reason) {
         case 1:  return EOS_RESET_POWER_ON;
-        case 3:  return EOS_RESET_SOFTWARE;
-        case 5:  return EOS_RESET_PIN;
-        case 7:
-        case 8:  return EOS_RESET_WATCHDOG;
+        case 3:                             /* software, digital core */
+        case 12: return EOS_RESET_SOFTWARE; /* software, CPU */
+        case 4:                             /* legacy watchdog */
+        case 7:                             /* timer group 0 watchdog */
+        case 8:                             /* timer group 1 watchdog */
+        case 9:                             /* RTC watchdog, digital core */
+        case 11:                            /* timer group watchdog, CPU */
+        case 13:                            /* RTC watchdog, CPU */
+        case 16: return EOS_RESET_WATCHDOG; /* RTC watchdog, core and RTC */
         case 15: return EOS_RESET_BROWNOUT;
         default: return EOS_RESET_UNKNOWN;
     }
