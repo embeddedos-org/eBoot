@@ -184,6 +184,50 @@ TEST(test_both_corrupt_returns_defaults)
     ASSERT(loaded.active_slot == EOS_SLOT_A);
 }
 
+/* A failed read is not a corrupt copy. eos_bootctl_load() used to answer
+ * EOS_ERR_CRC for both, which callers take as "the defaults are in force". */
+static bool fail_primary_read;
+static bool fail_backup_read;
+
+static int failing_flash_read(uint32_t addr, void *buf, size_t len)
+{
+    if (addr == SIM_BOOTCTL_ADDR && fail_primary_read) return EOS_ERR_FLASH;
+    if (addr == SIM_BOOTCTL_BACKUP_ADDR && fail_backup_read) return EOS_ERR_FLASH;
+    return sim_flash_read(addr, buf, len);
+}
+
+static int load_with_failing_reads(eos_bootctl_t *out, bool primary, bool backup)
+{
+    static eos_board_ops_t ops;
+    ops = sim_ops;
+    ops.flash_read = failing_flash_read;
+    fail_primary_read = primary;
+    fail_backup_read = backup;
+    eos_hal_init(&ops);
+    return eos_bootctl_load(out);
+}
+
+TEST(test_load_reports_a_read_failure_as_flash_error)
+{
+    eos_bootctl_t bctl, loaded;
+    eos_bootctl_init_defaults(&bctl);
+    bctl.active_slot = EOS_SLOT_B;
+    ASSERT(eos_bootctl_save(&bctl) == EOS_OK);
+
+    ASSERT(load_with_failing_reads(&loaded, true, true) == EOS_ERR_FLASH);
+    /* The structure is still usable by a caller that boots regardless. */
+    ASSERT(eos_bootctl_validate(&loaded));
+    ASSERT(loaded.active_slot == EOS_SLOT_A);
+
+    /* One unreadable copy is no failure while the other one is valid. */
+    ASSERT(load_with_failing_reads(&loaded, true, false) == EOS_OK);
+    ASSERT(loaded.active_slot == EOS_SLOT_B);
+
+    /* One copy corrupt, the other unreadable: still unknown. */
+    memset(&sim_flash[SIM_BOOTCTL_ADDR], 0, 64);
+    ASSERT(load_with_failing_reads(&loaded, false, true) == EOS_ERR_FLASH);
+}
+
 TEST(test_increment_attempts)
 {
     eos_bootctl_t bctl;
@@ -284,6 +328,7 @@ int main(void)
     run_test_save_and_load();
     run_test_corrupt_primary_falls_back_to_backup();
     run_test_both_corrupt_returns_defaults();
+    run_test_load_reports_a_read_failure_as_flash_error();
     run_test_increment_attempts();
     run_test_set_and_clear_pending();
     run_test_confirm();

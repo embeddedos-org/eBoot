@@ -86,9 +86,13 @@ typedef struct {
 /**
  * @brief Load the boot control block from flash.
  * Reads the primary copy; falls back to the backup copy if the primary
- * is corrupt.
+ * is corrupt. On any failure below except EOS_ERR_GENERIC the structure is
+ * filled with the factory defaults.
  * @param bctl  Pointer to structure to populate.
- * @return EOS_OK on success, EOS_ERR_CRC if both copies are corrupt.
+ * @return EOS_OK on success, EOS_ERR_CRC if both copies are corrupt,
+ *         EOS_ERR_FLASH if no copy is valid and at least one could not be
+ *         read (the state on flash is then unknown), EOS_ERR_GENERIC if no
+ *         board ops are registered.
  */
 int eos_bootctl_load(eos_bootctl_t *bctl);
 
