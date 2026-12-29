@@ -28,7 +28,7 @@ static int sifive_flash_read(uint32_t addr, void *buf, size_t len)
 
 static int sifive_uart_init(uint32_t baud)
 {
-    UART_DIV = SIFIVE_CPU_HZ / baud - 1;
+    UART_DIV = SIFIVE_PCLK_HZ / baud - 1;
     UART_TXCTRL = 0x01;
     UART_RXCTRL = 0x01;
     return EOS_OK;

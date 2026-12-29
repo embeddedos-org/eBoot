@@ -219,6 +219,15 @@ target_include_directories(eboot_test_dump_labels PRIVATE
 add_test(NAME test_dump_labels COMMAND eboot_test_dump_labels)
 list(APPEND EBLDR_UNIT_TESTS test_dump_labels)
 
+# --- test_sifive_u_baud: UART divisor from PCLK ---
+add_executable(eboot_test_sifive_u_baud unit/test_sifive_u_baud.c)
+target_include_directories(eboot_test_sifive_u_baud PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../boards/sifive_u
+)
+target_link_libraries(eboot_test_sifive_u_baud PRIVATE eboot_core)
+add_test(NAME test_sifive_u_baud COMMAND eboot_test_sifive_u_baud)
+list(APPEND EBLDR_UNIT_TESTS test_sifive_u_baud)
+
 # --- test_ecc: ECC memory range validation ---
 add_executable(eboot_test_ecc unit/test_ecc.c)
 target_link_libraries(eboot_test_ecc PRIVATE eboot_core)
