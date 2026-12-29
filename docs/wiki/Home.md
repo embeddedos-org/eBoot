@@ -1,6 +1,6 @@
 # eBoot
 
-[](https://github.com/embeddedos-org/eBoot/actions/workflows/ci.yml) [](https://github.com/embeddedos-org/eBoot/actions/workflows/codeql.yml) [](https://github.com/embeddedos-org/eBoot/actions/workflows/scorecard.yml) [](https://github.com/embeddedos-org/eBoot/actions/workflows/release.yml) [](LICENSE)
+eBoot is a two-stage bootloader in C11 with Ed25519 image signatures, A/B slots, anti-rollback and UART recovery. Its status is **experimental**: see "Status" in the [README](https://github.com/embeddedos-org/eBoot/blob/master/README.md#status).
 
 This wiki is a maintained navigation layer for [embeddedos-org/eBoot](https://github.com/embeddedos-org/eBoot). Source files on the `master` default branch remain authoritative for code, commands, policies, and release behavior.
 
@@ -11,10 +11,9 @@ This wiki is a maintained navigation layer for [embeddedos-org/eBoot](https://gi
 - [Security](Security) points to the repository's vulnerability-reporting policy.
 - [FAQ](FAQ) answers common repository-specific navigation questions.
 
-## Source snapshot
+## Source
 
 - Default branch: `master`
-- Inspected source commit: [`b42935469821`](https://github.com/embeddedos-org/eBoot/commit/b42935469821343b972738690e3d3a925c223edf)
 - Root project overview: [README](https://github.com/embeddedos-org/eBoot/blob/master/README.md)
 - Contribution guidance: [CONTRIBUTING](https://github.com/embeddedos-org/eBoot/blob/master/CONTRIBUTING.md)
 - Security policy: [SECURITY](https://github.com/embeddedos-org/eBoot/blob/master/SECURITY.md)
