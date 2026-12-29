@@ -69,6 +69,13 @@ target_link_libraries(eboot_test_jump_app PRIVATE eboot_stage1)
 add_test(NAME test_jump_app COMMAND eboot_test_jump_app)
 list(APPEND EBLDR_UNIT_TESTS test_jump_app)
 
+# --- test_boot_delay: eos_boot_delay_ms() ends on a board with no tick ---
+add_executable(eboot_test_boot_delay unit/test_boot_delay.c)
+target_link_libraries(eboot_test_boot_delay PRIVATE eboot_core)
+add_test(NAME test_boot_delay COMMAND eboot_test_boot_delay)
+set_tests_properties(test_boot_delay PROPERTIES TIMEOUT 30)
+list(APPEND EBLDR_UNIT_TESTS test_boot_delay)
+
 # --- test_slot_size_bounds: verify_slot() must reject image_size > slot capacity ---
 add_executable(eboot_test_slot_size_bounds unit/test_slot_size_bounds.c)
 target_link_libraries(eboot_test_slot_size_bounds PRIVATE eboot_core)
