@@ -80,6 +80,12 @@ target_link_libraries(eboot_test_jump_app_bounds PRIVATE eboot_stage1)
 add_test(NAME test_jump_app_bounds COMMAND eboot_test_jump_app_bounds)
 list(APPEND EBLDR_UNIT_TESTS test_jump_app_bounds)
 
+# --- test_stage1_main: eboot_main() and eboot_scan_images() ---
+add_executable(eboot_test_stage1_main unit/test_stage1_main.c)
+target_link_libraries(eboot_test_stage1_main PRIVATE eboot_stage1)
+add_test(NAME test_stage1_main COMMAND eboot_test_stage1_main)
+list(APPEND EBLDR_UNIT_TESTS test_stage1_main)
+
 # --- test_device_table: UEFI-style device table ---
 add_executable(eboot_test_device_table unit/test_device_table.c)
 target_link_libraries(eboot_test_device_table PRIVATE eboot_core)
