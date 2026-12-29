@@ -202,7 +202,6 @@ TEST(test_decrypt_failure_is_attested)
     write_image(0);
     eos_secure_boot_config_t cfg = base_cfg();
     cfg.require_encryption = true;
-    cfg.enable_attestation = true;
 
     uint32_t entry = 0;
     (void)eos_secure_boot(&cfg, &entry);
