@@ -368,19 +368,23 @@ def main():
 
     args = parser.parse_args()
 
-    client = RecoveryClient(args.port, args.baud)
+    try:
+        client = RecoveryClient(args.port, args.baud)
+    except OSError as e:        # serial.SerialException is an OSError
+        print(f"Error: cannot open {args.port}: {e}", file=sys.stderr)
+        sys.exit(1)
 
     protected_commands = {'erase', 'upload', 'verify', 'boot', 'factory-reset', 'log'}
 
-    if args.command in protected_commands:
-        if not args.secret_hex:
-            print("This command requires --secret-hex or EBOOT_RECOVERY_SECRET_HEX", file=sys.stderr)
-            sys.exit(1)
-
-        if not client.authenticate(args.secret_hex):
-            sys.exit(1)
-
     try:
+        if args.command in protected_commands:
+            if not args.secret_hex:
+                print("This command requires --secret-hex or EBOOT_RECOVERY_SECRET_HEX", file=sys.stderr)
+                sys.exit(1)
+
+            if not client.authenticate(args.secret_hex):
+                sys.exit(1)
+
         if args.command == 'ping':
             success = client.ping()
         elif args.command == 'info':
