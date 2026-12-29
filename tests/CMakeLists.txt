@@ -29,6 +29,12 @@ target_link_libraries(eboot_test_image_abi PRIVATE eboot_core)
 add_test(NAME test_image_abi COMMAND eboot_test_image_abi)
 list(APPEND EBLDR_UNIT_TESTS test_image_abi)
 
+# --- test_mpu_app_flash: The default MPU map lets privileged code program flash ---
+add_executable(eboot_test_mpu_app_flash unit/test_mpu_app_flash.c)
+target_link_libraries(eboot_test_mpu_app_flash PRIVATE eboot_core)
+add_test(NAME test_mpu_app_flash COMMAND eboot_test_mpu_app_flash)
+list(APPEND EBLDR_UNIT_TESTS test_mpu_app_flash)
+
 # --- test_secure_boot: Secure boot policy gates ---
 add_executable(eboot_test_secure_boot unit/test_secure_boot.c)
 target_link_libraries(eboot_test_secure_boot PRIVATE eboot_core)

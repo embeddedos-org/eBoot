@@ -45,7 +45,7 @@ int eos_mpu_set_default(eos_mpu_ctx_t *ctx)
     ctx->count = 0;
 
     /* Flash — read + execute, cacheable */
-    eos_mpu_add_region(ctx, 0x08000000, 0x200000, EOS_MPU_FULL_RO, true, true);
+    eos_mpu_add_region(ctx, 0x08000000, 0x200000, EOS_MPU_PRIV_RW_USER_RO, true, true);
     /* RAM — read + write, no execute, cacheable */
     eos_mpu_add_region(ctx, 0x20000000, 0x100000, EOS_MPU_FULL_RW, false, true);
     /* Peripherals — read + write, no execute, no cache */
@@ -201,7 +201,7 @@ int eos_mpu_disable(void)
 void eos_mpu_dump(const eos_mpu_ctx_t *ctx)
 {
 #ifdef EBOOT_ENABLE_PRINTF
-    const char *access_str[] = {"NONE","P_RW","--","FULL_RW","--","P_RO","FULL_RO"};
+    const char *access_str[] = {"NONE","P_RW","P_RW_U_RO","FULL_RW","--","P_RO","FULL_RO"};
     printf("MPU: %d regions (HW supports %d)\n", ctx->count, ctx->hw_regions);
     for (int i = 0; i < ctx->count; i++) {
         const eos_mpu_region_t *r = &ctx->regions[i];
