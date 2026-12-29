@@ -831,6 +831,39 @@ static int fr_uart_recv(void *buf, size_t len, uint32_t timeout_ms)
     return sim_uart_recv(buf, len, timeout_ms);
 }
 
+/* ERASE is a slot erase after the same wait, and has to feed for the same
+ * reason. */
+TEST(test_erase_command_feeds_the_watchdog_before_the_erase)
+{
+    static eos_board_ops_t ops;
+    ops = sim_ops;
+    ops.watchdog_feed = fr_watchdog_feed;
+    ops.flash_erase = fr_flash_erase;
+    ops.uart_recv = fr_uart_recv;
+    eos_hal_init(&ops);
+
+    memset(&sim_flash[SIM_SLOT_A_ADDR], 0x5A, SIM_SLOT_A_SIZE);
+
+    eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    bctl.active_slot = EOS_SLOT_B;
+
+    fr_feeds = 0;
+    fr_feeds_at_slot_a = -1;
+
+    uint8_t pkt[8];
+    script_auth(SIM_SHARED_SECRET);
+    put_pkt(pkt, 0x03 /* ERASE */, EOS_SLOT_A, 0, 0);
+    script_append(pkt, sizeof(pkt));
+    if (setjmp(exit_jmp) == 0) {
+        eos_recovery_enter(&bctl);
+    }
+
+    ASSERT(fr_feeds_at_slot_a > fr_feeds_at_command_recv);
+    ASSERT(sim_flash[SIM_SLOT_A_ADDR] == 0xFF);
+    ASSERT(out_buf[out_len - 1] == RCVR_ACK);
+}
+
 /* [0]=ACK, [1..32]=challenge, [33]=auth verdict, [34]=FACTORY verdict */
 #define FACTORY_VERDICT_AT 34
 
@@ -1606,6 +1639,7 @@ int main(void)
     run_test_factory_reset_feeds_the_watchdog_before_each_erase_and_the_save();
     run_test_factory_reset_feeds_the_watchdog_without_a_transport_too();
     run_test_factory_reset_stops_when_the_first_slot_erase_fails();
+    run_test_erase_command_feeds_the_watchdog_before_the_erase();
     run_test_factory_command_feeds_the_watchdog_before_each_erase_and_the_save();
     run_test_factory_command_feeds_the_watchdog_before_it_logs_a_failure();
     run_test_factory_command_stops_when_the_first_slot_erase_fails();

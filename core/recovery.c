@@ -295,6 +295,9 @@ static int recovery_handle_erase(eos_slot_t slot)
     if (slot != EOS_SLOT_A && slot != EOS_SLOT_B)
         return recovery_send_nack();
 
+    /* The loop's last feed came before a receive that can wait
+     * RCVR_TIMEOUT_MS; start the erase with a full watchdog period. */
+    eos_hal_watchdog_feed();
     int rc = eos_slot_erase(slot);
     return (rc == EOS_OK) ? recovery_send_ack() : recovery_send_nack();
 }

@@ -42,7 +42,9 @@ int eos_fw_update_begin(eos_fw_update_ctx_t *ctx, eos_slot_t slot)
         return EOS_ERR_INVALID;
     }
 
-    /* Erase target slot */
+    /* Erase target slot. A slot can be several sectors, so start with a full
+     * watchdog period instead of what the caller has left of its own. */
+    eos_hal_watchdog_feed();
     int rc = eos_hal_flash_erase(ctx->target_addr, ctx->slot_size);
     if (rc != EOS_OK) {
         ctx->state = EOS_FW_STATE_ERROR;
