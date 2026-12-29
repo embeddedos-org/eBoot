@@ -70,7 +70,7 @@ int eos_power_shutdown(void)
 void eos_power_dump(const eos_power_ctx_t *pwr)
 {
 #if !defined(EOS_BARE_METAL)
-    const char *causes[] = {"POWER_ON","WATCHDOG","SOFTWARE","BROWNOUT","PIN","LOCKUP","UNKNOWN"};
+    const char *causes[] = {"POWER_ON","WATCHDOG","SOFTWARE","PIN","BROWNOUT","LOCKUP","UNKNOWN"};
     const char *states[] = {"RUN","SLEEP","DEEP_SLEEP","STANDBY","SHUTDOWN"};
     int cause_idx = (int)pwr->last_reset;
     int state_idx = (int)pwr->state;

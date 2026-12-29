@@ -225,6 +225,12 @@ target_include_directories(eboot_test_dump_labels PRIVATE
 add_test(NAME test_dump_labels COMMAND eboot_test_dump_labels)
 list(APPEND EBLDR_UNIT_TESTS test_dump_labels)
 
+# --- test_power_dump: eos_power_dump() names the reset cause it was given ---
+add_executable(eboot_test_power_dump unit/test_power_dump.c)
+target_link_libraries(eboot_test_power_dump PRIVATE eboot_hal)
+add_test(NAME test_power_dump COMMAND eboot_test_power_dump)
+list(APPEND EBLDR_UNIT_TESTS test_power_dump)
+
 # --- test_ecc: ECC memory range validation ---
 add_executable(eboot_test_ecc unit/test_ecc.c)
 target_link_libraries(eboot_test_ecc PRIVATE eboot_core)
