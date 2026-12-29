@@ -45,6 +45,12 @@ target_link_libraries(eboot_test_recovery PRIVATE eboot_stage1)
 add_test(NAME test_recovery COMMAND eboot_test_recovery)
 list(APPEND EBLDR_UNIT_TESTS test_recovery)
 
+# --- test_recovery_boot_erase_reset: the BOOT, ERASE and RESET commands ---
+add_executable(eboot_test_recovery_boot_erase_reset unit/test_recovery_boot_erase_reset.c)
+target_link_libraries(eboot_test_recovery_boot_erase_reset PRIVATE eboot_stage1)
+add_test(NAME test_recovery_boot_erase_reset COMMAND eboot_test_recovery_boot_erase_reset)
+list(APPEND EBLDR_UNIT_TESTS test_recovery_boot_erase_reset)
+
 # --- test_fw_transport: UART raw/XMODEM/YMODEM firmware transport ---
 add_executable(eboot_test_fw_transport unit/test_fw_transport.c)
 target_link_libraries(eboot_test_fw_transport PRIVATE eboot_core)
