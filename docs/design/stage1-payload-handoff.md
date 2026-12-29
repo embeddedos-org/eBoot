@@ -79,13 +79,12 @@ order. Any failure returns an error and no jump happens (see §5).
    staged counter only becomes the committed floor when the payload
    confirms the boot (see §4); until then a later rollback can still
    reject this image.
-8. **Bookkeeping** — boot attempts are incremented
-   (`eos_bootctl_increment_attempts()`), the boot-log head is copied into
-   the boot-control block, and the boot-control block is saved
-   (`eos_bootctl_save()`). The save is best-effort and deliberately
-   unchecked: a failed save costs the boot-log head, not the boot — the
-   image is already verified, so the jump proceeds either way (open PR
-   #218 makes the `(void)` explicit, matching `stage0/jump_stage1.c`).
+8. **Bookkeeping** — the boot-log head is copied into the boot-control
+   block, and `eos_bootctl_increment_attempts()` counts the boot attempt
+   and saves the block, once: a save erases both copies. The save is
+   best-effort and deliberately unchecked: a failed save costs the
+   boot-log head and the attempt count, not the boot — the image is
+   already verified, so the jump proceeds either way.
 9. **Watchdog** — `eos_hal_watchdog_feed()`.
 10. **MPU lockdown** — the MPU is initialised, set to the default locked-down
     configuration, and applied (`eos_mpu_init()` / `eos_mpu_set_default()` /
