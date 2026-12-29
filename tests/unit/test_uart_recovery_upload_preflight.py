@@ -14,7 +14,7 @@ import pytest
 
 from .test_uart_recovery import FakeSerial, load_uart_recovery_module
 
-ACK = b"\xAA"
+ACK, NACK = b"\xAA", b"\x55"
 CMD_INFO, CMD_ERASE, CMD_WRITE, CMD_VERIFY = 0x02, 0x03, 0x04, 0x05
 
 
@@ -90,3 +90,45 @@ def test_image_that_fits_is_uploaded(monkeypatch, tmp_path, info):
     device = Device(info=info)
     assert _upload(monkeypatch, device, image) == 0
     assert device.commands == [CMD_INFO, CMD_ERASE] + [CMD_WRITE] * 4 + [CMD_VERIFY]
+
+
+# The packets of the upload itself. A WRITE is answered twice: once when the
+# device is ready for the data, and once when the data is in flash.
+IMAGE = bytes(i % 251 for i in range(600))
+
+
+def _write_packet(slot, length, offset):
+    return struct.pack("<BBHI", CMD_WRITE, slot, length, offset)
+
+
+def _upload_with_replies(monkeypatch, replies, slot=0):
+    serial = FakeSerial(replies)
+    module = load_uart_recovery_module(monkeypatch, serial)
+    return module.RecoveryClient("p").upload(slot, IMAGE), serial.writes
+
+
+def test_upload_sends_the_image_in_256_byte_chunks(monkeypatch):
+    uploaded, writes = _upload_with_replies(monkeypatch, ACK * 6, slot=1)
+    assert uploaded is True
+    assert writes == [
+        _write_packet(1, 256, 0), IMAGE[:256],
+        _write_packet(1, 256, 256), IMAGE[256:512],
+        _write_packet(1, 88, 512), IMAGE[512:],
+    ]
+
+
+@pytest.mark.parametrize("not_ready", [NACK, b""], ids=["nack", "timeout"])
+def test_upload_sends_no_data_to_a_device_that_is_not_ready(
+        monkeypatch, capsys, not_ready):
+    uploaded, writes = _upload_with_replies(monkeypatch, ACK * 2 + not_ready)
+    assert uploaded is False
+    # The first chunk went through; the second stops at its packet.
+    assert writes[2:] == [_write_packet(0, 256, 256)]
+    assert "not ready at offset 256" in capsys.readouterr().out
+
+
+def test_upload_stops_when_the_device_refuses_the_write(monkeypatch, capsys):
+    uploaded, writes = _upload_with_replies(monkeypatch, ACK + NACK)
+    assert uploaded is False
+    assert len(writes) == 2
+    assert "Write failed at offset 0" in capsys.readouterr().out
