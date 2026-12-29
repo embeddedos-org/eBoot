@@ -8,10 +8,15 @@ This script is the eboot-side contract: it takes a validated boot.yaml
 (produced by ebuild) and generates deterministic C artifacts that the
 eboot build consumes. No LLM logic — pure template rendering.
 
+It is also run by hand, so it refuses a boot.yaml that would render an unusable
+header or linker fragment: exit 1, nothing written. It does not check the rest
+of configs/boot.schema.yaml, such as which regions are present or enum values.
+
 Usage:
     python generate_config.py boot.yaml [output_dir]
 """
 
+import re
 import sys
 from pathlib import Path
 
@@ -21,6 +26,95 @@ import yaml
 def _hex_or_int(value):
     """A boot.yaml address field: a hex string such as "0x4000", or an int."""
     return int(value, 16) if isinstance(value, str) else value
+
+
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+# Section -> its keys rendered as a C integer, and as a C string.
+_SECTIONS = {
+    "policy": (("max_boot_attempts", "watchdog_timeout_ms"), ()),
+    "image": ((), ("hash_algo", "sign_algo")),
+    "rtos": (("tick_rate_hz", "num_priorities"), ("type", "mpu_mode")),
+}
+
+
+def _integer(where, value):
+    """`value` as a non-negative int. An int written as a string is accepted,
+    as C and the linker read it the same way; ValueError for anything else."""
+    number = value
+    if isinstance(value, str) and re.fullmatch(r"0[xX][0-9a-fA-F]+|0|[1-9][0-9]*", value):
+        number = int(value, 0)
+    if type(number) is not int or number < 0:
+        raise ValueError(f"{where}: {value!r} is not a non-negative integer")
+    return number
+
+
+def _address(where, value):
+    """An address field: a hex string, or a non-negative int."""
+    if isinstance(value, str) and re.fullmatch(r"(0[xX])?[0-9a-fA-F]+", value):
+        return int(value, 16)
+    if type(value) is not int or value < 0:
+        raise ValueError(f"{where}: {value!r} is not a hex string or a non-negative integer")
+    return value
+
+
+def _mapping(where, value):
+    if not isinstance(value, dict):
+        raise ValueError(f"{where} must be a mapping")
+    return value
+
+
+def validate(data) -> dict:
+    """The boot config in `data`, checked for everything the generators render.
+
+    The layout rules are no_overlap and "within flash_size" of
+    configs/flash_layout.schema.yaml. ValueError names what is wrong.
+    """
+    data = _mapping("boot.yaml", data)
+    # A section written with no value ("policy:") means the same as no section.
+    boot = {key: value for key, value in
+            _mapping("boot", data.get("boot", data)).items() if value is not None}
+
+    if "flash_base" in boot:
+        _address("flash_base", boot["flash_base"])
+    if "flash_size" not in boot:
+        raise ValueError("flash_size is missing")
+    flash_size = _integer("flash_size", boot["flash_size"])
+
+    if not boot.get("layout"):
+        raise ValueError("layout is missing or empty")
+    regions = []
+    for name, region in _mapping("layout", boot["layout"]).items():
+        where = f"layout.{name}"
+        if not isinstance(name, str) or not _NAME.fullmatch(name):
+            raise ValueError(f"{where}: the region name is not a C identifier")
+        _mapping(where, region)
+        for key in ("offset", "size"):
+            if key not in region:
+                raise ValueError(f"{where}.{key} is missing")
+        offset = _address(f"{where}.offset", region["offset"])
+        size = _integer(f"{where}.size", region["size"])
+        if size == 0:
+            raise ValueError(f"{where}.size is 0")
+        if offset + size > flash_size:
+            raise ValueError(f"{where} ends at {hex(offset + size)}, "
+                             f"past flash_size {hex(flash_size)}")
+        regions.append((offset, offset + size, name))
+    regions.sort()
+    for (_, end, first), (start, _, second) in zip(regions, regions[1:]):
+        if start < end:
+            raise ValueError(f"layout.{first} and layout.{second} overlap")
+
+    for section, (integers, names) in _SECTIONS.items():
+        values = _mapping(section, boot.get(section, {}))
+        for key in integers:
+            if key in values:
+                _integer(f"{section}.{key}", values[key])
+        for key in names:
+            if key in values and not (isinstance(values[key], str)
+                                      and _NAME.fullmatch(values[key])):
+                raise ValueError(f"{section}.{key}: {values[key]!r} is not a name")
+    return boot
 
 
 def generate_flash_layout_h(boot: dict, output_dir: Path) -> Path:
@@ -107,13 +201,15 @@ def main():
 
     boot_yaml = Path(sys.argv[1])
     output_dir = Path(sys.argv[2]) if len(sys.argv) > 2 else Path("generated")
-    output_dir.mkdir(parents=True, exist_ok=True)
 
-    data = yaml.safe_load(boot_yaml.read_text())
-    boot = data.get("boot", data)
-
-    h_path = generate_flash_layout_h(boot, output_dir)
-    ld_path = generate_linker_defs(boot, output_dir)
+    try:
+        boot = validate(yaml.safe_load(boot_yaml.read_text(encoding="utf-8")))
+        output_dir.mkdir(parents=True, exist_ok=True)
+        h_path = generate_flash_layout_h(boot, output_dir)
+        ld_path = generate_linker_defs(boot, output_dir)
+    except (OSError, ValueError, yaml.YAMLError) as e:
+        print(f"Error: {boot_yaml}: {e}", file=sys.stderr)
+        sys.exit(1)
 
     print(f"Generated: {h_path}")
     print(f"Generated: {ld_path}")
