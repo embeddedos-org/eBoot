@@ -95,7 +95,7 @@ test("Architecture count is 73 in HTML", "73 Architectures" in html or "73 archi
 test("Copyright year is 2026", "2026 EmbeddedOS" in html)
 test("Correct cmake flag DEBLDR_BOARD in HTML", "DEBLDR_BOARD" in html)
 test("No wrong cmake flag DEBOOT_BOARD in HTML", "DEBOOT_BOARD" not in html)
-test("Release link points to v3.0.1", "v3.0.1" in html)
+test("Book link points to the release that has the PDF", "releases/tag/dev-latest" in html)
 test("i18n language selector present", 'id="langSelect"' in html)
 test("Spanish translation present", '"es"' in html)
 test("Chinese translation present", '"zh"' in html)
