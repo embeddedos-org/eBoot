@@ -2031,7 +2031,7 @@ cmake --build build --target flash_info     # Show flash tool info
 python tools/eflash.py list
 ```
 
-Shows all 25 supported boards with their architecture, flash tool, and interface type.
+Shows all supported boards with their architecture, flash tool, and interface type.
 
 ### `info` — Board Details
 
@@ -2081,7 +2081,7 @@ Erases the flash on the target board. Requires confirmation unless `--yes` is pa
 python tools/eflash.py doctor
 ```
 
-Scans all 25 boards and reports which vendor tools are installed and which are missing, with install hints.
+Scans all boards and reports which vendor tools are installed and which are missing, with install hints.
 
 ## Supported Boards
 
