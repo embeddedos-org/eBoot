@@ -180,6 +180,12 @@ target_link_libraries(eboot_test_rollback PRIVATE eboot_core)
 add_test(NAME test_rollback COMMAND eboot_test_rollback)
 list(APPEND EBLDR_UNIT_TESTS test_rollback)
 
+# --- test_stage1_rollback_floor: stage-1 boots the slot that is not below the floor ---
+add_executable(eboot_test_stage1_rollback_floor unit/test_stage1_rollback_floor.c)
+target_link_libraries(eboot_test_stage1_rollback_floor PRIVATE eboot_stage1)
+add_test(NAME test_stage1_rollback_floor COMMAND eboot_test_stage1_rollback_floor)
+list(APPEND EBLDR_UNIT_TESTS test_stage1_rollback_floor)
+
 # --- test_tlv_auth: TLV area must be bound to the signed header ---
 add_executable(eboot_test_tlv_auth unit/test_tlv_auth.c)
 target_link_libraries(eboot_test_tlv_auth PRIVATE eboot_core)
@@ -208,6 +214,16 @@ target_include_directories(eboot_test_storage_dump PRIVATE
 )
 add_test(NAME test_storage_dump COMMAND eboot_test_storage_dump)
 list(APPEND EBLDR_UNIT_TESTS test_storage_dump)
+
+# --- test_dump_labels: clock, DRAM and BMC dump label bounds ---
+# Built the same way as test_storage_dump, and for the same reason.
+add_executable(eboot_test_dump_labels unit/test_dump_labels.c)
+target_compile_definitions(eboot_test_dump_labels PRIVATE EBOOT_ENABLE_PRINTF)
+target_include_directories(eboot_test_dump_labels PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../include
+)
+add_test(NAME test_dump_labels COMMAND eboot_test_dump_labels)
+list(APPEND EBLDR_UNIT_TESTS test_dump_labels)
 
 # --- test_ecc: ECC memory range validation ---
 add_executable(eboot_test_ecc unit/test_ecc.c)
