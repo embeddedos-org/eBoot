@@ -11,6 +11,11 @@
 #include "eos_board_registry.h"
 #include <string.h>
 
+/* RCC global reset control; writing MPSYSRST resets the whole device */
+#define RCC_BASE            0x50000000
+#define RCC_MP_GRSTCSETR    (*(volatile uint32_t *)(RCC_BASE + 0x404))
+#define RCC_MPSYSRST        (1u << 0)
+
 static int stm32mp1_flash_read(uint32_t addr, void *buf, size_t len)
 {
     memcpy(buf, (const void *)(uintptr_t)addr, len);
@@ -27,6 +32,7 @@ static eos_reset_reason_t stm32mp1_get_reset_reason(void)
 
 static void stm32mp1_system_reset(void)
 {
+    RCC_MP_GRSTCSETR = RCC_MPSYSRST;
     while (1) {}
 }
 

@@ -12,6 +12,9 @@
 #include "qemu_arm64_timer.h"
 #include <string.h>
 
+/* PSCI 0.2 SYSTEM_RESET, SMC32 calling convention */
+#define PSCI_SYSTEM_RESET   0x84000009u
+
 static int qemu_flash_read(uint32_t addr, void *buf, size_t len)
 {
     memcpy(buf, (const void *)(uintptr_t)addr, len);
@@ -28,6 +31,16 @@ static eos_reset_reason_t qemu_get_reset_reason(void)
 
 static void qemu_system_reset(void)
 {
+    /* QEMU answers PSCI itself: through HVC on a machine without EL2, through
+     * SMC on one started with virtualization=on, where this runs at EL2. */
+    register uint64_t x0 __asm("x0") = PSCI_SYSTEM_RESET;
+    uint64_t el;
+
+    __asm volatile ("mrs %0, CurrentEL" : "=r" (el));
+    if (((el >> 2) & 3u) == 2u)
+        __asm volatile ("smc #0" : "+r" (x0) :: "memory");
+    else
+        __asm volatile ("hvc #0" : "+r" (x0) :: "memory");
     while (1) {}
 }
 
