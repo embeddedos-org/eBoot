@@ -80,6 +80,31 @@ static int x86_flash_read(uint32_t addr, void *buf, size_t len)
     return EOS_OK;
 }
 
+/* Reads of a byte in progress before a flash operation is given up. The device
+ * has its own time limit and reports it on DQ5, so this is only the exit for an
+ * address that behaves like no flash at all. */
+#define X86_FLASH_POLL_SPINS 100000000u
+#define X86_FLASH_DQ7        0x80u  /* complement of the data until done */
+#define X86_FLASH_DQ5        0x20u  /* time limit exceeded */
+#define X86_FLASH_CMD_RESET  0xF0u
+
+/* Wait until DQ7 at p equals DQ7 of expect (data# polling). A protected or worn
+ * cell never gets there: return EOS_ERR_FLASH and put the device back into read
+ * mode. DQ7 is read again after DQ5, since both may change at the same time. */
+static int x86_flash_wait(volatile uint8_t *p, uint8_t expect, uint32_t spins)
+{
+    while (spins-- != 0u) {
+        uint8_t status = *p;
+        if (((status ^ expect) & X86_FLASH_DQ7) == 0u) return EOS_OK;
+        if (status & X86_FLASH_DQ5) {
+            if (((*p ^ expect) & X86_FLASH_DQ7) == 0u) return EOS_OK;
+            break;
+        }
+    }
+    *p = X86_FLASH_CMD_RESET;
+    return EOS_ERR_FLASH;
+}
+
 static int x86_flash_write(uint32_t addr, const void *buf, size_t len)
 {
     if (!buf || !x86_flash_in_range(addr, len)) {
@@ -94,7 +119,8 @@ static int x86_flash_write(uint32_t addr, const void *buf, size_t len)
         *(volatile uint8_t *)(uintptr_t)(X86_FLASH_BASE + 0x5555) = 0xA0;
         dst[i] = src[i];
         /* Poll for completion (data# polling) */
-        while ((dst[i] & 0x80) != (src[i] & 0x80)) {}
+        int rc = x86_flash_wait(&dst[i], src[i], X86_FLASH_POLL_SPINS);
+        if (rc != EOS_OK) return rc;
     }
     return EOS_OK;
 }
@@ -115,9 +141,10 @@ static int x86_flash_erase(uint32_t addr, size_t len)
         *(volatile uint8_t *)(uintptr_t)(X86_FLASH_BASE + 0x5555) = 0xAA;
         *(volatile uint8_t *)(uintptr_t)(X86_FLASH_BASE + 0x2AAA) = 0x55;
         *(volatile uint8_t *)(uintptr_t)aligned_addr = 0x30;
-        /* Poll for erase completion */
-        /* cppcheck-suppress knownConditionTrueFalse  // the NOR device drives DQ7 during erase; cppcheck reads the preceding volatile command write back as if it were the stored value */
-        while (!(*(volatile uint8_t *)(uintptr_t)aligned_addr & 0x80)) {}
+        /* Poll for erase completion: an erased byte reads 0xFF */
+        int rc = x86_flash_wait((volatile uint8_t *)(uintptr_t)aligned_addr,
+                                0xFF, X86_FLASH_POLL_SPINS);
+        if (rc != EOS_OK) return rc;
         aligned_addr += sector_size;
     }
     return EOS_OK;
