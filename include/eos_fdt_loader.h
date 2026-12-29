@@ -91,8 +91,6 @@ int eos_fdt_get_prop(const void *fdt, uint32_t fdt_len,
                      const char *node_path, const char *prop_name,
                      void *buf, uint32_t *buf_len);
 
-void eos_fdt_pass_to_kernel(uint32_t dtb_addr);
-
 #ifdef __cplusplus
 }
 #endif
