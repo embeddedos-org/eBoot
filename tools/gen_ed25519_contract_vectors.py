@@ -101,8 +101,10 @@ def main():
     max_msg = max(len(m) for _, _, _, m, _, _ in vs)
 
     w = out.write
+    # REUSE-IgnoreStart -- the header of the generated file, not of this one
     w("/* SPDX-License-Identifier: MIT\n")
     w(" * Copyright (c) 2026 EoS Project\n */\n\n")
+    # REUSE-IgnoreEnd
     w("/* GENERATED FILE -- do not edit by hand.\n")
     w(" * tools/gen_ed25519_contract_vectors.py\n *\n")
     w(" * The Ed25519 contract shared by embeddedos-org/eos and\n")

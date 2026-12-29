@@ -4,3 +4,8 @@ SPDX-License-Identifier: MIT
 
 Monorepo: https://github.com/embeddedos-org/ebuild
 Website: https://embeddedos-org.github.io
+
+docs/book/ieee.csl is the IEEE citation style from the Citation Style Language
+project, by Michael Berkowitz and the contributors named in the file. It is
+licensed under Creative Commons Attribution-ShareAlike 3.0
+(LICENSES/CC-BY-SA-3.0.txt).
