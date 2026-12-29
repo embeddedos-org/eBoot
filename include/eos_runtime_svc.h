@@ -60,7 +60,8 @@ int eos_rtsvc_delete_variable(const char *name);
 void eos_rtsvc_reset_system(eos_reset_type_t type);
 
 /**
- * Get system time (seconds since epoch, or uptime).
+ * Get the uptime in seconds, from the board's millisecond tick.
+ * 0 on a board without a tick; wraps with it after about 49 days.
  */
 uint32_t eos_rtsvc_get_time(void);
 

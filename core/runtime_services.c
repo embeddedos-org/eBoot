@@ -7,13 +7,13 @@
  * @brief Runtime services — get/set variables, reset, time
  */
 
+#include "eos_hal.h"
 #include "eos_runtime_svc.h"
 #include <string.h>
 
 static eos_runtime_var_t var_store[EOS_RTSVC_MAX_VARS];
 static uint32_t var_count = 0;
 static bool rtsvc_initialized = false;
-static volatile uint32_t uptime_seconds = 0;
 static eos_slot_t next_boot_slot = EOS_SLOT_NONE;
 
 int eos_rtsvc_init(void)
@@ -21,7 +21,6 @@ int eos_rtsvc_init(void)
     memset(var_store, 0, sizeof(var_store));
     var_count = 0;
     rtsvc_initialized = true;
-    uptime_seconds = 0;
     next_boot_slot = EOS_SLOT_NONE;
     return EOS_OK;
 }
@@ -104,7 +103,7 @@ void eos_rtsvc_reset_system(eos_reset_type_t type)
 
 uint32_t eos_rtsvc_get_time(void)
 {
-    return uptime_seconds;
+    return eos_hal_get_tick_ms() / 1000;
 }
 
 eos_slot_t eos_rtsvc_get_next_boot(void)
