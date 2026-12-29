@@ -26,11 +26,21 @@ static volatile uint32_t *pci_ecam_addr(uint32_t ecam_base,
     return (volatile uint32_t *)(uintptr_t)addr;
 }
 
+#ifdef EBLDR_TEST_PCI_CONFIG
+/* Host tests supply the config space: an ECAM address is 32 bits wide and a
+ * host pointer is not, so the window cannot be mapped portably. */
+uint32_t ebldr_test_pci_read32(uint32_t addr);
+#endif
+
 static uint32_t pci_read32(uint32_t ecam, uint8_t bus, uint8_t dev,
                            uint8_t func, uint16_t reg)
 {
     const volatile uint32_t *const p = pci_ecam_addr(ecam, bus, dev, func, reg);
+#ifdef EBLDR_TEST_PCI_CONFIG
+    return ebldr_test_pci_read32((uint32_t)(uintptr_t)p);
+#else
     return *p;
+#endif
 }
 
 int eos_pci_init(eos_pci_bus_t *bus, uint32_t ecam_base)
@@ -48,8 +58,18 @@ int eos_pci_enumerate(eos_pci_bus_t *bus)
     bus->count = 0;
 
     for (uint8_t b = 0; b < 4 && bus->count < EOS_PCI_MAX_DEVICES; b++) {
-        for (uint8_t d = 0; d < 32 && bus->count < EOS_PCI_MAX_DEVICES; d++) {
-            uint32_t id = pci_read32(bus->ecam_base, b, d, 0, 0);
+        bool multi_function = false;
+
+        for (uint16_t devfn = 0; devfn < 32 * 8 && bus->count < EOS_PCI_MAX_DEVICES; devfn++) {
+            uint8_t d = (uint8_t)(devfn >> 3);
+            uint8_t f = (uint8_t)(devfn & 7);
+
+            /* Functions 1-7 exist only when function 0 says so. A
+             * single-function device may answer at all eight. */
+            if (f == 0) multi_function = false;
+            else if (!multi_function) continue;
+
+            uint32_t id = pci_read32(bus->ecam_base, b, d, f, 0);
             if (id == 0xFFFFFFFF || id == 0) continue;
 
             eos_pci_device_t *dev = &bus->devices[bus->count];
@@ -57,21 +77,22 @@ int eos_pci_enumerate(eos_pci_bus_t *bus)
             dev->device_id = (uint16_t)(id >> 16);
             dev->bus = b;
             dev->dev = d;
-            dev->func = 0;
+            dev->func = f;
 
-            uint32_t class_rev = pci_read32(bus->ecam_base, b, d, 0, 0x08);
+            uint32_t class_rev = pci_read32(bus->ecam_base, b, d, f, 0x08);
             dev->class_code = (uint16_t)(class_rev >> 16);
 
-            uint32_t hdr = pci_read32(bus->ecam_base, b, d, 0, 0x0C);
+            uint32_t hdr = pci_read32(bus->ecam_base, b, d, f, 0x0C);
+            if (f == 0) multi_function = (hdr & 0x00800000) != 0;
             dev->header_type = (uint8_t)((hdr >> 16) & 0x7F);
             dev->is_bridge = (dev->header_type == 1);
 
             for (int i = 0; i < 6; i++) {
-                dev->bar[i] = pci_read32(bus->ecam_base, b, d, 0,
+                dev->bar[i] = pci_read32(bus->ecam_base, b, d, f,
                                          (uint16_t)(0x10 + i * 4));
             }
 
-            uint32_t irq = pci_read32(bus->ecam_base, b, d, 0, 0x3C);
+            uint32_t irq = pci_read32(bus->ecam_base, b, d, f, 0x3C);
             dev->irq_line = (uint8_t)(irq & 0xFF);
 
             bus->count++;
