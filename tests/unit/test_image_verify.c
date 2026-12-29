@@ -294,6 +294,46 @@ TEST(test_payload_address_overflow_is_rejected)
     ASSERT(eos_image_verify_integrity(&hdr, UINT32_MAX - 2u) == EOS_ERR_INVALID);
 }
 
+/* Flash that answers at every address, so only the range check can refuse. */
+static bool sim_read_wrapped;
+
+static int sim_flash_read_anywhere(uint32_t addr, void *buf, size_t len)
+{
+    if (addr < 0x1000u) sim_read_wrapped = true;
+    memset(buf, 0xA5, len);
+    return EOS_OK;
+}
+
+TEST(test_payload_end_overflow_is_rejected)
+{
+    eos_board_ops_t ops = sim_ops;
+    ops.flash_read = sim_flash_read_anywhere;
+    eos_hal_init(&ops);
+    sim_read_wrapped = false;
+
+    eos_image_header_t hdr;
+    fill_valid_header(&hdr);
+    hdr.flags = 0;
+    hdr.image_size = 0x100;
+
+    uint8_t payload[0x100];
+    memset(payload, 0xA5, sizeof(payload));
+    uint32_t crc = ref_crc32(payload, sizeof(payload));
+    memcpy(hdr.hash, &crc, sizeof(crc));
+
+    /* The payload's last byte is the last address: still a valid range. */
+    uint32_t last_fit = UINT32_MAX - (hdr.image_size - 1) - hdr.hdr_size;
+    ASSERT(eos_image_verify_integrity(&hdr, last_fit) == EOS_OK);
+
+    /* One byte further and the payload continues at address 0. */
+    ASSERT(eos_image_verify_integrity(&hdr, last_fit + 1) == EOS_ERR_INVALID);
+    hdr.flags = EOS_IMG_FLAG_HASH_SHA256;
+    ASSERT(eos_image_verify_integrity(&hdr, last_fit + 1) == EOS_ERR_INVALID);
+    ASSERT(!sim_read_wrapped);
+
+    eos_hal_init(&sim_ops);             /* ops is about to go out of scope */
+}
+
 TEST(test_verify_integrity_null_header)
 {
     ASSERT(eos_image_verify_integrity(NULL, 0x1000) == EOS_ERR_INVALID);
@@ -476,6 +516,7 @@ int main(void)
     run_test_crc32_checked_reports_flash_failure();
     run_test_zero_length_image_is_rejected();
     run_test_payload_address_overflow_is_rejected();
+    run_test_payload_end_overflow_is_rejected();
     run_test_verify_integrity_null_header();
     run_test_signed_region_covers_all_metadata();
     run_test_flags_are_inside_the_signed_region();
