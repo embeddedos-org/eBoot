@@ -31,6 +31,8 @@ int eos_boot_policy_select(eos_bootctl_t *bctl, eos_slot_t *selected)
             return EOS_OK;
         }
         /* No valid alternate — will fall through to recovery */
+        eos_boot_log_append(EOS_LOG_BOOT_FAIL, bctl->active_slot,
+                            bctl->boot_attempts);
         return EOS_ERR_NO_IMAGE;
     }
 

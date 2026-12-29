@@ -22,6 +22,7 @@
 
 #include "eos_hal.h"
 #include "eos_bootctl.h"
+#include "eos_boot_log.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -161,12 +162,22 @@ TEST(test_hung_image_with_no_good_slot_still_fails_to_recovery)
 
     hung_test_boot_of_b(&bctl);
     slot_valid[EOS_SLOT_A] = false;
+    eos_boot_log_init(0);
 
     /* Nothing to roll back to: the policy refuses, and stage-1 enters
      * recovery on that result. */
     ASSERT(!ebldr_recovery_triggered(&bctl));
     ASSERT(eos_boot_policy_select(&bctl, &selected) == EOS_ERR_NO_IMAGE);
     ASSERT(selected == EOS_SLOT_NONE);
+
+    /* The log names the slot that ran out of attempts: without the entry it
+     * showed a recovery entry with no cause. */
+    eos_boot_log_entry_t entry;
+    ASSERT(eos_boot_log_get_head() == 1);
+    ASSERT(eos_boot_log_read(0, &entry) == EOS_OK);
+    ASSERT(entry.event == EOS_LOG_BOOT_FAIL);
+    ASSERT(entry.slot == EOS_SLOT_B);
+    ASSERT(entry.detail == bctl.max_attempts);
 }
 
 TEST(test_explicit_recovery_triggers_are_unchanged)
