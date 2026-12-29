@@ -83,7 +83,12 @@ int eos_fdt_validate(const void *fdt_blob, uint32_t avail)
     if (avail < sizeof(fdt_header_t)) return -6;
     if (fdt_hdr_u32(fdt_blob, offsetof(fdt_header_t, magic)) != FDT_MAGIC)
         return -2;
-    if (fdt_hdr_u32(fdt_blob, offsetof(fdt_header_t, version)) < 16)
+    /* 17, not 16: size_dt_struct was added in version 17, and every bound on
+     * the struct block needs it. In a version 16 blob that word lies past the
+     * end of the header. last_comp_version is the oldest version a reader may
+     * know and still parse the blob, so one above 17 is not ours to read. */
+    if (fdt_hdr_u32(fdt_blob, offsetof(fdt_header_t, version)) < FDT_VERSION ||
+        fdt_hdr_u32(fdt_blob, offsetof(fdt_header_t, last_comp_version)) > FDT_VERSION)
         return -3;
 
     /* Before anything else: the blob does not get to say how big it is. Every

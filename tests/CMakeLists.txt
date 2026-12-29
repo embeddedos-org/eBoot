@@ -92,6 +92,12 @@ target_link_libraries(eboot_test_crc32_buf PRIVATE eboot_core)
 add_test(NAME test_crc32_buf COMMAND eboot_test_crc32_buf)
 list(APPEND EBLDR_UNIT_TESTS test_crc32_buf)
 
+# --- test_fdt_versions: supported device tree versions ---
+add_executable(eboot_test_fdt_versions unit/test_fdt_versions.c)
+target_link_libraries(eboot_test_fdt_versions PRIVATE eboot_core)
+add_test(NAME test_fdt_versions COMMAND eboot_test_fdt_versions)
+list(APPEND EBLDR_UNIT_TESTS test_fdt_versions)
+
 # --- test_runtime_svc: Runtime variable store ---
 add_executable(eboot_test_runtime_svc unit/test_runtime_svc.c)
 target_link_libraries(eboot_test_runtime_svc PRIVATE eboot_core)

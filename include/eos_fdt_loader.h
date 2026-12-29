@@ -21,6 +21,7 @@ extern "C" {
 #define FDT_MAX_PATH_DEPTH  16
 
 #define FDT_MAGIC           0xD00DFEEDU
+#define FDT_VERSION         17U          /* the version this parser reads */
 #define FDT_BEGIN_NODE      0x00000001U
 #define FDT_END_NODE        0x00000002U
 #define FDT_PROP            0x00000003U
@@ -47,7 +48,7 @@ typedef struct {
  *
  *   -1  a required argument was NULL
  *   -2  the blob does not carry the FDT magic
- *   -3  the blob declares an unsupported version (< 16)
+ *   -3  the blob is older than version 17, or its last_comp_version is newer
  *   -4  the blob does not fit the destination buffer
  *   -5  no such node or property
  *   -6  the blob is malformed: an offset or length escapes it
