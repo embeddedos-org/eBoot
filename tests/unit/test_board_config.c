@@ -99,6 +99,29 @@ TEST(test_apply_null)
     ASSERT(eos_board_config_apply(NULL) == EOS_ERR_INVALID);
 }
 
+static int apply_clocks_fails(const eos_board_clock_config_t *clk)
+{
+    (void)clk;
+    return EOS_ERR_TIMEOUT;
+}
+
+TEST(test_failed_apply_keeps_previous_config)
+{
+    static const eos_board_config_ops_t failing_ops = { .apply_clocks = apply_clocks_fails };
+    eos_board_config_t other = test_config;
+    other.name = "never-applied";
+
+    eos_board_config_set_ops(NULL);
+    ASSERT(eos_board_config_apply(&test_config) == EOS_OK);
+
+    eos_board_config_set_ops(&failing_ops);
+    int rc = eos_board_config_apply(&other);
+    eos_board_config_set_ops(NULL);
+
+    ASSERT(rc == EOS_ERR_TIMEOUT);
+    ASSERT(eos_board_config_get() == &test_config);
+}
+
 TEST(test_find_uart_tx_pin)
 {
     eos_board_config_set_ops(NULL);
@@ -181,6 +204,7 @@ int main(void)
 
     run_test_apply_and_get();
     run_test_apply_null();
+    run_test_failed_apply_keeps_previous_config();
     run_test_find_uart_tx_pin();
     run_test_find_uart_rx_pin();
     run_test_find_recovery_pin();
