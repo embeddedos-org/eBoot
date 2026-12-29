@@ -389,6 +389,19 @@ target_link_libraries(eboot_test_bootloader_replace PRIVATE eboot_core)
 add_test(NAME test_bootloader_replace COMMAND eboot_test_bootloader_replace)
 list(APPEND EBLDR_UNIT_TESTS test_bootloader_replace)
 
+# --- test_riscv64_virt_bootctl: the backup and the log have flash of their own ---
+# Runs core/bootctl.c and core/boot_log.c on the memory map of the
+# riscv64_virt ops table, with the flash operations replaced by a RAM model.
+add_executable(eboot_test_riscv64_virt_bootctl
+    unit/test_riscv64_virt_bootctl.c
+    ../boards/riscv64_virt/board_riscv64_virt.c)
+target_include_directories(eboot_test_riscv64_virt_bootctl PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../boards/riscv64_virt
+)
+target_link_libraries(eboot_test_riscv64_virt_bootctl PRIVATE eboot_core)
+add_test(NAME test_riscv64_virt_bootctl COMMAND eboot_test_riscv64_virt_bootctl)
+list(APPEND EBLDR_UNIT_TESTS test_riscv64_virt_bootctl)
+
 # --- test_stm32f4_debug_lock: RDP option-byte debug lock on STM32F4 ---
 # Same host-redirect harness as the OTP counter test: board_stm32f4.c is
 # compiled on host with the OTP window and the flash registers at RAM
