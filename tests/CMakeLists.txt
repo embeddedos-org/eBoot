@@ -57,6 +57,13 @@ target_link_libraries(eboot_test_fw_update_sig PRIVATE eboot_core)
 add_test(NAME test_fw_update_sig COMMAND eboot_test_fw_update_sig)
 list(APPEND EBLDR_UNIT_TESTS test_fw_update_sig)
 
+# --- test_system_reset_op: Reset requests reach the board and a halt does not ---
+add_executable(eboot_test_system_reset_op unit/test_system_reset_op.c)
+target_link_libraries(eboot_test_system_reset_op PRIVATE eboot_core)
+add_test(NAME test_system_reset_op COMMAND eboot_test_system_reset_op)
+set_tests_properties(test_system_reset_op PROPERTIES TIMEOUT 30)
+list(APPEND EBLDR_UNIT_TESTS test_system_reset_op)
+
 # --- test_fw_update: firmware update finalize / anti-rollback wiring ---
 add_executable(eboot_test_fw_update unit/test_fw_update.c)
 target_link_libraries(eboot_test_fw_update PRIVATE eboot_core)

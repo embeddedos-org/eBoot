@@ -55,7 +55,8 @@ int eos_rtsvc_set_variable(const char *name, const void *data, uint32_t size);
 int eos_rtsvc_delete_variable(const char *name);
 
 /**
- * Request a system reset.
+ * Request a system reset. EOS_RESET_HALT stops the CPU instead of resetting.
+ * Does not return.
  */
 void eos_rtsvc_reset_system(eos_reset_type_t type);
 
