@@ -201,6 +201,8 @@ def cmd_info(args):
     print(f"Interface:     {cfg.get('interface', '?')}")
     if cfg.get("flash_address"):
         print(f"Flash address: {cfg['flash_address']}")
+    if cfg.get("stage1_address"):
+        print(f"Stage-1 address: {cfg['stage1_address']}")
     print()
     if cfg.get("flash_command"):
         print(f"Flash command:")
@@ -299,6 +301,14 @@ def cmd_flash(args):
 
     cfg = get_board_config(boards, board)
     image = resolve_image_path(args.image)
+    if args.stage == 1 and not args.address:
+        # stage-1 is linked behind stage-0. Falling back to flash_address
+        # would write it over stage-0.
+        args.address = cfg.get("stage1_address")
+        if not args.address:
+            print(f"Error: no stage1_address configured for board '{board}'; "
+                  f"pass --address", file=sys.stderr)
+            sys.exit(1)
 
     if not Path(image).exists():
         print(f"Error: image file not found: {image}", file=sys.stderr)
@@ -461,6 +471,9 @@ def main():
     flash_p.add_argument("--board", "-b", default=None, help="Target board (auto-detects from build/ if omitted)")
     flash_p.add_argument("--image", "-i", required=True, help="Firmware image file (.bin or .eimg)")
     flash_p.add_argument("--address", "-a", default=None, help="Override flash address (hex)")
+    flash_p.add_argument("--stage", type=int, choices=[0, 1], default=0,
+                         help="Bootloader stage the image is: 0 goes to the board's flash_address "
+                              "(default), 1 (eboot_firmware.bin) to its stage1_address")
     flash_p.add_argument("--port", "-p", default=None, help="Serial port (for UART-based boards like ESP32)")
     flash_p.add_argument("--device", "-d", default=None, help="Target device (for disk-based boards like x86)")
     flash_p.add_argument("--mount", "-m", default=None, help="SD card mount point (for RPi4)")

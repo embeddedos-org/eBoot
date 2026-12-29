@@ -175,7 +175,7 @@ cmake --build build-arm
 
 # Flash to target hardware
 python tools/eflash.py flash --board stm32f4 \
-  --image build-arm/eboot_firmware.bin --verify --reset
+  --image build-arm/eboot_firmware.bin --stage 1 --reset
 ```
 
 ### 1.5 Integration with the EoS Ecosystem

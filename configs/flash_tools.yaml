@@ -3,6 +3,10 @@
 #
 # flash_tools.yaml — Board-to-Flash-Tool Mapping for eFlash
 #
+# flash_address is where eflash.py writes an image by default; on a board with
+# two bootloader stages that is stage-0's address. stage1_address is where
+# boards/<board>/<board>_stage1.ld links eboot_firmware.bin (--stage 1).
+#
 # Each board entry defines the vendor flash tool, commands, and setup hints.
 # Template variables: {image}, {address}, {board}, {build_dir}
 
@@ -18,6 +22,7 @@ boards:
     tool_check: "openocd --version"
     interface: stlink
     flash_address: "0x08000000"
+    stage1_address: "0x08004000"
     flash_command: >-
       openocd -f interface/stlink.cfg -f target/stm32f4x.cfg
       -c "program {image} verify reset exit {address}"
@@ -104,6 +109,7 @@ boards:
     tool_check: "openocd --version"
     interface: jlink
     flash_address: "0x00200000"
+    stage1_address: "0x00204000"
     flash_command: >-
       openocd -f interface/jlink.cfg -f target/xilinx_zynqmp.cfg
       -c "program {image} verify reset exit {address}"
