@@ -386,6 +386,9 @@ static int recovery_handle_boot(eos_slot_t slot, eos_bootctl_t *bctl)
     if (slot != EOS_SLOT_A && slot != EOS_SLOT_B)
         return recovery_send_nack();
 
+    /* A test boot belongs to the image under test, not to another slot. */
+    if (bctl->active_slot != (uint32_t)slot)
+        bctl->flags &= ~EOS_FLAG_TEST_BOOT;
     bctl->active_slot = slot;
     bctl->pending_slot = EOS_SLOT_NONE;
     bctl->boot_attempts = 0;

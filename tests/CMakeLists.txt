@@ -110,6 +110,12 @@ target_link_libraries(eboot_test_multicore PRIVATE eboot_core)
 add_test(NAME test_multicore COMMAND eboot_test_multicore)
 list(APPEND EBLDR_UNIT_TESTS test_multicore)
 
+# --- test_test_boot_flag: only the image under test sees EOS_FLAG_TEST_BOOT ---
+add_executable(eboot_test_test_boot_flag unit/test_test_boot_flag.c)
+target_link_libraries(eboot_test_test_boot_flag PRIVATE eboot_core)
+add_test(NAME test_test_boot_flag COMMAND eboot_test_test_boot_flag)
+list(APPEND EBLDR_UNIT_TESTS test_test_boot_flag)
+
 # --- test_qemu_arm64_timer: Generic timer conversion ---
 add_executable(eboot_test_qemu_arm64_timer unit/test_qemu_arm64_timer.c)
 target_include_directories(eboot_test_qemu_arm64_timer PRIVATE

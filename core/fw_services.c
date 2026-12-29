@@ -72,7 +72,9 @@ int eos_fw_request_upgrade(eos_slot_t slot, eos_upgrade_mode_t mode)
     if (mode == EOS_UPGRADE_TEST) {
         fw_bctl.pending_slot = slot;
         fw_bctl.flags |= EOS_FLAG_UPGRADE_PENDING;
-        fw_bctl.flags |= EOS_FLAG_TEST_BOOT;
+        /* EOS_FLAG_TEST_BOOT is not set here: it describes the image that
+         * runs, and that is still the one making this request. The boot
+         * policy sets it when it selects the pending slot. */
     } else {
         fw_bctl.active_slot = slot;
         fw_bctl.confirmed_slot = slot;

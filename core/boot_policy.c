@@ -65,6 +65,7 @@ int eos_boot_policy_select(eos_bootctl_t *bctl, eos_slot_t *selected)
     if (eos_slot_is_valid(alt)) {
         bctl->active_slot = alt;
         bctl->flags |= EOS_FLAG_ROLLBACK;
+        bctl->flags &= ~EOS_FLAG_TEST_BOOT;
         eos_boot_log_append(EOS_LOG_ROLLBACK, alt, 0);
         *selected = alt;
         return EOS_OK;
