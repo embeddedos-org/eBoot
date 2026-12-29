@@ -35,8 +35,8 @@ would remove. The two cannot both stand.
 1. **`INFO` remains unauthenticated, deliberately.** Its response is flash
    geometry (five `uint32`) and the capability byte. Every one of those
    values is something an attacker with UART access learns anyway — geometry
-   from the board's public documentation or from the first `ERASE` that
-   NACKs out of range, capabilities by attempting `AUTH` once. Disclosing
+   from the board's public documentation, capabilities by attempting `AUTH`
+   once. Disclosing
    them costs nothing the attacker did not already have and buys the
    integrator a diagnosis that otherwise costs 15 s and a wrong conclusion.
 
@@ -46,11 +46,12 @@ would remove. The two cannot both stand.
    authentication.
 
 3. **The `INFO` response is a wire contract:** 22 bytes, packed — `ack`,
-   five little-endian `uint32`, `caps` — defined in `core/recovery.c` with a
-   `_Static_assert` on its size, documented in `docs/architecture.md`, and
+   five little-endian `uint32`, `caps` — defined in `core/recovery.c` as
+   `RCVR_INFO_LEN`, which the handler compares with the bytes it packed before
+   it sends them, documented in `docs/architecture.md`, and
    parsed by `tools/uart_recovery.py`, which refuses the 24-byte unpacked
    response of pre-fix firmware rather than decoding it. Adding a field means
-   changing all three and the assert.
+   changing all three.
 
 ## Consequences
 
@@ -63,6 +64,17 @@ would remove. The two cannot both stand.
 - The three bytes of uninitialised stack that `INFO` used to send (#140) are
   a separate defect — a leak of *unintended* data — and are fixed regardless
   of this decision.
+
+## Corrections
+
+2026-12-28, decision unchanged:
+
+- Decision 1 also said geometry can be learned "from the first `ERASE` that
+  NACKs out of range". `ERASE` requires authentication
+  (`cmd_requires_auth()` in `core/recovery.c`), so an unauthenticated client
+  cannot do that. The public documentation is the reason that holds.
+- Decision 3 said a `_Static_assert` guards the size of the response.
+  `core/recovery.c` has none; the check is at run time.
 
 ## Note on numbering
 
