@@ -279,6 +279,7 @@ def cmd_sign(args):
         f.write(output)
 
     print(f"Signed image: {args.output}")
+    print(f"  Version:    {format_version(version)} (0x{version:08X})")
     print(f"  Payload:    {len(payload)} bytes")
     print(f"  Header:     {len(header)} bytes")
     print(f"  TLV:        {len(tlv)} bytes")
@@ -379,6 +380,26 @@ def cmd_verify(args):
     print("VERIFIED: Image is authentic and intact")
 
 
+def version_arg(text):
+    """--version as major.minor.patch, or as the encoded uint32 (0x...)."""
+    # Next to this script, so on sys.path when it runs. The rules are
+    # imgpack's, so the two tools encode one version the same way.
+    from imgpack import parse_version
+
+    try:
+        value = parse_version(text) if '.' in text else int(text, 0)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e))
+    if not 0 <= value <= 0xFFFFFFFF:
+        raise argparse.ArgumentTypeError(f"'{text}' does not fit in 32 bits")
+    return value
+
+
+def format_version(value):
+    """Undo EOS_VERSION_MAKE (include/eos_types.h)."""
+    return f"{value >> 24}.{(value >> 16) & 0xFF}.{value & 0xFFFF}"
+
+
 def main():
     parser = argparse.ArgumentParser(description='EoS Firmware Image Signing Tool')
     sub = parser.add_subparsers(dest='command', required=True)
@@ -392,7 +413,9 @@ def main():
     p_sign.add_argument('--key', required=True, help='Ed25519 private key (PEM)')
     p_sign.add_argument('--input', required=True, help='Firmware binary')
     p_sign.add_argument('--output', required=True, help='Signed image output')
-    p_sign.add_argument('--version', type=lambda x: int(x, 0), default=0x00010000)
+    p_sign.add_argument('--version', type=version_arg, default=0x00010000,
+                        help='major.minor.patch, or the encoded value as '
+                             '0x... (default: 0.1.0)')
     p_sign.add_argument('--entry', type=lambda x: int(x, 0), default=0x08020000)
     p_sign.add_argument('--load', type=lambda x: int(x, 0), default=0x08020000)
 
