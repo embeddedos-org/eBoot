@@ -155,15 +155,20 @@
   <div class="section-alt">
     <section class="section">
       <h2 class="section-title">Quick Start</h2>
-      <p class="section-subtitle">Build and flash eBoot to your target board</p>
+      <p class="section-subtitle">Build eBoot and flash it to an STM32F4 board</p>
       <pre><code><span style="color: var(--text-muted);"># Clone the repository</span>
 git clone https://github.com/embeddedos-org/eBoot.git
 cd eBoot
-<span style="color: var(--text-muted);"># Configure for your board</span>
-cmake -B build -DEBLDR_BOARD=stm32f4
+<span style="color: var(--text-muted);"># Configure for STM32F4. Needs arm-none-eabi-gcc. A Debug build uses a</span>
+<span style="color: var(--text-muted);"># public test key: for bring-up only, never for a device.</span>
+cmake -B build -DEBLDR_BOARD=stm32f4 -DCMAKE_BUILD_TYPE=Debug \
+  -DCMAKE_TOOLCHAIN_FILE=toolchains/arm-none-eabi.cmake
 cmake --build build
-<span style="color: var(--text-muted);"># Flash stage-0 + stage-1</span>
-cmake --build build --target flash</code></pre>
+<span style="color: var(--text-muted);"># Flash stage-0, then stage-1. Needs OpenOCD and an ST-Link.</span>
+python3 tools/eflash.py flash --board stm32f4 \
+  --image build/ebldr_stage0.bin --address 0x08000000
+python3 tools/eflash.py flash --board stm32f4 \
+  --image build/eboot_firmware.bin --address 0x08004000</code></pre>
     </section>
   </div>
   <!-- API Highlights -->
