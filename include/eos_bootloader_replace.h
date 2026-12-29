@@ -65,8 +65,8 @@ extern "C" {
  * @brief Verify a staged stage-1 image the way the replacement gate requires.
  *
  * Runs the design note §3 steps in order against the image at @p image_addr:
- * structure (header parses, sizes fit the staging slot and the stage-1
- * region), target identity (load_addr is the board's stage-1 base,
+ * structure (header parses; header, payload and TLV area together fit the
+ * stage-1 region), target identity (load_addr is the board's stage-1 base,
  * entry_addr lies inside the stage-1 region, and the authenticated
  * EOS_TLV_TARGET value matches this board), SHA-256 integrity
  * (EOS_IMG_FLAG_HASH_SHA256 is required -- a CRC-only image is refused),
@@ -75,9 +75,13 @@ extern "C" {
  *
  * The TLV target is checked before signature work is spent, as §3 orders
  * it; the area is authenticated against hdr->tlv_hash before the value is
- * trusted, and the counter is read through eos_rollback_read_image_counter()
- * which re-authenticates the area, so a forged TLV is refused at the
+ * trusted, and the counter is taken from the same scan of that area.
+ * tlv_hash is covered by the signature, so a forged TLV is refused at the
  * signature step at the latest.
+ *
+ * The sizes are not compared with the staging slot: this function is given
+ * an address, not a slot. A caller must pass the base of a slot at least as
+ * large as the stage-1 region.
  *
  * @param image_addr  Flash address of the staged image header.
  * @param hdr_out     Receives the parsed header on success. May be NULL.
