@@ -85,8 +85,9 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-This registers 47 C unit tests with CTest. CI runs it on Linux x86_64
-(`.github/workflows/ci.yml`).
+This registers 48 C unit tests with CTest (`tests/CMakeLists.txt`). When
+`valgrind` is on the `PATH`, each one also gets a `valgrind_<test>` entry.
+CI runs it on Linux x86_64 with GCC 12 (`.github/workflows/ci.yml`).
 
 > **Known issue on arm64 hosts (for example Apple Silicon).** Five test
 > targets that compile `boards/stm32f4/board_stm32f4.c` for the host
@@ -95,7 +96,7 @@ This registers 47 C unit tests with CTest. CI runs it on Linux x86_64
 > `test_stm32f4_keystore_revoke`) fail to compile, because the Cortex-M
 > inline assembly is guarded by `__ARM_ARCH`, which AArch64 compilers also
 > define. Build with `cmake --build build -- -k` to build everything else;
-> the other 42 tests run.
+> the other 43 tests run.
 
 ### Python checks
 
@@ -142,10 +143,24 @@ cmake -B build/stm32f4-rel \
 cmake --build build/stm32f4-rel --parallel
 ```
 
-`EBLDR_BOARD` accepts the port names under `boards/` that `CMakeLists.txt`
-dispatches, for example `stm32f4`, `stm32h7`, `nrf52`, `rpi4`,
-`riscv64_virt`, `esp32`, `x86_64_efi`, `imx8m`, `am64x`, `samd51`,
-`sifive_u` and `cortex_r5`. The default is `none` (native core-only build).
+`EBLDR_BOARD` accepts any of the 83 directory names under `boards/` (the
+board dispatch in `CMakeLists.txt`); an unknown name fails the configure.
+The default is `none` (native core-only build). Every board build produces
+the static library `board_<name>`.
+
+Firmware images are linked only for ports that ship linker scripts, and today
+that is `stm32f4` and `cortex_r5` (`boards/<name>/<name>_stage0.ld` and
+`<name>_stage1.ld`). For those, a cross build produces `ebldr_stage0.elf`
+and `.bin` (Stage-0, with a `.map` file) and `eboot_firmware.elf` and `.bin`
+(Stage-1). With `EBLDR_VERIFY_STAGE1=ON` the build runs
+`tools/embed_stage1_hash.py`, so it needs Python 3. Any other port, cross
+compiled, fails to configure with `EBLDR_VERIFY_STAGE1=ON` because there is
+no Stage-1 image to hash; pass `-DEBLDR_VERIFY_STAGE1=OFF` to build its
+libraries.
+
+A cross build of a board also adds `flash`, `flash_stage0` and `flash_info`
+targets when Python 3 is found. They call `tools/eflash.py` for the selected
+board.
 
 ### Board port checks
 
@@ -173,8 +188,8 @@ a real board.
 | `EBLDR_VERIFY_STAGE1` | `ON` | Stage-0 verifies the Stage-1 hash before jumping |
 | `EBLDR_HARDENING` | `ON` | Compiler hardening (`-fstack-protector-strong`, `_FORTIFY_SOURCE=2`) |
 | `EBLDR_SANITIZE` | `OFF` | ASan/UBSan for host builds |
-| `EBLDR_BUILD_FUZZ` | `OFF` | Build the libFuzzer targets in `tests/fuzz/` |
-| `EBLDR_PRODUCTION_KEY` | `""` | Ed25519 public key (64 hex chars) compiled in as the trust anchor for a board without OTP; required for non-Debug board builds |
+| `EBLDR_BUILD_FUZZ` | `OFF` | Build the libFuzzer targets in `tests/fuzz/`. Needs `EBLDR_BUILD_TESTS=ON` (the directory is added from `tests/CMakeLists.txt`) and Clang; with another compiler it warns and skips them |
+| `EBLDR_PRODUCTION_KEY` | `""` | Ed25519 public key (64 hex chars) compiled in as the trust anchor for a board without OTP; required for non-Debug board builds. The configure rejects a value that is not 64 hex characters, that is the RFC 8032 test key, or that `tools/check_production_key.py` finds is not a valid point. A set key needs Python 3: without it the configure fails |
 | `EBLDR_ALLOW_DEV_KEY` | `OFF` | Let a non-Debug board build fall back to the RFC 8032 test key (bring-up and CI cross-compiles only; never a device) |
 | `EBLDR_ALLOW_NO_ROLLBACK_COUNTER` | `OFF` | Boot and install images with no monotonic counter, i.e. anti-rollback disabled. Rejected for non-Debug board builds; meant for host, simulation and bring-up |
 
@@ -193,8 +208,10 @@ as `OFF` now fails the configure.
 | `include/` | Public headers (`eos_hal.h`, `eos_image.h`, `eos_secure_boot.h`, `eos_slot_manager.h`, `eos_keystore.h`, ...) |
 | `boards/` | 83 board ports, one directory each |
 | `configs/` | YAML schemas for boot config, flash layout and images; flash-tool config (see [`configs/README.md`](configs/README.md)) |
+| `cmake/` | `ProductionKey.cmake`: checks `EBLDR_PRODUCTION_KEY` and generates the trust-anchor source |
 | `toolchains/` | CMake cross-compile toolchain files |
-| `tools/` | Signing, packing, flashing, recovery and board-check scripts |
+| `tools/` | Signing, packing, flashing, recovery and board-check scripts, and `embed_stage1_hash.py` (run by the board build) |
+| `scripts/` | `check_board_config.sh` (every board configures, an unknown one is rejected) and `generate_config.py` (C headers from a `boot.yaml`) |
 | `tests/` | `unit/` (C and Python), `functional/`, `fuzz/`, `performance/`, `simulation/`, `vectors/` |
 | `docs/` | Architecture, security and board-status documentation |
 
