@@ -567,8 +567,8 @@ static void check_verify_refuses_flag(uint32_t flag)
         eos_recovery_enter(&bctl);
     }
 
-    /* auth ACK then VERIFY NACK */
-    ASSERT(out_len >= 35);
+    /* auth ACK then VERIFY NACK, and nothing after it */
+    ASSERT(out_len == 35);
     ASSERT(out_buf[33] == RCVR_ACK);
     ASSERT(out_buf[34] == RCVR_NACK);
     ASSERT(verify_payload_bytes_read == 0);
