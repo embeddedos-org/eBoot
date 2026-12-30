@@ -15,6 +15,7 @@ superseded by a later record that names it.
 |---|---|---|
 | 020 | [Install path verifies the signature before anti-rollback](ADR-020-install-path-verifies-signature-before-anti-rollback.md) | Proposed |
 | 021 | [Recovery INFO stays unauthenticated and carries a capability byte; LOG does not](ADR-021-recovery-info-stays-unauthenticated.md) | Proposed |
+| 022 | [Privileged in-band stage-1 replacement entry point](ADR-022-bootloader-replacement-entry-point.md) | Accepted |
 
 ## Note on numbering
 
