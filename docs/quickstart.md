@@ -1,86 +1,148 @@
 # eboot Quickstart
 
-Build and flash the eboot bootloader for your board in 3 commands.
+Build the eboot bootloader for a board, sign an image for it and flash it.
 
 ---
 
 ## What is eboot?
 
-eboot is a multi-stage bootloader that provides:
-- **Staged boot:** Stage-0 (minimal init) → Stage-1 (full bootloader)
-- **Secure boot:** RSA/ECC signature verification
+eboot is a two-stage bootloader that provides:
+- **Staged boot:** Stage-0 (minimal init, Stage-1 hash check) → Stage-1 (boot manager)
+- **Secure boot:** Ed25519 signature verification over the image header
 - **A/B slot management:** Dual firmware slots for safe OTA updates
-- **Recovery:** Rollback to known-good firmware on failure
+- **Anti-rollback:** a security counter checked against a monotonic counter
+- **Recovery:** failover to the other slot, and a UART recovery mode
+
+Hardware support is uneven; see the Status section of the
+[README](../README.md) and [board-ops-status.md](board-ops-status.md) before
+picking a board.
 
 ## Prerequisites
 
 ```bash
-# ARM toolchain (for ARM targets)
-sudo apt install gcc-arm-none-eabi cmake
+# ARM toolchain (for ARM targets), CMake and Python 3
+sudo apt install gcc-arm-none-eabi cmake python3
+
+# Python packages for the host tools (sign_image.py needs cryptography)
+python3 -m pip install -r requirements.txt
 ```
 
 ---
 
-## Build in 3 Commands
+## Build
+
+Only two ports ship the linker scripts that a firmware image needs:
+`stm32f4` (`toolchains/arm-none-eabi.cmake`) and `cortex_r5`
+(`toolchains/arm-none-eabi-r5.cmake`). The example uses `stm32f4`.
 
 ```bash
-cd EoS/eboot
+cd eBoot
 
-# Configure for your board
-cmake -B build -DEBLDR_BOARD=nrf52
+# Configure for your board. Debug uses the RFC 8032 test key as the trust
+# anchor: bring-up only, never ship it. Any other build type needs
+# -DEBLDR_PRODUCTION_KEY (see "Signing Firmware Images" below).
+cmake -B build -DEBLDR_BOARD=stm32f4 -DCMAKE_BUILD_TYPE=Debug \
+      -DCMAKE_TOOLCHAIN_FILE=toolchains/arm-none-eabi.cmake
 
 # Build
 cmake --build build
-
-# Flash (nRF52 example)
-nrfjprog --program build/eboot.hex --chiperase --verify
-nrfjprog --reset
 ```
+
+This produces, in `build/`:
+
+| File | What it is |
+|------|------------|
+| `ebldr_stage0.elf`, `ebldr_stage0.bin`, `ebldr_stage0.map` | Stage-0, linked by `boards/stm32f4/stm32f4_stage0.ld` at `0x08000000` |
+| `eboot_firmware.elf`, `eboot_firmware.bin` | Stage-1, linked by `boards/stm32f4/stm32f4_stage1.ld` at `0x08004000` |
+
+The build runs `tools/embed_stage1_hash.py` to compile the SHA-256 of
+`eboot_firmware.bin` into Stage-0 (`EBLDR_VERIFY_STAGE1`, on by default).
+
+Any other port under `boards/` configures, but builds only static libraries;
+cross compiled, it needs `-DEBLDR_VERIFY_STAGE1=OFF` because there is no
+Stage-1 image to hash. Every option is listed in the README's
+[Build options](../README.md#build-options) table.
+
+## Flash
+
+The cross build adds three targets when Python 3 is found. They call
+`tools/eflash.py`, which runs the vendor tool configured for the board in
+`configs/flash_tools.yaml` (OpenOCD with an ST-Link for `stm32f4`):
+
+```bash
+cmake --build build --target flash_info    # eflash.py info  --board stm32f4
+cmake --build build --target flash_stage0  # eflash.py flash --board stm32f4 --image build/ebldr_stage0.bin
+cmake --build build --target flash         # eflash.py flash --board stm32f4 --image build/eboot_firmware.bin --verify --reset
+```
+
+Neither `flash` nor `flash_stage0` passes `--address`, so `eflash.py` uses the board's
+`flash_address` from `configs/flash_tools.yaml` (`0x08000000` for
+`stm32f4`) for both images. Stage-1 is linked at `0x08004000`, so flash it
+by hand with the address instead:
+
+```bash
+python3 tools/eflash.py flash --board stm32f4 \
+    --image build/eboot_firmware.bin --address 0x08004000 --verify --reset
+```
+
+`python3 tools/eflash.py list` shows the boards and tools `eflash.py` knows,
+and `python3 tools/eflash.py doctor` reports which tools are installed.
 
 ## Supported Boards
 
-| Board | Architecture | Flash Tool |
-|-------|-------------|-----------|
-| `nrf52` | ARM Cortex-M4F | nrfjprog / J-Link |
-| `stm32h7` | ARM Cortex-M7 | OpenOCD / ST-Link |
-| `stm32f4` | ARM Cortex-M4F | OpenOCD / ST-Link |
-| `rpi4` | ARM64 Cortex-A72 | SD card |
-| `x86` | x86_64 | BIOS/UEFI |
-| `sparc` | SPARC LEON3 | GRMON |
+`EBLDR_BOARD` accepts all 83 directory names under `boards/`. These are the
+two that link firmware images today:
+
+| Board | Architecture | Toolchain file | Flash tool (`configs/flash_tools.yaml`) |
+|-------|-------------|----------------|------------------------------------------|
+| `stm32f4` | ARM Cortex-M4F | `arm-none-eabi.cmake` | OpenOCD / ST-Link |
+| `cortex_r5` | ARM Cortex-R5 | `arm-none-eabi-r5.cmake` | OpenOCD / J-Link |
+
+`stm32f4` is the most complete port and the only one with OTP, a monotonic
+counter, debug lock and bootloader write protection.
 
 ---
 
 ## Flash Layout
 
-eboot organizes flash into regions. For a 512 KB flash (e.g., nRF52):
+Each port defines its layout in `boards/<board>/board_<board>.h`. For
+`stm32f4` (1 MB of flash, `boards/stm32f4/board_stm32f4.h`):
 
 ```
-Address     Size    Region
----------   -----   ------------------
-0x00000     16 KB   Stage-0 (first-stage loader)
-0x04000     64 KB   Stage-1 (full bootloader)
-0x14000     8 KB    Boot Control (2 x 4 KB blocks)
-0x16000     212 KB  Slot A (primary firmware)
-0x4B000     212 KB  Slot B (OTA update slot)
+Address      Size     Region
+----------   ------   ------------------------------
+0x08000000    16 KB   Stage-0
+0x08004000    48 KB   Stage-1
+0x08010000    64 KB   Boot log
+0x08020000   256 KB   Slot A (primary firmware)
+0x08060000   256 KB   Slot B (update slot)
+0x080A0000   128 KB   Recovery image
+0x080C0000   128 KB   Boot control (primary)
+0x080E0000   128 KB   Boot control (backup)
 ```
 
-For larger flash devices, slot sizes scale proportionally.
+Other ports use different addresses and sizes; the constants of every port
+are checked for consistency by `python3 tools/board_memory_map.py --check`.
 
 ## Generating Flash Layout Headers
 
 ```bash
-cd EoS/ebuild
-ebuild generate-boot ../eboot/configs/nrf52_boot.yaml --output-dir _generated
+python3 scripts/generate_config.py configs/example_boot.yaml _generated
 ```
 
-This produces:
-- `eboot_flash_layout.h` — C header with flash region addresses and sizes
-- `eboot_linker.ld` — Linker script for placing firmware in Slot A
+This reads a `boot.yaml` in the format of `configs/boot.schema.yaml` and
+produces:
+- `eboot_generated_layout.h` — C header with flash region addresses and sizes
+- `eboot_generated_memory.ld` — linker `MEMORY` definitions for the regions
+
+`configs/example_boot.yaml` describes the `stm32f4` layout above. The CMake
+build does not include these generated files; the board headers above are
+what the build uses.
 
 ## Signing Firmware Images
 
 ```bash
-cd EoS/eboot/tools
+cd eBoot/tools
 
 # Generate an Ed25519 keypair (first time only).
 # Writes keys/private.pem, keys/public.pem and keys/public_key.hex -- the
@@ -113,6 +175,11 @@ python3 sign_image.py --image firmware.eimg --method ed25519 \
 python3 sign_image.py --image firmware.eimg --verify --key keys/public.pem
 ```
 
+Run the `cmake` line from the repository root, with the toolchain file for
+the board added; from there the key file is `tools/keys/public_key.hex`. The
+configure checks the key with `tools/check_production_key.py` and fails
+without Python 3.
+
 The signature covers the first 92 bytes of the header — every field the
 bootloader acts on, including `load_addr`, `entry_addr`, `image_size` and
 `flags` — not just the payload hash. Editing any of them invalidates it.
@@ -125,26 +192,33 @@ re-signed.
 Power On
    |
    v
-Stage-0 (16 KB)
-   |-- Minimal hardware init (clock, memory)
-   |-- Verify Stage-1 integrity
+Stage-0 (stage0/)
+   |-- Register board HAL, board early init (clocks, flash latency)
+   |-- Lock debug and program bootloader write protection
+   |   (boards that provide them; skipped in a Debug board build)
+   |-- Start watchdog, load boot control block, open boot log
+   |-- Enter recovery if requested
+   |-- Run a pending Stage-1 replacement, if any
+   |-- Verify Stage-1 SHA-256 against the build-time hash
    |-- Jump to Stage-1
    v
-Stage-1 (64 KB)
-   |-- Full hardware init
-   |-- Read boot control block
-   |-- Verify firmware signature (RSA/ECC)
-   |-- Select active slot (A or B)
+Stage-1 (stage1/)
+   |-- Load boot control block, open boot log
+   |-- Enter recovery if requested
+   |-- Scan slots A and B
+   |-- Select the boot slot (boot policy, failover)
+   |-- Verify payload SHA-256 and Ed25519 signature, check anti-rollback
    |-- Jump to application
+   |-- Enter recovery if no slot boots
    v
 Application (Slot A or B)
-   |-- eos_hal_init()
    |-- Your firmware runs here
 ```
 
 ## Next Steps
 
-- [Integration Guide](../../docs/integration-guide.md) — how eboot works with eos and ebuild
 - [Security Documentation](security.md) — key management, chain of trust
+- [Key Lifecycle](key_lifecycle.md) — generating, storing and rotating keys
 - [Memory Map](memory-map.md) — detailed flash and RAM layout
-- [Update Flow](update-flow.md) — OTA update sequence diagram
+- [Update Flow](update-flow.md) — OTA update sequence
+- [eFlash](eflash.md) — the flashing wrapper
