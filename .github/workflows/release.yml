@@ -43,10 +43,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # verify_stage1 is OFF for a port with no stage-1 linker script. CMake
+        # builds no stage-0 or stage-1 image for it, only static libraries, so
+        # there is no stage-1 to hash and the default (ON) does not configure.
         include:
           - board: stm32f4
+            verify_stage1: "ON"
           - board: stm32h7
+            verify_stage1: "OFF"
           - board: nrf52
+            verify_stage1: "OFF"
     steps:
       - uses: actions/checkout@v4
       - name: Install ARM Cortex-M toolchain
@@ -65,7 +71,9 @@ jobs:
         # anchor. That is the intended shape; do not work around it with
         # EBLDR_ALLOW_DEV_KEY here.
         run: |
-          cmake -B build -DEBLDR_BOARD=${{ matrix.board }} -DEBLDR_PRODUCTION_KEY="${{ secrets.EBLDR_PRODUCTION_KEY_HEX }}" -DCMAKE_BUILD_TYPE=Release
+          cmake -B build -DEBLDR_BOARD=${{ matrix.board }} -DEBLDR_PRODUCTION_KEY="${{ secrets.EBLDR_PRODUCTION_KEY_HEX }}" -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE=toolchains/arm-none-eabi.cmake \
+            -DEBLDR_VERIFY_STAGE1=${{ matrix.verify_stage1 }}
           cmake --build build --parallel
       - name: Refuse an artifact that embeds the development anchor
         run: python3 tools/check_no_dev_anchor.py build
@@ -97,7 +105,8 @@ jobs:
       - name: Build
         run: |
           cmake -B build -DEBLDR_BOARD=rpi4 -DEBLDR_PRODUCTION_KEY="${{ secrets.EBLDR_PRODUCTION_KEY_HEX }}" \
-            -DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc \
+            -DCMAKE_TOOLCHAIN_FILE=toolchains/aarch64-linux-gnu.cmake \
+            -DEBLDR_VERIFY_STAGE1=OFF \
             -DCMAKE_BUILD_TYPE=Release
           cmake --build build --parallel
       - name: Refuse an artifact that embeds the development anchor
@@ -129,7 +138,8 @@ jobs:
       - name: Build
         run: |
           cmake -B build -DEBLDR_BOARD=riscv64_virt -DEBLDR_PRODUCTION_KEY="${{ secrets.EBLDR_PRODUCTION_KEY_HEX }}" \
-            -DCMAKE_C_COMPILER=riscv64-linux-gnu-gcc \
+            -DCMAKE_TOOLCHAIN_FILE=toolchains/riscv64-linux-gnu.cmake \
+            -DEBLDR_VERIFY_STAGE1=OFF \
             -DCMAKE_BUILD_TYPE=Release
           cmake --build build --parallel
       - name: Refuse an artifact that embeds the development anchor
@@ -175,9 +185,9 @@ jobs:
         run: |
           source ~/esp-idf/export.sh
           # Use ESP-IDF's idf.py if a top-level CMakeLists has IDF setup, else direct cmake
-          cmake -B build -DEBLDR_BOARD=esp32 -DEBLDR_PRODUCTION_KEY="${{ secrets.EBLDR_PRODUCTION_KEY_HEX }}" -DCMAKE_BUILD_TYPE=Release \
+          cmake -B build -DEBLDR_BOARD=esp32 -DEBLDR_VERIFY_STAGE1=OFF -DEBLDR_PRODUCTION_KEY="${{ secrets.EBLDR_PRODUCTION_KEY_HEX }}" -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_TOOLCHAIN_FILE=$IDF_PATH/tools/cmake/toolchain-esp32.cmake || \
-          cmake -B build -DEBLDR_BOARD=esp32 -DEBLDR_PRODUCTION_KEY="${{ secrets.EBLDR_PRODUCTION_KEY_HEX }}" -DCMAKE_BUILD_TYPE=Release
+          cmake -B build -DEBLDR_BOARD=esp32 -DEBLDR_VERIFY_STAGE1=OFF -DEBLDR_PRODUCTION_KEY="${{ secrets.EBLDR_PRODUCTION_KEY_HEX }}" -DCMAKE_BUILD_TYPE=Release
           cmake --build build --parallel
       - name: Refuse an artifact that embeds the development anchor
         run: python3 tools/check_no_dev_anchor.py build
@@ -220,9 +230,9 @@ jobs:
       - name: Build firmware (RISC-V)
         run: |
           source ~/esp-idf/export.sh
-          cmake -B build -DEBLDR_BOARD=esp32c3 -DEBLDR_PRODUCTION_KEY="${{ secrets.EBLDR_PRODUCTION_KEY_HEX }}" -DCMAKE_BUILD_TYPE=Release \
+          cmake -B build -DEBLDR_BOARD=esp32c3 -DEBLDR_VERIFY_STAGE1=OFF -DEBLDR_PRODUCTION_KEY="${{ secrets.EBLDR_PRODUCTION_KEY_HEX }}" -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_TOOLCHAIN_FILE=$IDF_PATH/tools/cmake/toolchain-esp32c3.cmake || \
-          cmake -B build -DEBLDR_BOARD=esp32c3 -DEBLDR_PRODUCTION_KEY="${{ secrets.EBLDR_PRODUCTION_KEY_HEX }}" -DCMAKE_BUILD_TYPE=Release
+          cmake -B build -DEBLDR_BOARD=esp32c3 -DEBLDR_VERIFY_STAGE1=OFF -DEBLDR_PRODUCTION_KEY="${{ secrets.EBLDR_PRODUCTION_KEY_HEX }}" -DCMAKE_BUILD_TYPE=Release
           cmake --build build --parallel
       - name: Refuse an artifact that embeds the development anchor
         run: python3 tools/check_no_dev_anchor.py build
@@ -349,9 +359,11 @@ jobs:
           body: |
             ## eBoot ${{ steps.version.outputs.tag }}
 
-            Bootloader firmware images for ARM Cortex-M (STM32F4 / STM32H7 / nRF52),
-            RPi4 (aarch64), RISC-V64 virt, ESP32 (Xtensa), ESP32-C3 (RISC-V), and
-            x86_64 EFI.
+            - `stm32f4`: stage-0 and stage-1 images (`.elf`, `.bin`) and the static
+              libraries they are linked from.
+            - `stm32h7`, `nrf52`, `rpi4`, `riscv64_virt`, `esp32`, `esp32c3` and
+              `x86_64-efi`: static libraries only. These ports have no stage-0 or
+              stage-1 linker script, so there is no bootloader image to flash.
 
             ### Integrity & supply-chain
             - `SHA256SUMS.txt` — checksums
