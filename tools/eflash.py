@@ -20,6 +20,7 @@ Usage:
 import argparse
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -133,24 +134,35 @@ def handle_rpi4(config: dict, image: str, args) -> int:
         print(f"Error: mount point not found: {mount_path}", file=sys.stderr)
         print("  Insert SD card and specify mount point with --mount", file=sys.stderr)
         return 1
+    if not mount_path.is_dir():
+        print(f"Error: mount point is not a directory: {mount_path}", file=sys.stderr)
+        return 1
 
     dest = mount_path / "eboot_firmware.bin"
     if getattr(args, "dry_run", False):
         print(f"  [dry-run] cp {image} -> {dest}")
         return 0
 
-    print(f"  Copying {image} -> {dest}")
-    shutil.copy2(image, dest)
-
     config_txt = mount_path / "config.txt"
-    if not config_txt.exists():
-        print("  Creating config.txt with eBoot kernel entry...")
-        config_txt.write_text("kernel=eboot_firmware.bin\narm_64bit=1\n")
-    else:
-        content = config_txt.read_text()
-        if "eboot_firmware.bin" not in content:
-            print("  Warning: config.txt exists but doesn't reference eboot_firmware.bin")
-            print(f"  Add 'kernel=eboot_firmware.bin' to {config_txt}")
+    try:
+        print(f"  Copying {image} -> {dest}")
+        shutil.copy2(image, dest)
+
+        if not config_txt.exists():
+            print("  Creating config.txt with eBoot kernel entry...")
+            config_txt.write_text("kernel=eboot_firmware.bin\narm_64bit=1\n")
+        else:
+            # Only the ASCII kernel= line matters, so a stray byte elsewhere
+            # in the file must not stop the run.
+            content = config_txt.read_text(encoding="utf-8", errors="replace")
+            if not re.search(r"^[ \t]*kernel[ \t]*=[ \t]*eboot_firmware\.bin[ \t]*$",
+                             content, flags=re.M):
+                print("  Warning: config.txt exists but has no active "
+                      "'kernel=eboot_firmware.bin' line")
+                print(f"  Add 'kernel=eboot_firmware.bin' to {config_txt}")
+    except OSError as e:
+        print(f"Error: cannot write to the SD card: {e}", file=sys.stderr)
+        return 1
 
     print("  Done! Eject SD card safely and insert into Raspberry Pi.")
     return 0
