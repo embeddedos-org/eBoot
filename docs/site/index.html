@@ -169,7 +169,7 @@ cmake --build build --target flash</code></pre>
   <!-- API Highlights -->
   <section class="section">
     <h2 class="section-title">API Highlights</h2>
-    <p class="section-subtitle">Core bootloader modules</p>
+    <p class="section-subtitle">Selected public headers in <code>include/</code></p>
     <table>
       <thead>
         <tr>
@@ -180,44 +180,59 @@ cmake --build build --target flash</code></pre>
       </thead>
       <tbody>
         <tr>
-          <td><code>eboot/stage0</code></td>
-          <td>Minimal ROM boot — clock, memory, and stack init</td>
-          <td><code>eboot/stage0.h</code></td>
+          <td>Image format</td>
+          <td>Header layout, integrity and signature checks</td>
+          <td><code>include/eos_image.h</code></td>
         </tr>
         <tr>
-          <td><code>eboot/stage1</code></td>
-          <td>Full boot — peripheral init, image loading, handoff</td>
-          <td><code>eboot/stage1.h</code></td>
+          <td>Secure boot</td>
+          <td>Library function that runs the image checks in one sequence</td>
+          <td><code>include/eos_secure_boot.h</code></td>
         </tr>
         <tr>
-          <td><code>eboot/secure</code></td>
-          <td>Secure boot — Ed25519 verification, chain of trust</td>
-          <td><code>eboot/secure.h</code></td>
+          <td>Boot control</td>
+          <td>Boot control block: active, pending and confirmed slot, boot attempts</td>
+          <td><code>include/eos_bootctl.h</code></td>
         </tr>
         <tr>
-          <td><code>eboot/slot</code></td>
-          <td>A/B slot management — selection, rollback, metadata</td>
-          <td><code>eboot/slot.h</code></td>
+          <td>Slot manager</td>
+          <td>Scan, state and erase of the A/B slots</td>
+          <td><code>include/eos_slot_manager.h</code></td>
         </tr>
         <tr>
-          <td><code>eboot/update</code></td>
-          <td>Streaming firmware update — chunked transfer, verify</td>
-          <td><code>eboot/update.h</code></td>
+          <td>Firmware update</td>
+          <td>Streaming install into the inactive slot</td>
+          <td><code>include/eos_fw_update.h</code></td>
         </tr>
         <tr>
-          <td><code>eboot/devtable</code></td>
-          <td>Device table — UEFI-style hardware description</td>
-          <td><code>eboot/devtable.h</code></td>
+          <td>Firmware services</td>
+          <td>Calls for the application: request an upgrade, confirm, request recovery</td>
+          <td><code>include/eos_fwsvc.h</code></td>
         </tr>
         <tr>
-          <td><code>eboot/multicore</code></td>
-          <td>Multicore boot — SMP/AMP/Lockstep init</td>
-          <td><code>eboot/multicore.h</code></td>
+          <td>Anti-rollback</td>
+          <td>Security counter checks</td>
+          <td><code>include/eos_rollback.h</code></td>
         </tr>
         <tr>
-          <td><code>eboot/recovery</code></td>
-          <td>Recovery mode — console, flash tools, diagnostics</td>
-          <td><code>eboot/recovery.h</code></td>
+          <td>Recovery</td>
+          <td>UART recovery mode</td>
+          <td><code>include/eos_recovery.h</code></td>
+        </tr>
+        <tr>
+          <td>Board operations</td>
+          <td>The table of functions that a board port provides</td>
+          <td><code>include/eos_hal.h</code></td>
+        </tr>
+        <tr>
+          <td>Device table</td>
+          <td>Hardware description table for a payload</td>
+          <td><code>include/eos_device_table.h</code></td>
+        </tr>
+        <tr>
+          <td>Multicore</td>
+          <td>Interface to start other cores; no board port implements it yet</td>
+          <td><code>include/eos_multicore.h</code></td>
         </tr>
       </tbody>
     </table>
