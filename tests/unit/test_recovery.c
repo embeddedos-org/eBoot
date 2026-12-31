@@ -923,6 +923,42 @@ TEST(test_factory_command_feeds_the_watchdog_before_each_erase_and_the_save)
     ASSERT(saved.boot_count == 0);
 }
 
+/* Send BOOT for `slot` on a device whose slot B is under test, and return the
+ * flags the next boot loads. */
+static uint32_t flags_after_boot_command(uint8_t slot)
+{
+    uint8_t pkt[8];
+    eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    bctl.active_slot = EOS_SLOT_B;
+    bctl.confirmed_slot = EOS_SLOT_A;
+    bctl.flags = EOS_FLAG_TEST_BOOT;
+
+    script_auth(SIM_SHARED_SECRET);
+    put_pkt(pkt, 0x06 /* BOOT */, slot, 0, 0);
+    script_append(pkt, sizeof(pkt));
+    if (setjmp(exit_jmp) == 0) {
+        eos_recovery_enter(&bctl);
+    }
+
+    eos_bootctl_t saved;
+    ASSERT(eos_bootctl_load(&saved) == EOS_OK);
+    ASSERT(saved.active_slot == slot);
+    return saved.flags;
+}
+
+/* BOOT of the other slot leaves the image under test, so the test boot ends:
+ * the flag used to stay and the confirmed image reported a test boot. */
+TEST(test_boot_command_for_another_slot_ends_the_test_boot)
+{
+    ASSERT(!(flags_after_boot_command(EOS_SLOT_A) & EOS_FLAG_TEST_BOOT));
+}
+
+TEST(test_boot_command_for_the_slot_under_test_keeps_the_test_boot)
+{
+    ASSERT(flags_after_boot_command(EOS_SLOT_B) & EOS_FLAG_TEST_BOOT);
+}
+
 /* A FACTORY command whose erase fails stops at that step. It used to go on:
  * slot B was erased after slot A had failed, and the default control block
  * was saved either way, before the client was told NACK. */
@@ -1647,6 +1683,8 @@ int main(void)
     run_test_factory_reset_feeds_the_watchdog_without_a_transport_too();
     run_test_factory_reset_stops_when_the_first_slot_erase_fails();
     run_test_factory_command_feeds_the_watchdog_before_each_erase_and_the_save();
+    run_test_boot_command_for_another_slot_ends_the_test_boot();
+    run_test_boot_command_for_the_slot_under_test_keeps_the_test_boot();
     run_test_factory_command_feeds_the_watchdog_before_it_logs_a_failure();
     run_test_factory_command_stops_when_the_first_slot_erase_fails();
     run_test_factory_command_saves_no_defaults_when_the_second_slot_erase_fails();
