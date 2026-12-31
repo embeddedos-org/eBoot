@@ -15,7 +15,7 @@
 #define CORTEX_A55_FLASH_BASE            0x00000000
 #define CORTEX_A55_FLASH_SIZE            (4*1024*1024)
 #define CORTEX_A55_RAM_BASE              0x00200000
-#define CORTEX_A55_RAM_SIZE              (4096UL*1024*1024)
+#define CORTEX_A55_RAM_SIZE              (4096ULL*1024*1024)
 
 #define CORTEX_A55_SLOT_A_ADDR           (CORTEX_A55_FLASH_BASE + 0x20000)
 #define CORTEX_A55_SLOT_A_SIZE           (CORTEX_A55_FLASH_SIZE / 3)

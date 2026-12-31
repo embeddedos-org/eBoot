@@ -15,7 +15,7 @@
 #define S390_FLASH_BASE            0x00000000
 #define S390_FLASH_SIZE            (4*1024*1024)
 #define S390_RAM_BASE              0x00000000
-#define S390_RAM_SIZE              (524288UL*1024*1024)
+#define S390_RAM_SIZE              (524288ULL*1024*1024)
 
 #define S390_SLOT_A_ADDR           (S390_FLASH_BASE + 0x20000)
 #define S390_SLOT_A_SIZE           (S390_FLASH_SIZE / 3)

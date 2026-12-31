@@ -15,7 +15,7 @@
 #define SPARC64_FLASH_BASE            0x00000000
 #define SPARC64_FLASH_SIZE            (4*1024*1024)
 #define SPARC64_RAM_BASE              0x00000000
-#define SPARC64_RAM_SIZE              (32768UL*1024*1024)
+#define SPARC64_RAM_SIZE              (32768ULL*1024*1024)
 
 #define SPARC64_SLOT_A_ADDR           (SPARC64_FLASH_BASE + 0x20000)
 #define SPARC64_SLOT_A_SIZE           (SPARC64_FLASH_SIZE / 3)

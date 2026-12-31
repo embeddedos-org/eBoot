@@ -14,7 +14,7 @@
 #define IA64_FLASH_BASE    0x00000000
 #define IA64_FLASH_SIZE    (4*1024*1024)
 #define IA64_RAM_BASE      0x00000000
-#define IA64_RAM_SIZE      (524288UL*1024*1024)
+#define IA64_RAM_SIZE      (524288ULL*1024*1024)
 #define IA64_SLOT_A        (IA64_FLASH_BASE + 0x20000)
 #define IA64_SLOT_B        (IA64_FLASH_BASE + IA64_FLASH_SIZE / 3 + 0x20000)
 #define IA64_RECOVERY      (IA64_FLASH_BASE + 2 * IA64_FLASH_SIZE / 3)
@@ -53,7 +53,7 @@ void board_ia64_init_device_table(eos_device_table_t *table)
 
     eos_mem_region_t ram_region = {
         .base = IA64_RAM_BASE,
-        .size = IA64_RAM_SIZE,
+        .size = eos_mem_region_fit(IA64_RAM_BASE, IA64_RAM_SIZE),
         .type = EOS_MEM_USABLE,
         .attributes = 0,
     };

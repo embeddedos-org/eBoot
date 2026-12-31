@@ -14,7 +14,7 @@
 #define SPARC64_FLASH_BASE    0x00000000
 #define SPARC64_FLASH_SIZE    (4*1024*1024)
 #define SPARC64_RAM_BASE      0x00000000
-#define SPARC64_RAM_SIZE      (32768UL*1024*1024)
+#define SPARC64_RAM_SIZE      (32768ULL*1024*1024)
 #define SPARC64_SLOT_A        (SPARC64_FLASH_BASE + 0x20000)
 #define SPARC64_SLOT_B        (SPARC64_FLASH_BASE + SPARC64_FLASH_SIZE / 3 + 0x20000)
 #define SPARC64_RECOVERY      (SPARC64_FLASH_BASE + 2 * SPARC64_FLASH_SIZE / 3)
@@ -53,7 +53,7 @@ void board_sparc64_init_device_table(eos_device_table_t *table)
 
     eos_mem_region_t ram_region = {
         .base = SPARC64_RAM_BASE,
-        .size = SPARC64_RAM_SIZE,
+        .size = eos_mem_region_fit(SPARC64_RAM_BASE, SPARC64_RAM_SIZE),
         .type = EOS_MEM_USABLE,
         .attributes = 0,
     };

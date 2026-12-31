@@ -92,6 +92,23 @@ target_link_libraries(eboot_test_crc32_buf PRIVATE eboot_core)
 add_test(NAME test_crc32_buf COMMAND eboot_test_crc32_buf)
 list(APPEND EBLDR_UNIT_TESTS test_crc32_buf)
 
+# --- test_device_table_large_ram: RAM sizes the 32-bit field cannot hold ---
+add_executable(eboot_test_device_table_large_ram
+    unit/test_device_table_large_ram.c
+    ../boards/alpha/board_alpha.c
+    ../boards/cortex_a55/board_cortex_a55.c
+    ../boards/cortex_a76/board_cortex_a76.c
+    ../boards/ia64/board_ia64.c
+    ../boards/loongarch/board_loongarch.c
+    ../boards/mips64/board_mips64.c
+    ../boards/parisc/board_parisc.c
+    ../boards/ppc64/board_ppc64.c
+    ../boards/s390/board_s390.c
+    ../boards/sparc64/board_sparc64.c)
+target_link_libraries(eboot_test_device_table_large_ram PRIVATE eboot_core)
+add_test(NAME test_device_table_large_ram COMMAND eboot_test_device_table_large_ram)
+list(APPEND EBLDR_UNIT_TESTS test_device_table_large_ram)
+
 # --- test_runtime_svc: Runtime variable store ---
 add_executable(eboot_test_runtime_svc unit/test_runtime_svc.c)
 target_link_libraries(eboot_test_runtime_svc PRIVATE eboot_core)

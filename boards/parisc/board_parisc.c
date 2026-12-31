@@ -14,7 +14,7 @@
 #define PARISC_FLASH_BASE    0x00000000
 #define PARISC_FLASH_SIZE    (4*1024*1024)
 #define PARISC_RAM_BASE      0x00000000
-#define PARISC_RAM_SIZE      (4096UL*1024*1024)
+#define PARISC_RAM_SIZE      (4096ULL*1024*1024)
 #define PARISC_SLOT_A        (PARISC_FLASH_BASE + 0x20000)
 #define PARISC_SLOT_B        (PARISC_FLASH_BASE + PARISC_FLASH_SIZE / 3 + 0x20000)
 #define PARISC_RECOVERY      (PARISC_FLASH_BASE + 2 * PARISC_FLASH_SIZE / 3)
@@ -53,7 +53,7 @@ void board_parisc_init_device_table(eos_device_table_t *table)
 
     eos_mem_region_t ram_region = {
         .base = PARISC_RAM_BASE,
-        .size = PARISC_RAM_SIZE,
+        .size = eos_mem_region_fit(PARISC_RAM_BASE, PARISC_RAM_SIZE),
         .type = EOS_MEM_USABLE,
         .attributes = 0,
     };
