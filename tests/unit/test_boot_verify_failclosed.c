@@ -33,6 +33,8 @@
 #include "eos_secure_boot.h"
 #include "eos_image.h"
 #include "eos_hal.h"
+#include "eos_crypto_boot.h"
+#include "../vectors/fw_update_test_sigs.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -310,6 +312,44 @@ TEST(test_signature_required_fails_closed_without_anchor)
     ASSERT(entry == ENTRY_SENTINEL);
 }
 
+/* The attestation entry names the key that verified the image, and says
+ * nothing about a key when no signature was verified. */
+TEST(test_attestation_records_the_signing_key)
+{
+    const uint8_t none[32] = {0};
+    uint8_t expect[32];
+    eos_crypto_hash(eos_test_sig_pubkey, 32, expect);
+
+    eos_secure_boot_config_t cfg = signed_cfg();
+    uint32_t entry = ENTRY_SENTINEL;
+    (void)eos_secure_boot(&cfg, &entry);
+    const eos_attest_log_t *log = eos_secure_boot_get_attestation();
+    ASSERT(log->count == 1);
+    ASSERT(memcmp(log->entries[0].key_hash, expect, 32) == 0);
+
+    /* The signature does not verify: no key to name. */
+    sim_flash[SIG_OFFSET] ^= 0x01;
+    (void)eos_secure_boot(&cfg, &entry);
+    ASSERT(log->count == 1);
+    ASSERT(memcmp(log->entries[0].key_hash, none, 32) == 0);
+
+    /* The signature is not checked at all. */
+    cfg.require_signature = false;
+    ASSERT(eos_secure_boot(&cfg, &entry) == EOS_SBOOT_OK);
+    ASSERT(memcmp(log->entries[0].key_hash, none, 32) == 0);
+}
+
+TEST(test_attestation_records_the_time)
+{
+    eos_secure_boot_config_t cfg = signed_cfg();
+    cfg.require_signature = false;
+    sim_tick = 1000;
+
+    uint32_t entry = ENTRY_SENTINEL;
+    ASSERT(eos_secure_boot(&cfg, &entry) == EOS_SBOOT_OK);
+    ASSERT(eos_secure_boot_get_attestation()->entries[0].timestamp_ticks == 1000);
+}
+
 int main(void)
 {
     printf("Boot verification fail-closed tests\n");
@@ -320,6 +360,8 @@ int main(void)
     run_test_truncated_signature_refused();
     run_test_truncated_image_refused();
     run_test_signature_required_fails_closed_without_anchor();
+    run_test_attestation_records_the_signing_key();
+    run_test_attestation_records_the_time();
     printf("\n%d/%d passed\n", tests_passed, tests_run);
     return tests_passed == tests_run ? 0 : 1;
 }
