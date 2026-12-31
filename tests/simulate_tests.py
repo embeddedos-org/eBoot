@@ -135,6 +135,7 @@ with open(app_json_path) as f:
 
 expo = app_json.get("expo", {})
 test("Mobile app version is 3.0.1", expo.get("version") == "3.0.1")
+test("Mobile app is labelled as a mock-up", "mock-up" in expo.get("name", ""))
 test("iOS bundle identifier set", expo.get("ios", {}).get("bundleIdentifier") == "org.embeddedos.eboot.companion")
 test("Android package set", expo.get("android", {}).get("package") == "org.embeddedos.eboot.companion")
 test("GPS permission in iOS plist", "NSLocationWhenInUseUsageDescription" in expo.get("ios", {}).get("infoPlist", {}))
