@@ -46,7 +46,8 @@ typedef struct {
 } eos_rtos_boot_config_t;
 
 /**
- * Detect the RTOS type from the firmware image header.
+ * Detect the RTOS type from the firmware image at a flash address.
+ * Returns EOS_RTOS_NONE when there is no known magic or the read fails.
  */
 eos_rtos_type_t eos_rtos_detect(uint32_t image_addr);
 
