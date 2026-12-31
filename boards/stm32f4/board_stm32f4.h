@@ -193,6 +193,24 @@ static inline int stm32f4_otp_counter_next_burn(const uint8_t *field, size_t len
     return -1;
 }
 
+/* ---- Independent watchdog ---- */
+
+#define STM32F4_IWDG_RLR_MAX        0xFFF   /* RL is 12 bits wide */
+
+/**
+ * @brief IWDG reload value for @p timeout_ms at the 125 Hz the port selects.
+ *
+ * A timeout past the longest one, 4095 ticks or 32760 ms, gets the longest one.
+ * Checked before the multiplication, which would wrap for a large timeout, and
+ * not on the register, which keeps only the low 12 bits of what is written.
+ */
+static inline uint32_t stm32f4_iwdg_reload(uint32_t timeout_ms)
+{
+    if (timeout_ms >= STM32F4_IWDG_RLR_MAX * 1000 / 125)
+        return STM32F4_IWDG_RLR_MAX;
+    return timeout_ms * 125 / 1000;
+}
+
 /* UART for recovery */
 #define STM32F4_UART_INSTANCE       2  /* USART2 on PA2/PA3 */
 
