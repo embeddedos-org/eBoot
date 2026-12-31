@@ -117,6 +117,22 @@ TEST(test_corrupt_crc_fails)
     ASSERT(eos_device_table_validate(&table) == EOS_ERR_CRC);
 }
 
+TEST(test_wrong_table_size_fails)
+{
+    eos_device_table_t table;
+    eos_device_table_init(&table, "Size");
+    ASSERT(table.table_size == sizeof(eos_device_table_t));
+
+    /* finalize() gives the wrong size a good CRC, so only the size is wrong */
+    table.table_size = 8;
+    eos_device_table_finalize(&table);
+    ASSERT(eos_device_table_validate(&table) == EOS_ERR_INVALID);
+
+    table.table_size = sizeof(eos_device_table_t) + 4;
+    eos_device_table_finalize(&table);
+    ASSERT(eos_device_table_validate(&table) == EOS_ERR_INVALID);
+}
+
 TEST(test_oversized_counts_fail)
 {
     eos_device_table_t table;
@@ -144,6 +160,7 @@ int main(void)
     run_test_memory_overflow();
     run_test_finalize_and_validate();
     run_test_corrupt_crc_fails();
+    run_test_wrong_table_size_fails();
     run_test_oversized_counts_fail();
 
     printf("\n%d/%d tests passed\n", tests_passed, tests_run);
