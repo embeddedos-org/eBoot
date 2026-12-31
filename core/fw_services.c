@@ -19,6 +19,11 @@
 static eos_bootctl_t fw_bctl;
 static bool fw_bctl_loaded = false;
 
+/* Slot the running image was in when it first requested a permanent upgrade.
+ * That request moves active_slot at once, but the device keeps executing from
+ * here until it resets, which also resets this. */
+static eos_slot_t fw_switched_from = EOS_SLOT_NONE;
+
 static int ensure_loaded(void)
 {
     if (fw_bctl_loaded)
@@ -69,6 +74,11 @@ int eos_fw_request_upgrade(eos_slot_t slot, eos_upgrade_mode_t mode)
     if ((eos_slot_t)fw_bctl.active_slot == slot)
         return EOS_ERR_INVALID;
 
+    /* Only the first switch leaves the running slot; a second one before the
+     * reset starts from a slot that is not executing. */
+    if (mode != EOS_UPGRADE_TEST && fw_switched_from == EOS_SLOT_NONE)
+        fw_switched_from = (eos_slot_t)fw_bctl.active_slot;
+
     if (mode == EOS_UPGRADE_TEST) {
         fw_bctl.pending_slot = slot;
         fw_bctl.flags |= EOS_FLAG_UPGRADE_PENDING;
@@ -84,6 +94,11 @@ int eos_fw_request_upgrade(eos_slot_t slot, eos_upgrade_mode_t mode)
     }
 
     return eos_bootctl_save(&fw_bctl);
+}
+
+eos_slot_t eos_fw_switched_from(void)
+{
+    return fw_switched_from;
 }
 
 int eos_fw_confirm_running_image(void)

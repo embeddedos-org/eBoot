@@ -30,6 +30,9 @@ int eos_fw_update_begin(eos_fw_update_ctx_t *ctx, eos_slot_t slot)
     int load_rc = eos_bootctl_load(&bctl);
     if (load_rc != EOS_OK && load_rc != EOS_ERR_CRC) return load_rc;
     if ((eos_slot_t)bctl.active_slot == slot) return EOS_ERR_INVALID;
+    /* A permanent upgrade has already moved active_slot, but the device runs
+     * from the old slot until it resets. */
+    if (eos_fw_switched_from() == slot) return EOS_ERR_BUSY;
 
     memset(ctx, 0, sizeof(*ctx));
     ctx->target_slot = slot;
