@@ -122,10 +122,12 @@ int eos_multicore_stop(uint8_t core_id)
     if (core_id == 0) return EOS_ERR_INVALID;
     if (core_id >= EOS_MAX_CORES) return EOS_ERR_INVALID;
 
-    if (mc_ops->stop_core) {
-        int rc = mc_ops->stop_core(core_id);
-        if (rc != EOS_OK) return rc;
-    }
+    /* Without the op nothing stops the core. Recording STOPPED anyway let
+     * eos_multicore_reset() start a core that was still running. */
+    if (!mc_ops->stop_core) return EOS_ERR_NOT_SUPPORTED;
+
+    int rc = mc_ops->stop_core(core_id);
+    if (rc != EOS_OK) return rc;
 
     core_table[core_id].state = EOS_CORE_STATE_STOPPED;
     return EOS_OK;

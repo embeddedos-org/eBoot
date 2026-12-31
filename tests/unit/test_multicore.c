@@ -191,6 +191,23 @@ TEST(test_stop_core)
     ASSERT(eos_multicore_get_state(1) == EOS_CORE_STATE_STOPPED);
 }
 
+/* A port with no stop_core cannot stop anything: saying STOPPED would let
+ * eos_multicore_reset() start a core that is still running. */
+TEST(test_stop_without_stop_core_op_is_not_supported)
+{
+    static const eos_multicore_ops_t start_only = { .start_core = mock_start_core };
+
+    mc_setup();
+    ASSERT(eos_multicore_init(&start_only) == EOS_OK);
+    ASSERT(eos_multicore_start_smp(1, 0x08020000, 0x20010000) == EOS_OK);
+
+    ASSERT(eos_multicore_stop(1) == EOS_ERR_NOT_SUPPORTED);
+    ASSERT(eos_multicore_get_state(1) == EOS_CORE_STATE_RUNNING);
+
+    ASSERT(eos_multicore_reset(1) == EOS_ERR_NOT_SUPPORTED);
+    ASSERT(mock_start_count == 1);
+}
+
 TEST(test_cannot_stop_primary)
 {
     mc_setup();
@@ -331,6 +348,7 @@ int main(void)
     run_test_start_smp();
     run_test_cannot_restart_primary();
     run_test_stop_core();
+    run_test_stop_without_stop_core_op_is_not_supported();
     run_test_cannot_stop_primary();
     run_test_start_requires_entry_addr();
     run_test_boot_all();

@@ -188,11 +188,15 @@ int eos_multicore_start(const eos_core_config_t *cfg);
 
 /**
  * Stop a running secondary core.
+ * Returns EOS_ERR_NOT_SUPPORTED, with the core's state unchanged, if the port
+ * has no stop_core op.
  */
 int eos_multicore_stop(uint8_t core_id);
 
 /**
  * Reset a secondary core (stop + restart).
+ * Uses the port's reset_core op, or stop_core and start_core if it has none.
+ * Returns EOS_ERR_NOT_SUPPORTED if the port has neither reset_core nor stop_core.
  */
 int eos_multicore_reset(uint8_t core_id);
 
