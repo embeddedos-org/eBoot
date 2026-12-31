@@ -317,7 +317,7 @@ boards:
     tool: openocd
     tool_check: "openocd --version"
     interface: bdm
-    flash_address: "0x00000000"
+    flash_address: "0xFFE00000"
     flash_command: >-
       openocd -f interface/ftdi/olimex-jtag-tiny.cfg -f target/mcf5xxx.cfg
       -c "program {image} verify reset exit {address}"
