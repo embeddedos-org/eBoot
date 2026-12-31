@@ -731,17 +731,22 @@ IDLE ──▶ ERASING ──▶ RECEIVING ──▶ VERIFYING ──▶ COMMITT
 
 ### 7.1 Firmware Transport API — `eos_fw_transport.h`
 
-eBoot supports pluggable transport protocols for receiving firmware updates:
+A transport receives an update container and passes it to `eos_fw_update_write()`. It provides these operations:
 
 ```c
 typedef struct {
     const char *name;
-    int (*init)(void *config);
-    int (*receive)(uint8_t *buf, size_t max_len, size_t *actual_len);
-    int (*send)(const uint8_t *buf, size_t len);
-    int (*close)(void);
-} eos_fw_transport_t;
+    eos_transport_type_t type;
+
+    int  (*init)(eos_fw_transport_t *tp);
+    void (*deinit)(eos_fw_transport_t *tp);
+    int  (*receive)(eos_fw_transport_t *tp, eos_fw_update_ctx_t *ctx);
+    int  (*send_status)(eos_fw_transport_t *tp, uint8_t status);
+    bool (*data_available)(eos_fw_transport_t *tp);
+} eos_fw_transport_ops_t;
 ```
+
+`eos_fw_transport_t` holds a pointer to the operations (`ops`), private data (`priv`) and the settings `timeout_ms`, `baudrate` and `port`. `eos_fw_transport_update()` runs a complete session: `init`, `eos_fw_update_begin()`, `receive`, `eos_fw_update_finalize()`, `deinit`. `init` and `deinit` may be `NULL`.
 
 A transport's own framing — a length prefix, a block or packet count, an
 end-of-transfer marker — bounds the transfer, but the update container is
@@ -753,57 +758,77 @@ container has been written.
 
 ### 7.2 Built-in Transports
 
-| Transport | Protocol | Use Case |
+| Transport | Function | Protocol |
 |---|---|---|
-| **XMODEM** | 128-byte blocks, checksum/CRC | Serial console update |
-| **YMODEM** | 1024-byte blocks, batch transfer | Serial console (faster) |
-| **Raw** | Direct binary stream | Programmatic update via UART/USB |
-| **Custom** | User-defined | Network, CAN bus, SPI, etc. |
+| **Raw** | `eos_fw_transport_uart_raw()` | 4-byte little-endian length, then the container |
+| **XMODEM** | `eos_fw_transport_uart_xmodem()` | 128-byte blocks, CRC-16 |
+| **YMODEM** | `eos_fw_transport_uart_ymodem()` | Blocks of up to 1024 bytes, CRC-16, file name and size in block 0 |
+
+All three use the UART of the board. The header also defines type values for USB DFU, network and SPI, but there is no implementation of them.
 
 ### 7.3 XMODEM Example
 
 ```c
 #include "eos_fw_transport.h"
-#include "eos_fw_update.h"
 
-void firmware_update_via_xmodem(void) {
-    // Initialize XMODEM transport on UART
-    eos_fw_transport_t *xmodem = eos_fw_transport_xmodem();
-    xmodem->init(NULL);
+/* Receive an image over XMODEM into slot B and request a test boot.
+ * Slot B must not be the active slot. */
+int firmware_update_via_xmodem(void)
+{
+    eos_fw_transport_t tp = {
+        .ops        = eos_fw_transport_uart_xmodem(),
+        .timeout_ms = 60000,
+        .baudrate   = 115200,
+    };
 
-    // Start update
-    eos_fw_update_ctx_t ctx;
-    eos_fw_update_begin(&ctx, EOS_SLOT_B);
-
-    uint8_t buf[256];
-    size_t len;
-    while (xmodem->receive(buf, sizeof(buf), &len) == EOS_OK) {
-        eos_fw_update_write(&ctx, buf, len);
-    }
-
-    eos_fw_update_finalize(&ctx, EOS_UPGRADE_TEST);
-    xmodem->close();
+    return eos_fw_transport_update(&tp, EOS_SLOT_B, EOS_UPGRADE_TEST);
 }
 ```
 
-### 7.4 Registering a Custom Transport
+### 7.4 Adding a Custom Transport
+
+There is no registration step. Fill in an operations table and pass a transport that points to it to `eos_fw_transport_update()`:
 
 ```c
-static int my_transport_init(void *config) { /* ... */ return EOS_OK; }
-static int my_transport_recv(uint8_t *buf, size_t max, size_t *actual) { /* ... */ return EOS_OK; }
-static int my_transport_send(const uint8_t *buf, size_t len) { /* ... */ return EOS_OK; }
-static int my_transport_close(void) { /* ... */ return EOS_OK; }
+#include "eos_fw_transport.h"
 
-static const eos_fw_transport_t my_transport = {
-    .name    = "my_transport",
-    .init    = my_transport_init,
-    .receive = my_transport_recv,
-    .send    = my_transport_send,
-    .close   = my_transport_close,
+/* Provided by your driver: fills buf with up to max bytes and returns the
+ * number of bytes read, or a negative EOS_ERR_* code. */
+extern int my_link_read(uint8_t *buf, size_t max, uint32_t timeout_ms);
+
+static int my_receive(eos_fw_transport_t *tp, eos_fw_update_ctx_t *ctx)
+{
+    uint8_t buf[256];
+    uint32_t wanted;
+
+    while ((wanted = eos_fw_update_bytes_wanted(ctx)) != 0) {
+        size_t max = (wanted < sizeof(buf)) ? wanted : sizeof(buf);
+
+        int n = my_link_read(buf, max, tp->timeout_ms);
+        if (n < 0)
+            return n;
+        if (n == 0)
+            return EOS_ERR_TIMEOUT;
+
+        int rc = eos_fw_update_write(ctx, buf, (size_t)n);
+        if (rc != EOS_OK)
+            return rc;
+    }
+    return EOS_OK;
+}
+
+static const eos_fw_transport_ops_t my_ops = {
+    .name    = "my-link",
+    .type    = EOS_TRANSPORT_CUSTOM,
+    .receive = my_receive,
 };
 
-// Register during boot
-eos_fw_transport_register(&my_transport);
+int firmware_update_via_my_link(eos_slot_t slot)
+{
+    eos_fw_transport_t tp = { .ops = &my_ops, .timeout_ms = 5000 };
+
+    return eos_fw_transport_update(&tp, slot, EOS_UPGRADE_TEST);
+}
 ```
 
 ---
