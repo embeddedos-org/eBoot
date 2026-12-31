@@ -214,6 +214,23 @@ TEST(test_decrypt_failure_is_attested)
     ASSERT(log->entries[log->count - 1].verify_result == EOS_SBOOT_ERR_DECRYPT);
 }
 
+/* An empty slot and a damaged header need different handling by the caller,
+ * so they must not share a result code. */
+TEST(test_empty_slot_is_reported_as_no_image)
+{
+    eos_secure_boot_config_t cfg = base_cfg();   /* flash is erased */
+    uint32_t entry = 0;
+    ASSERT(eos_secure_boot(&cfg, &entry) == EOS_SBOOT_ERR_NO_IMAGE);
+
+    const eos_attest_log_t *log = eos_secure_boot_get_attestation();
+    ASSERT(log->count == 1);
+    ASSERT(log->entries[0].verify_result == EOS_SBOOT_ERR_NO_IMAGE);
+
+    write_image(0);
+    ((eos_image_header_t *)&sim_flash[IMAGE_ADDR])->hdr_version = 0;
+    ASSERT(eos_secure_boot(&cfg, &entry) == EOS_SBOOT_ERR_BAD_HEADER);
+}
+
 int main(void)
 {
     printf("Secure boot policy tests\n");
@@ -221,6 +238,7 @@ int main(void)
     run_test_encrypted_image_rejected_while_decrypt_unimplemented();
     run_test_plaintext_image_boots_when_encryption_not_required();
     run_test_decrypt_failure_is_attested();
+    run_test_empty_slot_is_reported_as_no_image();
     /* Compare, and let the exit code carry it. `return 0` meant a suite that
      * ran nothing at all still reported success -- the ASSERT macro exits on
      * failure, so the only thing this return could ever have signalled is
