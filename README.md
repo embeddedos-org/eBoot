@@ -104,7 +104,7 @@ The Python suites need the packages in `requirements.txt` (`pyyaml`,
 
 ```bash
 python3 -m pip install -r requirements.txt
-python3 run_all_tests.py        # pytest over tests/unit, functional, performance, simulation
+python3 run_all_tests.py        # pytest over tests/unit
 ```
 
 Two board-port checks run with the Python standard library alone:
@@ -195,7 +195,7 @@ as `OFF` now fails the configure.
 | `configs/` | YAML schemas for boot config, flash layout and images; flash-tool config (see [`configs/README.md`](configs/README.md)) |
 | `toolchains/` | CMake cross-compile toolchain files |
 | `tools/` | Signing, packing, flashing, recovery and board-check scripts |
-| `tests/` | `unit/` (C and Python), `functional/`, `fuzz/`, `performance/`, `simulation/`, `vectors/` |
+| `tests/` | `unit/` (C and Python), `fuzz/`, `vectors/` |
 | `docs/` | Architecture, security and board-status documentation |
 
 ## Documentation

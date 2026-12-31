@@ -1,6 +1,13 @@
+from pathlib import Path
 from types import SimpleNamespace
 
 import run_all_tests
+
+
+def test_every_test_path_holds_tests():
+    root = Path(run_all_tests.__file__).resolve().parent
+    for path in run_all_tests.TEST_PATHS:
+        assert list((root / path).glob("test_*.py")), f"{path} has no tests"
 
 
 def test_runner_uses_current_python_interpreter(monkeypatch):
