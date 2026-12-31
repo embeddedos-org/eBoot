@@ -16,7 +16,10 @@ set(CMAKE_OBJCOPY      riscv64-unknown-elf-objcopy)
 set(CMAKE_OBJDUMP      riscv64-unknown-elf-objdump)
 set(CMAKE_SIZE         riscv64-unknown-elf-size)
 
-set(CMAKE_C_FLAGS_INIT   "-march=rv64imac -mabi=lp64 --specs=picolibc.specs -ffunction-sections -fdata-sections -fno-common")
+# _zicsr: the ports use csrci/csrsi, which the ISA spec GCC 12 and later default
+# to no longer counts as part of the base. medany: the default code model
+# reaches only the 2 GiB around address 0, and RAM starts at 0x80000000.
+set(CMAKE_C_FLAGS_INIT   "-march=rv64imac_zicsr -mcmodel=medany -mabi=lp64 --specs=picolibc.specs -ffunction-sections -fdata-sections -fno-common")
 set(CMAKE_CXX_FLAGS_INIT "${CMAKE_C_FLAGS_INIT}")
 set(CMAKE_EXE_LINKER_FLAGS_INIT "-Wl,--gc-sections -nostartfiles -nostdlib")
 
