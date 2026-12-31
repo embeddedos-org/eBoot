@@ -204,17 +204,19 @@ int eos_crypto_verify_image(uint32_t image_addr, uint32_t image_size,
  * Ed25519 Signature Verification (RFC 8032)
  *
  * Verification algorithm:
- *   1. Decode public key A and signature (R, S)
+ *   1. Decode public key A and split the signature into (R, S)
  *   2. Compute k = SHA-512(R || A || message) mod L
- *   3. Check [8][S]B == [8]R + [8][k]A
+ *   3. Check that [S]B - [k]A encodes to the same 32 bytes as R
  *
- * This implementation uses the hash-then-verify pattern recommended
- * by mcuboot: the caller provides the SHA-256 hash of the message
- * rather than the full message, reducing memory requirements.
+ * Step 3 is the cofactorless check, which RFC 8032 section 5.1.7
+ * allows in place of [8][S]B == [8]R + [8][k]A. It is the stricter
+ * of the two.
  *
- * For production use, this function verifies that the signature
- * is a valid Ed25519 signature over the provided data. The
- * underlying curve arithmetic is in core/ed25519_verify.c.
+ * This is plain Ed25519: `data` is the message itself, not a hash of
+ * it. For a firmware image, core/image_verify.c passes the first
+ * EOS_IMG_SIGNED_LEN bytes of the header, so an external signer must
+ * sign exactly those bytes. The curve arithmetic is in
+ * core/ed25519_verify.c.
  * ================================================================ */
 
 int eos_crypto_verify_signature(const uint8_t *data, size_t data_len,
