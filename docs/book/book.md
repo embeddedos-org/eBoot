@@ -1142,24 +1142,24 @@ EOS_REGISTER_BOARD(my_board_ops);
 ![Figure: eBoot Secure Boot Chain of Trust — from hardware root of trust through verified firmware](images/secure-boot-chain.png)
 
 
-The eBoot secure boot chain establishes trust from the hardware root of trust (ROM) through each boot stage to the application:
+Each boot stage checks the next one before it jumps to it. The sizes are those of the `stm32f4` port. What the ROM checks depends on the chip and is outside eBoot: without a chip feature that verifies or locks stage-0, stage-0 itself is the root of trust.
 
 ```
 ┌────────────────┐
-│  Hardware ROM   │  Immutable root of trust
-│  (OTP fuses)    │  Contains: Stage-0 hash, public key hash
+│  Hardware ROM  │  Immutable
+│                │  Chip-specific, not part of eBoot
 └───────┬────────┘
         │ Verifies
         ▼
 ┌────────────────┐
-│    Stage-0     │  Verified by ROM hash
+│    Stage-0     │  Verified by the ROM, if the chip can do that
 │   (16 KB)      │  Contains: Stage-1 hash
 └───────┬────────┘
         │ Verifies (SHA-256)
         ▼
 ┌────────────────┐
 │    Stage-1     │  Verified by Stage-0
-│   (64 KB)      │  Contains: Public key for firmware verification
+│   (48 KB)      │  Public key: OTP, or compiled in on a board without OTP
 └───────┬────────┘
         │ Verifies (SHA-256 + Ed25519)
         ▼
@@ -1169,47 +1169,45 @@ The eBoot secure boot chain establishes trust from the hardware root of trust (R
 └────────────────┘
 ```
 
-### 12.2 Enabling Secure Boot
+### 12.2 Configuring Secure Boot
 
-```yaml
-# In boot_config.yaml (or via ebuild analyze):
-boot:
-  policy:
-    require_signature: true
-    anti_rollback: true
-    max_boot_attempts: 3
-    require_hash: true
-```
+There is no switch that turns secure boot on. Every build checks the Ed25519 signature of an application image, and no option skips it. These CMake options affect the chain:
 
-```c
-// In C code:
-#define EBOOT_SECURE_BOOT_ENABLED  1
-#define EBOOT_REQUIRE_SIGNATURE    1
-#define EBOOT_ANTI_ROLLBACK        1
+| Option | Default | Effect |
+|---|---|---|
+| `EBLDR_PRODUCTION_KEY` | empty | Ed25519 public key, 64 hex characters, compiled in as the trust anchor for a board without OTP. A board build that is not a Debug build does not configure without it |
+| `EBLDR_VERIFY_STAGE1` | `ON` | Stage-0 compares the SHA-256 of stage-1 with the value embedded at build time |
+| `EBLDR_ALLOW_DEV_KEY` | `OFF` | Allows a non-Debug board build with the public RFC 8032 test key. Never use it for a device |
+| `EBLDR_ALLOW_NO_ROLLBACK_COUNTER` | `OFF` | Allows a build that boots images without a monotonic counter. Refused for a non-Debug board build |
 
-// Embed the public key for signature verification
-static const uint8_t firmware_public_key[32] = {
-    0x01, 0x23, 0x45, 0x67, /* ... 28 more bytes ... */
-};
-```
+A board with OTP does not use the compiled-in key. It reads the public key from OTP, and refuses every image while no key is provisioned there. `stm32f4` is the only port with OTP. `docs/key_lifecycle.md` describes provisioning and revocation.
+
+The `require_signature` and `anti_rollback` entries of a boot configuration (`configs/boot.schema.yaml`) do not change this. `scripts/generate_config.py` writes them as macros to a generated header, and no source file reads those macros.
 
 ### 12.3 Signing Firmware Images
 
 ```bash
-# Generate Ed25519 key pair (done once, offline)
-python tools/eboot_keygen.py --output keys/
+# Generate an Ed25519 key pair (done once, offline). Writes keys/private.pem,
+# keys/public.pem and keys/public_key.hex.
+python3 tools/sign_image.py --genkey --output keys/
 
-# Sign a firmware image
-python tools/eboot_sign.py \
-  --image build/firmware.bin \
-  --key keys/private.pem \
-  --output build/firmware.signed.bin \
-  --version 1.2.3
+# Build the bootloader with that key as its trust anchor
+cmake -B build/stm32f4 -DEBLDR_BOARD=stm32f4 -DCMAKE_BUILD_TYPE=Release \
+  -DEBLDR_PRODUCTION_KEY=$(cat keys/public_key.hex) \
+  -DCMAKE_TOOLCHAIN_FILE=toolchains/arm-none-eabi.cmake
+cmake --build build/stm32f4
 
-# Verify a signed image (for testing)
-python tools/eboot_verify.py \
-  --image build/firmware.signed.bin \
-  --pubkey keys/public.pem
+# Pack the raw application binary. --entry-addr is the address of the
+# application's vector table, aligned as the MCU requires.
+python3 tools/imgpack.py --input firmware.bin --output firmware.eimg \
+  --version 1.2.3 --load-addr 0x08020000 --entry-addr 0x08020200
+
+# Sign the image in place
+python3 tools/sign_image.py --image firmware.eimg --method ed25519 \
+  --key keys/private.pem
+
+# Check the payload hash and the signature on the host
+python3 tools/sign_image.py --image firmware.eimg --verify --key keys/public.pem
 ```
 
 ---
