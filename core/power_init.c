@@ -14,9 +14,9 @@
 
 eos_reset_cause_t eos_power_get_reset_cause(void)
 {
-    /* Platform-specific: read reset status register.
-     * Each board port implements the actual register read. */
-    return EOS_RESET_POWER_ON;
+    /* The board port reads its reset status register. Some ports clear the
+     * flags as they read them (stm32f4), so a second call can differ. */
+    return eos_hal_get_reset_reason();
 }
 
 int eos_power_init(eos_power_ctx_t *pwr)

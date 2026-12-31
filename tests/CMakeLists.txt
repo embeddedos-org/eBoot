@@ -17,6 +17,12 @@ target_link_libraries(eboot_test_crypto PRIVATE eboot_core)
 add_test(NAME test_crypto COMMAND eboot_test_crypto)
 list(APPEND EBLDR_UNIT_TESTS test_crypto)
 
+# --- test_power_reset_cause: eos_power_init() records the reset cause the board reports ---
+add_executable(eboot_test_power_reset_cause unit/test_power_reset_cause.c)
+target_link_libraries(eboot_test_power_reset_cause PRIVATE eboot_core)
+add_test(NAME test_power_reset_cause COMMAND eboot_test_power_reset_cause)
+list(APPEND EBLDR_UNIT_TESTS test_power_reset_cause)
+
 # --- test_image_verify: Image header parse bounds ---
 add_executable(eboot_test_image_verify unit/test_image_verify.c)
 target_link_libraries(eboot_test_image_verify PRIVATE eboot_core)
