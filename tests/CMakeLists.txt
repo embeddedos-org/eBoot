@@ -144,6 +144,12 @@ target_link_libraries(eboot_test_boot_log PRIVATE eboot_core)
 add_test(NAME test_boot_log COMMAND eboot_test_boot_log)
 list(APPEND EBLDR_UNIT_TESTS test_boot_log)
 
+# --- test_boot_menu: boot menu key wait ---
+add_executable(eboot_test_boot_menu unit/test_boot_menu.c)
+target_link_libraries(eboot_test_boot_menu PRIVATE eboot_core)
+add_test(NAME test_boot_menu COMMAND eboot_test_boot_menu)
+list(APPEND EBLDR_UNIT_TESTS test_boot_menu)
+
 # --- test_ed25519: Ed25519 signature verification ---
 add_executable(eboot_test_ed25519 unit/test_ed25519.c)
 target_link_libraries(eboot_test_ed25519 PRIVATE eboot_core)

@@ -32,6 +32,34 @@ static int uart_getc(uint8_t port, uint32_t timeout_ms)
     return (rc == EOS_OK) ? (int)ch : -1;
 }
 
+/* Stage-0 starts an 8 s watchdog, so a longer menu wait has to feed it. */
+#define MENU_WAIT_SLICE_MS 1000u
+
+/* Wait for a menu key. Any other byte (a stray CR/LF, line noise) is dropped
+ * and the wait goes on for the time that is left. */
+static int wait_for_choice(uint8_t port, uint32_t timeout_ms)
+{
+    uint32_t left = timeout_ms;
+
+    do {
+        uint32_t slice = (left < MENU_WAIT_SLICE_MS) ? left : MENU_WAIT_SLICE_MS;
+        uint32_t start = eos_hal_get_tick_ms();
+
+        eos_hal_watchdog_feed();
+        int ch = uart_getc(port, slice);
+        if (ch >= '1' && ch <= '7')
+            return ch;
+
+        uint32_t used = eos_hal_get_tick_ms() - start;
+        /* Always make progress, also on a board whose tick does not move. */
+        if (used == 0)
+            used = (ch < 0) ? slice : 1;
+        left = (used < left) ? left - used : 0;
+    } while (left > 0);
+
+    return -1;
+}
+
 void eos_boot_menu_print_status(uint8_t uart_port)
 {
     uart_puts(uart_port, "\r\n=== eBootloader Status ===\r\n");
@@ -59,7 +87,7 @@ eos_menu_choice_t eos_boot_menu_run(const eos_boot_menu_config_t *cfg)
     uart_puts(port, "╚══════════════════════════════╝\r\n");
     uart_puts(port, "Select [1-7]: ");
 
-    int ch = uart_getc(port, cfg->timeout_ms);
+    int ch = wait_for_choice(port, cfg->timeout_ms);
 
     switch (ch) {
         case '1': return EOS_MENU_BOOT_DEFAULT;
