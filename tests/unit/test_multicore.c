@@ -39,12 +39,14 @@ static int tests_passed = 0;
 /* Mock multicore ops */
 static eos_core_state_t mock_states[EOS_MAX_CORES];
 static int mock_start_count = 0;
+static uint8_t mock_last_started;
 
 static int mock_start_core(const eos_core_config_t *cfg)
 {
     if (cfg->core_id >= EOS_MAX_CORES) return EOS_ERR_INVALID;
     mock_states[cfg->core_id] = EOS_CORE_STATE_RUNNING;
     mock_start_count++;
+    mock_last_started = cfg->core_id;
     return EOS_OK;
 }
 
@@ -229,6 +231,23 @@ TEST(test_boot_all)
     ASSERT(mock_start_count == 2);  /* only cores 1 and 2 */
 }
 
+/* Array order, not core_id order: core 2 is listed first, so core 1 is the
+ * last one started. */
+TEST(test_boot_all_starts_cores_in_array_order)
+{
+    mc_setup();
+    eos_core_config_t configs[2];
+    memset(configs, 0, sizeof(configs));
+    configs[0].core_id = 2;
+    configs[0].entry_addr = 0x08040000;
+    configs[1].core_id = 1;
+    configs[1].entry_addr = 0x08020000;
+
+    ASSERT(eos_multicore_boot_all(configs, 2) == EOS_OK);
+    ASSERT(mock_start_count == 2);
+    ASSERT(mock_last_started == 1);
+}
+
 TEST(test_invalid_core_id)
 {
     mc_setup();
@@ -334,6 +353,7 @@ int main(void)
     run_test_cannot_stop_primary();
     run_test_start_requires_entry_addr();
     run_test_boot_all();
+    run_test_boot_all_starts_cores_in_array_order();
     run_test_invalid_core_id();
     run_test_ipi_mailbox_fallback();
     run_test_amp_starts_a_verified_image();
