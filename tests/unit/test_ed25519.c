@@ -248,10 +248,11 @@ static const uint8_t k_low_order[8][32] = {
      0x2A,0x20,0x53,0xFA,0x2C,0x39,0xCC,0xC6,0x4E,0xC7,0xFD,0x77,0x92,0xAC,0x03,0xFA},
 };
 
-/* Not low-order points, and refused earlier and by a different mechanism:
- * unpackneg() rejects them on canonicality or because no x exists. Kept
- * separate so the array above means what its name says -- an earlier revision
- * spent one of its eight slots on D9FF..FF, which does not decode at all. */
+/* The first two have y >= p. unpackneg() reduces y mod p without refusing it,
+ * so they decode, to low-order points, and only the subgroup check refuses
+ * them. The third fails in unpackneg() because no x exists. Kept separate so
+ * the array above means what its name says -- an earlier revision spent one of
+ * its eight slots on D9FF..FF, which does not decode at all. */
 static const uint8_t k_non_canonical[3][32] = {
     /* y = p: reduces to 0, decodes as an order-4 point but is not canonical */
     {0xED,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,
@@ -299,10 +300,9 @@ TEST(test_ed25519_low_order_keys_rejected)
 
 TEST(test_ed25519_non_canonical_encodings_rejected)
 {
-    /* These are refused before the subgroup check ever runs -- unpackneg()
-     * rejects them on canonicality, or because no x satisfies the curve
-     * equation. Pinned separately so that nobody deletes that path on the
-     * grounds that the subgroup test now covers it. It does not. */
+    /* Two mechanisms refuse these: the subgroup check for the two that decode,
+     * and unpackneg() for the one with no x on the curve. Pinned separately so
+     * that nobody deletes either on the grounds that the other covers it. */
     for (size_t k = 0; k < sizeof(k_non_canonical) / sizeof(k_non_canonical[0]); k++) {
         for (size_t m = 0; m < sizeof(messages) / sizeof(messages[0]); m++) {
             uint8_t sig[64];
