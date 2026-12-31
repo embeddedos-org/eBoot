@@ -600,7 +600,7 @@ static bool stm32f4_recovery_pin_asserted(void)
 
 static void stm32f4_jump(uint32_t vector_addr)
 {
-#if defined(__ARM_ARCH) || defined(__arm__)
+#if (defined(__ARM_ARCH) || defined(__arm__)) && !defined(__aarch64__)
     uint32_t new_msp  = *(volatile uint32_t *)(uintptr_t)(vector_addr + 0);
     uint32_t reset_pc = *(volatile uint32_t *)(uintptr_t)(vector_addr + 4);
 
@@ -676,14 +676,14 @@ void SysTick_Handler(void)
 
 static void stm32f4_disable_interrupts(void)
 {
-#if defined(__ARM_ARCH) || defined(__arm__)
+#if (defined(__ARM_ARCH) || defined(__arm__)) && !defined(__aarch64__)
     __asm volatile ("CPSID i");
 #endif
 }
 
 static void stm32f4_enable_interrupts(void)
 {
-#if defined(__ARM_ARCH) || defined(__arm__)
+#if (defined(__ARM_ARCH) || defined(__arm__)) && !defined(__aarch64__)
     __asm volatile ("CPSIE i");
 #endif
 }
