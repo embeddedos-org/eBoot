@@ -32,6 +32,9 @@
 #define VIRT_RECOVERY_ADDR  0x21100000
 #define VIRT_RECOVERY_SIZE  (4 * 1024 * 1024)
 #define VIRT_BOOTCTL_ADDR   0x21F00000
+/* Each in a 256 KiB erase sector of its own. */
+#define VIRT_BOOTCTL_BACKUP_ADDR 0x21E80000
+#define VIRT_LOG_ADDR       0x21E00000
 
 /* 16550 UART registers */
 #define UART_THR    (*(volatile uint8_t *)(VIRT_UART0_BASE + 0x00))
@@ -182,6 +185,8 @@ static const eos_board_ops_t rv64_virt_ops = {
     .recovery_addr       = VIRT_RECOVERY_ADDR,
     .recovery_size       = VIRT_RECOVERY_SIZE,
     .bootctl_addr        = VIRT_BOOTCTL_ADDR,
+    .bootctl_backup_addr = VIRT_BOOTCTL_BACKUP_ADDR,
+    .log_addr            = VIRT_LOG_ADDR,
 
     .flash_read          = rv64_flash_read,
     .flash_write         = rv64_flash_write,
