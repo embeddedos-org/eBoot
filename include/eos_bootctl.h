@@ -70,8 +70,8 @@ typedef struct {
     uint32_t flags;               /* EOS_FLAG_* */
     uint32_t img_a_version;       /* Version of image in Slot A */
     uint32_t img_b_version;       /* Version of image in Slot B */
-    uint32_t img_a_crc;           /* CRC32 of image in Slot A */
-    uint32_t img_b_crc;           /* CRC32 of image in Slot B */
+    uint32_t img_a_crc;           /* First 4 bytes of Slot A's header hash, see below */
+    uint32_t img_b_crc;           /* First 4 bytes of Slot B's header hash, see below */
     uint32_t log_head;            /* Index of next log entry to write */
     uint32_t boot_count;          /* Total boot count since factory */
     eos_bootloader_replace_intent_t replace_intent; /* Pending stage-1 replacement (ADR-022) */
@@ -79,16 +79,29 @@ typedef struct {
     uint32_t crc32;               /* CRC32 of this structure (excluding this field) */
 } eos_bootctl_t;
 
-#define EOS_BOOTCTL_VERSION  2  /* v2 adds replace_intent; v1 copies fail CRC and load as defaults */
+/* img_a_crc and img_b_crc are copied from eos_image_header_t.hash when
+ * stage-1 scans the slots, and are 0 for a slot with no valid image. They
+ * are the payload's CRC32 only for an image that uses the CRC32 integrity
+ * path; with EOS_IMG_FLAG_HASH_SHA256 set they are the first four bytes of
+ * its SHA-256. */
+
+/* v2 adds replace_intent. A v1 copy fails the v2 CRC, and eos_bootctl_load()
+ * then migrates it: its fields are carried forward and replace_intent is
+ * empty. */
+#define EOS_BOOTCTL_VERSION  2
 
 /* ---------------- Boot Control API ---------------- */
 
 /**
  * @brief Load the boot control block from flash.
  * Reads the primary copy; falls back to the backup copy if the primary
- * is corrupt.
+ * is corrupt, then to a version 1 copy, which is migrated in RAM (flash is
+ * not written).
  * @param bctl  Pointer to structure to populate.
- * @return EOS_OK on success, EOS_ERR_CRC if both copies are corrupt.
+ * @return EOS_OK on success. EOS_ERR_CRC if no usable copy was found: @p bctl
+ *         then holds the eos_bootctl_init_defaults() values (Slot A active),
+ *         not the device's state. EOS_ERR_GENERIC if no board is registered:
+ *         @p bctl is not written.
  */
 int eos_bootctl_load(eos_bootctl_t *bctl);
 
