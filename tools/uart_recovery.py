@@ -146,12 +146,16 @@ class RecoveryClient:
     LEGACY_INFO_LEN = 24
     LEGACY_PROBE_TIMEOUT = 0.25   # seconds; generous for two bytes on any baud
 
-    def info(self):
+    def _query_info(self):
+        """The five INFO fields and the caps byte, or None (after saying why).
+
+        (flash_size, slot_a_addr, slot_a_size, slot_b_addr, slot_b_size, caps)
+        """
         self._send_packet(CMD_INFO)
         response = self.ser.read(self.INFO_LEN)
         if len(response) < self.INFO_LEN or response[0] != ACK:
             print("Failed to get device info")
-            return False
+            return None
         # A device running pre-fix firmware sends 24 bytes. read(22) of those
         # succeeds, and decoding it prints the leaked padding as the flash size
         # and invents a capability byte from a slot-size byte -- the exact
@@ -176,11 +180,15 @@ class RecoveryClient:
             # drain whatever else is queued so the next command starts clean
             while self.ser.read(64):
                 pass
-            return False
+            return None
 
-        flash_size, slot_a_addr, slot_a_size, slot_b_addr, slot_b_size = \
-            struct.unpack('<IIIII', response[1:21])
-        caps = response[21]
+        return struct.unpack('<IIIIIB', response[1:22])
+
+    def info(self):
+        fields = self._query_info()
+        if fields is None:
+            return False
+        flash_size, slot_a_addr, slot_a_size, slot_b_addr, slot_b_size, caps = fields
 
         print(f"Device Info:")
         print(f"  Flash size:  {flash_size // 1024}K")
@@ -201,8 +209,20 @@ class RecoveryClient:
         print("Erase failed")
         return False
 
-    def upload(self, slot: int, image_path: str) -> bool:
-        data = Path(image_path).read_bytes()
+    def fits_slot(self, slot: int, size: int) -> bool:
+        """False if the device says its slot is smaller than `size` bytes."""
+        fields = self._query_info()
+        if fields is None:
+            # Not a reason to refuse: the device checks every WRITE itself.
+            print("Slot size unknown, continuing without the size check")
+            return True
+        slot_size = fields[4] if slot == SLOT_MAP['B'] else fields[2]
+        if size > slot_size:
+            print(f"Image is {size} bytes, slot {['A', 'B'][slot]} holds {slot_size}")
+            return False
+        return True
+
+    def upload(self, slot: int, data: bytes) -> bool:
         total = len(data)
         print(f"Uploading {total} bytes to slot {['A', 'B'][slot]}...")
 
@@ -332,6 +352,18 @@ class RecoveryClient:
 
         return True
 
+def read_image(image_path: str) -> bytes:
+    """The bytes to upload, exiting 1 if there are none."""
+    try:
+        data = Path(image_path).read_bytes()
+    except OSError as e:
+        print(f"Error: cannot read image: {e}", file=sys.stderr)
+        sys.exit(1)
+    if not data:
+        print(f"Error: image is empty: {image_path}", file=sys.stderr)
+        sys.exit(1)
+    return data
+
 def main():
     parser = argparse.ArgumentParser(description='eBootloader UART Recovery Tool')
     parser.add_argument('--port', '-p', required=True, help='Serial port (e.g., COM3 or /dev/ttyUSB0)')
@@ -367,6 +399,9 @@ def main():
     log_p.add_argument('--count', type=int, default=8, help='Number of entries to request')
 
     args = parser.parse_args()
+    # Before the port is opened: an upload erases the slot first, so an image
+    # that cannot be sent must be found while the old one is still there.
+    image = read_image(args.image) if args.command == 'upload' else None
 
     client = RecoveryClient(args.port, args.baud)
 
@@ -389,9 +424,9 @@ def main():
             success = client.erase(SLOT_MAP[args.slot])
         elif args.command == 'upload':
             slot = SLOT_MAP[args.slot]
-            success = client.erase(slot)
+            success = client.fits_slot(slot, len(image)) and client.erase(slot)
             if success:
-                success = client.upload(slot, args.image)
+                success = client.upload(slot, image)
                 if success:
                     success = client.verify(slot)
         elif args.command == 'verify':
