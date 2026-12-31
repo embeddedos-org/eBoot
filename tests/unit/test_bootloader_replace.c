@@ -538,6 +538,32 @@ TEST(test_request_refuses_a_crc_only_image)
     ASSERT(bctl.replace_intent.magic != EOS_BTLDR_REPLACE_MAGIC);
 }
 
+/* The payload is copied over stage-1 as it is stored, so an encrypted or
+ * compressed one would replace stage-1 with bytes that cannot run (#443).
+ * The flag check comes before the signature check: these images are refused
+ * with EOS_ERR_INVALID, not EOS_ERR_SIGNATURE for the edited header. */
+TEST(test_request_refuses_an_encrypted_or_compressed_image)
+{
+    const uint32_t flags[] = { EOS_IMG_FLAG_ENCRYPTED, EOS_IMG_FLAG_COMPRESSED };
+
+    for (size_t i = 0; i < sizeof(flags) / sizeof(flags[0]); i++) {
+        uint8_t bad[EOS_BTLDR_FIXTURE_GOOD_LEN];
+        eos_image_header_t hdr;
+        memcpy(bad, eos_btldr_fixture_image_good, sizeof(bad));
+        memcpy(&hdr, bad, sizeof(hdr));
+        hdr.flags |= flags[i];
+        memcpy(bad, &hdr, sizeof(hdr));
+        stage_image(bad, sizeof(bad));
+
+        ASSERT(call_request(EOS_SLOT_RECOVERY) == EOS_ERR_INVALID);
+        ASSERT(g_ctx.reset_count == 0);
+
+        eos_bootctl_t bctl;
+        load_bctl(&bctl);
+        ASSERT(bctl.replace_intent.magic != EOS_BTLDR_REPLACE_MAGIC);
+    }
+}
+
 TEST(test_request_refuses_an_image_for_another_board)
 {
     stage_image(eos_btldr_fixture_image_wrong_board,
@@ -1177,6 +1203,7 @@ int main(void)
     run_test_request_refuses_an_unsigned_image();
     run_test_request_refuses_a_corrupt_payload_before_signature();
     run_test_request_refuses_a_crc_only_image();
+    run_test_request_refuses_an_encrypted_or_compressed_image();
     run_test_request_refuses_an_image_for_another_board();
     run_test_request_refuses_an_image_for_the_application_slots();
     run_test_request_refuses_a_rollback_image();

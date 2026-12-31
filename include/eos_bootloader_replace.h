@@ -84,8 +84,9 @@ extern "C" {
  * @param counter_out Receives the image's EOS_TLV_MIN_SEC_VER on success.
  *                    May be NULL.
  * @return EOS_OK on success; EOS_ERR_INVALID for a malformed header, a
- *         target mismatch, a CRC-only image, or a record that fails the
- *         TLV binding; EOS_ERR_CRC for a payload hash mismatch;
+ *         target mismatch, a CRC-only image, an encrypted or compressed
+ *         image, or a record that fails the TLV binding; EOS_ERR_CRC for a
+ *         payload hash mismatch;
  *         EOS_ERR_SIGNATURE / EOS_ERR_KEY for signature failures;
  *         EOS_ERR_ANTI_ROLLBACK for a counter below the device floor;
  *         EOS_ERR_NOT_SUPPORTED when the board declares no bootloader
