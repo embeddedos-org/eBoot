@@ -4,21 +4,21 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>eBoot — Secure Bootloader | EmbeddedOS</title>
-  <meta name="description" content="Production-grade bootloader supporting 83 board ports across 73 architecture families with staged boot, A/B slots, secure boot chain, and Ed25519 verification.">
+  <meta name="description" content="Experimental two-stage bootloader with A/B slots, anti-rollback and Ed25519 image signatures. 83 board ports in the tree, most of them memory maps only.">
   <meta name="keywords" content="bootloader, secure boot, firmware, a/b slots, ed25519, arm, risc-v, embedded">
   <meta name="author" content="EmbeddedOS Organization">
   <link rel="canonical" href="https://embeddedos-org.github.io/eBoot/">
   <!-- Open Graph -->
   <meta property="og:type" content="website">
   <meta property="og:title" content="eBoot — Secure Bootloader | EmbeddedOS">
-  <meta property="og:description" content="Production-grade bootloader supporting 83 board ports across 73 architecture families with staged boot, A/B slots, secure boot chain, and Ed25519 verification.">
+  <meta property="og:description" content="Experimental two-stage bootloader with A/B slots, anti-rollback and Ed25519 image signatures. 83 board ports in the tree, most of them memory maps only.">
   <meta property="og:url" content="https://embeddedos-org.github.io/eBoot/">
   <meta property="og:site_name" content="EmbeddedOS">
   <meta property="og:image" content="https://embeddedos-org.github.io/assets/eboot-og.png">
   <!-- Twitter Card -->
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="eBoot — Secure Bootloader | EmbeddedOS">
-  <meta name="twitter:description" content="Production-grade bootloader supporting 83 board ports across 73 architecture families with staged boot, A/B slots, secure boot chain, and Ed25519 verification.">
+  <meta name="twitter:description" content="Experimental two-stage bootloader with A/B slots, anti-rollback and Ed25519 image signatures. 83 board ports in the tree, most of them memory maps only.">
   <meta name="twitter:image" content="https://embeddedos-org.github.io/assets/eboot-og.png">
   <!-- JSON-LD Structured Data -->
   <script type="application/ld+json">
@@ -27,7 +27,7 @@
     "@type": "SoftwareApplication",
     "name": "eBoot",
     "alternateName": "Secure Bootloader",
-    "description": "Production-grade bootloader supporting 83 board ports across 73 architecture families with staged boot, A/B slots, secure boot chain, and Ed25519 verification.",
+    "description": "Experimental two-stage bootloader with A/B slots, anti-rollback and Ed25519 image signatures. 83 board ports in the tree, most of them memory maps only.",
     "url": "https://embeddedos-org.github.io/eBoot/",
     "applicationCategory": "DeveloperApplication",
     "operatingSystem": "Embedded / Bare-metal",
@@ -90,13 +90,13 @@
   <section class="hero" style="border-left: 4px solid #58a6ff;">
     <div class="hero-content">
       <h1 id="hero-title" style="background: linear-gradient(135deg, #58a6ff, var(--purple), var(--pink)); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">eBoot — Secure Bootloader</h1>
-      <p id="hero-subtitle" class="subtitle">Production-grade bootloader supporting 83 board ports across 73 architecture families with staged boot, A/B slots, secure boot chain, and Ed25519 verification.</p>
+      <p id="hero-subtitle" class="subtitle">Experimental two-stage bootloader with A/B slots, anti-rollback and Ed25519 image signatures. 83 board ports in the tree, most of them memory maps only.</p>
       <div class="hero-badges">
         <span class="badge badge-blue">Staged Boot</span>
         <span class="badge badge-green">83 Board Ports</span>
         <span class="badge badge-purple">Secure Boot Chain</span>
         <span class="badge badge-orange">A/B Slots</span>
-        <span class="badge badge-cyan">73 Architectures</span>
+        <span class="badge badge-cyan">UART Recovery</span>
       </div>
       <div class="hero-buttons">
         <a href="https://github.com/embeddedos-org/eBoot" class="btn btn-primary">View on GitHub</a>
@@ -115,39 +115,39 @@
   <!-- Features -->
   <section class="section">
     <h2 class="section-title">Key Features</h2>
-    <p class="section-subtitle">Secure, reliable boot for every embedded platform</p>
+    <p class="section-subtitle">Experimental: the core is tested on the host, not on hardware</p>
     <div class="feature-grid">
       <div class="feature-card" style="border-top: 3px solid #58a6ff;">
         <h3>Staged Boot (Stage-0 + Stage-1)</h3>
-        <p>Two-stage boot architecture: minimal stage-0 ROM initializes hardware, stage-1 handles full boot logic with peripheral and memory setup.</p>
+        <p>Stage-0 does the minimal hardware setup and checks the SHA-256 of stage-1. Stage-1 verifies the application images, selects a slot and starts it.</p>
       </div>
       <div class="feature-card" style="border-top: 3px solid #3fb950;">
         <h3>83 Board Ports</h3>
-        <p>Ready-to-use board support packages for STM32, nRF, ESP32, Raspberry Pi, BeagleBone, RISC-V SiFive, and many more.</p>
+        <p>Most ports hold a memory map only. 13 can start an application and 3 can write flash. STM32F4 is the most complete. None has a recorded test on hardware.</p>
       </div>
       <div class="feature-card" style="border-top: 3px solid #bc8cff;">
         <h3>A/B Slots with Rollback</h3>
-        <p>Dual firmware slots enable seamless updates with automatic rollback on boot failure, ensuring devices never brick.</p>
+        <p>An update goes to the inactive slot. If the new application does not confirm itself within three boots, eBoot goes back to the other slot if its image is valid.</p>
       </div>
       <div class="feature-card" style="border-top: 3px solid #f0883e;">
-        <h3>Secure Boot Chain (Ed25519)</h3>
-        <p>Cryptographic signature verification at every boot stage using Ed25519 with hardware root-of-trust integration.</p>
+        <h3>Verified Boot (Ed25519)</h3>
+        <p>Stage-1 verifies the Ed25519 signature of every application image; no build option turns this off. Stage-0 checks stage-1 against a hash embedded at build time.</p>
       </div>
       <div class="feature-card" style="border-top: 3px solid #79c0ff;">
         <h3>Stream-Based Firmware Update</h3>
-        <p>Memory-efficient streaming update engine that can apply firmware images larger than available RAM using chunked transfers.</p>
+        <p>Images are written to flash in chunks, so an image can be larger than the RAM. Transports: raw UART, XMODEM and YMODEM.</p>
       </div>
       <div class="feature-card" style="border-top: 3px solid #f778ba;">
-        <h3>SMP/AMP/Lockstep Multicore Boot</h3>
-        <p>Boot multiple cores in symmetric, asymmetric, or lockstep configurations with per-core initialization sequences.</p>
+        <h3>Multicore Interface</h3>
+        <p>A common interface to start other cores in SMP, AMP or lockstep mode. No board port implements it yet.</p>
       </div>
       <div class="feature-card" style="border-top: 3px solid #e3b341;">
         <h3>UEFI-Style Device Table</h3>
-        <p>Standardized device description table passed from bootloader to OS, enabling hardware-agnostic kernel initialization.</p>
+        <p>Library functions that build a table of memory regions and peripherals for a payload. The boot stages do not pass one on their own.</p>
       </div>
       <div class="feature-card" style="border-top: 3px solid #f85149;">
         <h3>Recovery Mode</h3>
-        <p>Built-in recovery shell with UART/USB console, memory dump, flash erase, and emergency firmware loading capabilities.</p>
+        <p>A binary UART protocol to erase, write, verify and start a slot. These commands need authentication, which needs a random number source; no port in the tree provides one yet.</p>
       </div>
     </div>
   </section>

@@ -242,6 +242,39 @@ TEST(test_corrupt_image_is_rejected_at_integrity_stage)
     ASSERT(eos_fw_update_get_state(&ctx) == EOS_FW_STATE_ERROR);
 }
 
+/*
+ * Nothing on the device decrypts or decompresses a payload, so an image whose
+ * header says it is encrypted or compressed can never run (#443). It is
+ * refused as soon as the header is complete, before any of it is written.
+ */
+static void check_flag_is_refused(uint32_t flag, int want)
+{
+    eos_fw_update_ctx_t ctx;
+    uint8_t img[sizeof(eos_image_header_t) + PAYLOAD_LEN];
+    size_t n = build_image(img, EOS_SIG_ED25519, 0);
+    eos_image_header_t hdr;
+    memcpy(&hdr, img, sizeof(hdr));
+    hdr.flags |= flag;
+    memcpy(img, &hdr, sizeof(hdr));
+
+    ASSERT(eos_fw_update_begin(&ctx, EOS_SLOT_B) == EOS_OK);
+    ASSERT(eos_fw_update_write(&ctx, img, n) == want);
+    ASSERT(eos_fw_update_get_state(&ctx) == EOS_FW_STATE_ERROR);
+    ASSERT(ctx.last_error == want);
+    for (size_t i = 0; i < n; i++)
+        ASSERT(sim_flash[SIM_SLOT_B_ADDR + i] == 0xFF);
+}
+
+TEST(test_encrypted_image_is_refused_before_it_is_written)
+{
+    check_flag_is_refused(EOS_IMG_FLAG_ENCRYPTED, EOS_ERR_DECRYPT);
+}
+
+TEST(test_compressed_image_is_refused_before_it_is_written)
+{
+    check_flag_is_refused(EOS_IMG_FLAG_COMPRESSED, EOS_ERR_NOT_SUPPORTED);
+}
+
 int main(void)
 {
     printf("=== eBootloader: FW Update Signature-Gate Tests ===\n\n");
@@ -249,6 +282,8 @@ int main(void)
     run_test_unsigned_image_with_valid_crc_is_rejected();
     run_test_sha256_sigtype_is_still_unsigned_and_rejected();
     run_test_corrupt_image_is_rejected_at_integrity_stage();
+    run_test_encrypted_image_is_refused_before_it_is_written();
+    run_test_compressed_image_is_refused_before_it_is_written();
 
     printf("\n%d/%d tests passed\n", tests_passed, tests_run);
     return (tests_passed == tests_run) ? 0 : 1;

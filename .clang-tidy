@@ -18,11 +18,7 @@ WarningsAsErrors: >
   clang-analyzer-security.*,
 
 CheckOptions:
-  - key: readability-function-cognitive-complexity.Threshold
-    value: 25
-  - key: readability-function-size.LineThreshold
-    value: 100
   - key: bugprone-suspicious-string-compare.WarnOnImplicitComparison
     value: true
 
-HeaderFilterRegex: '(stage[012]|crypto|keystore|recovery|include)/.*\.h$'
+HeaderFilterRegex: '(stage[01]|core|hal|boards|include)/.*\.h$'

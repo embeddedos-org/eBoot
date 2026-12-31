@@ -323,8 +323,12 @@ int eos_bootloader_replace_verify_image(uint32_t image_addr,
         return rc;
 
     /* Step 3 -- integrity. SHA-256 is required for a bootloader
-     * replacement: a CRC-only image is refused, not downgraded. */
-    if (!(hdr.flags & EOS_IMG_FLAG_HASH_SHA256))
+     * replacement: a CRC-only image is refused, not downgraded. An
+     * encrypted or compressed payload is refused too: it is copied over
+     * stage-1 as it is stored, and could not run. One masked compare
+     * keeps the cost to a few bytes: stage-0 links this function. */
+    if ((hdr.flags & (EOS_IMG_FLAG_HASH_SHA256 | EOS_IMG_FLAG_ENCRYPTED |
+                      EOS_IMG_FLAG_COMPRESSED)) != EOS_IMG_FLAG_HASH_SHA256)
         return EOS_ERR_INVALID;
     rc = eos_image_verify_integrity(&hdr, image_addr);
     if (rc != EOS_OK)
