@@ -54,6 +54,10 @@ NACK = 0x55
 
 WRITE_CHUNK = 256
 TIMEOUT = 5.0
+# ERASE and FACTORY are acknowledged only when the flash erase has finished.
+# On stm32f4 that is two 128 KB sectors for a slot and six for a factory reset,
+# at seconds per sector.
+ERASE_TIMEOUT = 60.0
 
 SLOT_MAP = {'A': 0, 'B': 1, 'a': 0, 'b': 1}
 
@@ -126,6 +130,15 @@ class RecoveryClient:
             return False
         return data[0] == ACK
 
+    def _read_ack_after_erase(self) -> bool:
+        """_read_ack() for a command that is acknowledged after a flash erase."""
+        saved_timeout = self.ser.timeout
+        self.ser.timeout = ERASE_TIMEOUT
+        try:
+            return self._read_ack()
+        finally:
+            self.ser.timeout = saved_timeout
+
     def ping(self) -> bool:
         self._send_packet(CMD_PING)
         response = self.ser.read(5)
@@ -195,7 +208,7 @@ class RecoveryClient:
     def erase(self, slot: int) -> bool:
         print(f"Erasing slot {['A', 'B'][slot]}...")
         self._send_packet(CMD_ERASE, slot=slot)
-        if self._read_ack():
+        if self._read_ack_after_erase():
             print("Erase complete")
             return True
         print("Erase failed")
@@ -263,7 +276,7 @@ class RecoveryClient:
     def factory_reset(self) -> bool:
         print("Factory reset...")
         self._send_packet(CMD_FACTORY)
-        if self._read_ack():
+        if self._read_ack_after_erase():
             print("Factory reset complete")
             return True
         print("Factory reset failed")
