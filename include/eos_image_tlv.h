@@ -103,7 +103,13 @@ typedef struct {
  * @brief Parse TLV area from flash at given address.
  * @param ctx       TLV context (caller-allocated).
  * @param tlv_addr  Flash address of the TLV info header.
- * @return EOS_OK on success, EOS_ERR_INVALID if magic mismatch.
+ * @return EOS_OK if every entry was recorded;
+ *         EOS_ERR_NOT_FOUND if there is no TLV area at @p tlv_addr (magic
+ *         mismatch), which callers may treat as "no TLVs";
+ *         EOS_ERR_INVALID if ctx is NULL, tlv_total_len is out of range or an
+ *         entry runs past the end of the area;
+ *         EOS_ERR_FULL if there are more than EOS_TLV_MAX_ENTRIES entries;
+ *         EOS_ERR_FLASH if a read fails.
  */
 int eos_tlv_parse(eos_tlv_ctx_t *ctx, uint32_t tlv_addr);
 

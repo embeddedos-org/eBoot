@@ -438,8 +438,7 @@ static void write_min_sec_ver_tlv(uint32_t addr, uint32_t version)
  * from a successful parse of an image that truly omitted it.
  *
  * The SHA-256 / CRC32 image paths already propagate a flash error; this
- * asserts the TLV walker does the same. Truncated entries (readable but
- * past tlv_total_len) are unchanged and are not this test.
+ * asserts the TLV walker does the same.
  */
 TEST(test_tlv_unreadable_entry_fails_closed)
 {
@@ -462,6 +461,82 @@ TEST(test_tlv_unreadable_entry_fails_closed)
     ASSERT(eos_tlv_parse(&ctx, addr) == EOS_ERR_FLASH);
 }
 
+/* Area of `count` 4-byte entries: a filler type, then MIN_SEC_VER last. */
+static void write_tlv_entries(uint32_t addr, uint32_t count)
+{
+    eos_tlv_info_t info;
+    eos_tlv_entry_hdr_t entry;
+    const uint32_t value = 7u;
+    const uint32_t step = (uint32_t)(sizeof(entry) + sizeof(value));
+
+    info.magic = EOS_TLV_INFO_MAGIC;
+    info.tlv_total_len = (uint16_t)(sizeof(info) + count * step);
+    memcpy(&sim_flash[addr], &info, sizeof(info));
+    addr += (uint32_t)sizeof(info);
+
+    for (uint32_t i = 0; i < count; i++, addr += step) {
+        entry.type = (i == count - 1) ? EOS_TLV_MIN_SEC_VER : EOS_TLV_DEPENDENCY;
+        entry.len = (uint16_t)sizeof(value);
+        memcpy(&sim_flash[addr], &entry, sizeof(entry));
+        memcpy(&sim_flash[addr + sizeof(entry)], &value, sizeof(value));
+    }
+}
+
+/* EOS_OK with an entry missing reads as "the image has no such TLV", which
+ * for MIN_SEC_VER is a security counter of 0. */
+TEST(test_tlv_more_entries_than_fit_is_an_error)
+{
+    const uint32_t addr = 0x1000;
+    eos_tlv_ctx_t ctx;
+    eos_tlv_parsed_entry_t found;
+
+    write_tlv_entries(addr, EOS_TLV_MAX_ENTRIES);
+    ASSERT(eos_tlv_parse(&ctx, addr) == EOS_OK);
+    ASSERT(ctx.count == EOS_TLV_MAX_ENTRIES);
+    ASSERT(eos_tlv_find(&ctx, EOS_TLV_MIN_SEC_VER, &found) == EOS_OK);
+
+    write_tlv_entries(addr, EOS_TLV_MAX_ENTRIES + 1);
+    ASSERT(eos_tlv_parse(&ctx, addr) == EOS_ERR_FULL);
+
+    /* An all-zero end sentinel after the last slot is not an entry. */
+    memset(&sim_flash[addr + sizeof(eos_tlv_info_t) + EOS_TLV_MAX_ENTRIES * 8],
+           0, sizeof(eos_tlv_entry_hdr_t));
+    ASSERT(eos_tlv_parse(&ctx, addr) == EOS_OK);
+    ASSERT(ctx.count == EOS_TLV_MAX_ENTRIES);
+}
+
+TEST(test_tlv_truncated_entry_is_an_error)
+{
+    const uint32_t addr = 0x1000;
+    eos_tlv_ctx_t ctx;
+    eos_tlv_entry_hdr_t entry;
+
+    write_min_sec_ver_tlv(addr, 7u);
+    entry.type = EOS_TLV_MIN_SEC_VER;
+    entry.len = 40;                     /* the area has room for 4 */
+    memcpy(&sim_flash[addr + sizeof(eos_tlv_info_t)], &entry, sizeof(entry));
+    ASSERT(eos_tlv_parse(&ctx, addr) == EOS_ERR_INVALID);
+}
+
+/* "No TLV area" is benign to callers; a bad length is not. */
+TEST(test_tlv_missing_area_and_bad_length_are_distinct)
+{
+    const uint32_t addr = 0x1000;
+    eos_tlv_ctx_t ctx;
+    eos_tlv_info_t info;
+
+    ASSERT(eos_tlv_parse(&ctx, addr) == EOS_ERR_NOT_FOUND);  /* erased flash */
+
+    info.magic = EOS_TLV_INFO_MAGIC;
+    info.tlv_total_len = (uint16_t)(sizeof(info) - 1);
+    memcpy(&sim_flash[addr], &info, sizeof(info));
+    ASSERT(eos_tlv_parse(&ctx, addr) == EOS_ERR_INVALID);
+
+    info.tlv_total_len = EOS_TLV_MAX_SIZE + 1;
+    memcpy(&sim_flash[addr], &info, sizeof(info));
+    ASSERT(eos_tlv_parse(&ctx, addr) == EOS_ERR_INVALID);
+}
+
 int main(void)
 {
     printf("=== eBootloader: Image Header Parse Tests ===\n\n");
@@ -482,6 +557,9 @@ int main(void)
     run_test_unsigned_signature_types_are_rejected();
     run_test_header_version_is_validated();
     run_test_tlv_unreadable_entry_fails_closed();
+    run_test_tlv_more_entries_than_fit_is_an_error();
+    run_test_tlv_truncated_entry_is_an_error();
+    run_test_tlv_missing_area_and_bad_length_are_distinct();
     printf("\n%d/%d tests passed\n", tests_passed, tests_run);
     return (tests_passed == tests_run) ? 0 : 1;
 }
