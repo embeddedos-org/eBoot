@@ -18,3 +18,9 @@ target/
 .DS_Store
 .coverage
 .coverage.*
+# Signing keys, at the names the documented commands and tool defaults give them
+# (docs/key_lifecycle.md 2.2). A private key must never be committed.
+keys/
+private.pem
+*_private.pem
+eboot_signing_key.pem
