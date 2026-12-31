@@ -104,6 +104,12 @@ target_link_libraries(eboot_test_board_config PRIVATE eboot_core)
 add_test(NAME test_board_config COMMAND eboot_test_board_config)
 list(APPEND EBLDR_UNIT_TESTS test_board_config)
 
+# --- test_fw_transport_start: the 'C' that asks a sender to start is repeated ---
+add_executable(eboot_test_fw_transport_start unit/test_fw_transport_start.c)
+target_link_libraries(eboot_test_fw_transport_start PRIVATE eboot_core)
+add_test(NAME test_fw_transport_start COMMAND eboot_test_fw_transport_start)
+list(APPEND EBLDR_UNIT_TESTS test_fw_transport_start)
+
 # --- test_multicore: Multicore boot management ---
 add_executable(eboot_test_multicore unit/test_multicore.c)
 target_link_libraries(eboot_test_multicore PRIVATE eboot_core)

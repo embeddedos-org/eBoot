@@ -167,13 +167,14 @@ const eos_fw_transport_ops_t *eos_fw_transport_uart_raw(void)
  * XMODEM Transport — 128-byte blocks with CRC-16
  *
  * Protocol:
- *   Receiver sends 'C' to request CRC mode
+ *   Receiver sends 'C' to request CRC mode, repeated until the sender starts
  *   Sender → [SOH][blk#][~blk#][128 bytes data][CRC-H][CRC-L]
  *   Receiver → ACK (0x06) or NAK (0x15)
  *   Sender → EOT (0x04) when done
  * ================================================================ */
 
 #define XMODEM_SOH  0x01
+#define YMODEM_STX  0x02  /* 1024-byte block; YMODEM only */
 #define XMODEM_EOT  0x04
 #define XMODEM_ACK  0x06
 #define XMODEM_NAK  0x15
@@ -230,19 +231,55 @@ static int write_container_bytes(eos_fw_update_ctx_t *ctx,
     return EOS_OK;
 }
 
+/* How long one 'C' waits for an answer before it is sent again. */
+#define XMODEM_START_INTERVAL_MS 3000
+
+/**
+ * Ask the sender to start, and wait for the first byte of its first frame.
+ *
+ * 'C' is repeated every XMODEM_START_INTERVAL_MS until something that can
+ * open a frame arrives or @p timeout has been used up, because a sender
+ * started after the receiver has missed every 'C' sent so far. Any other
+ * byte is line noise and is dropped, as it is between blocks.
+ *
+ * @param first    Receives the frame's first byte.
+ * @param timeout  Total time to wait, in ms.
+ * @return EOS_OK, EOS_ERR_TIMEOUT, or the UART error.
+ */
+static int request_first_frame(uint8_t *first, uint32_t timeout)
+{
+    int rc = EOS_ERR_TIMEOUT;
+    uint32_t remaining = timeout;
+
+    while (rc == EOS_ERR_TIMEOUT && remaining > 0) {
+        uint32_t interval = (remaining < XMODEM_START_INTERVAL_MS)
+                          ? remaining : XMODEM_START_INTERVAL_MS;
+        uint8_t c = XMODEM_CRC;
+
+        eos_hal_uart_send(&c, 1);
+        do {
+            rc = eos_hal_uart_recv(first, 1, interval);
+        } while (rc == EOS_OK && *first != XMODEM_SOH && *first != YMODEM_STX &&
+                 *first != XMODEM_EOT && *first != XMODEM_CAN);
+        remaining -= interval;
+    }
+    return rc;
+}
+
 static int xmodem_receive(eos_fw_transport_t *tp, eos_fw_update_ctx_t *ctx)
 {
     uint32_t timeout = tp->timeout_ms ? tp->timeout_ms : 60000;
     uint8_t expected_blk = 1;
 
-    /* Request CRC mode */
-    uint8_t c = XMODEM_CRC;
-    eos_hal_uart_send(&c, 1);
+    uint8_t c;
+    bool started = false;
 
     while (1) {
         uint8_t soh;
-        int rc = eos_hal_uart_recv(&soh, 1, timeout);
+        int rc = started ? eos_hal_uart_recv(&soh, 1, timeout)
+                         : request_first_frame(&soh, timeout);
         if (rc != EOS_OK) return rc;
+        started = true;
 
         if (soh == XMODEM_EOT) {
             c = XMODEM_ACK;
@@ -334,7 +371,7 @@ const eos_fw_transport_ops_t *eos_fw_transport_uart_xmodem(void)
  * YMODEM Transport — 1024-byte blocks, filename/size header
  *
  * Protocol:
- *   Receiver sends 'C' to request CRC mode
+ *   Receiver sends 'C' to request CRC mode, repeated until the sender starts
  *   Sender → block 0: [SOH][0][~0]["name\0<decimal size>" …][CRC-H][CRC-L]
  *   Sender → data:    [SOH|STX][blk#][~blk#][128|1024 bytes][CRC-H][CRC-L]
  *   Sender → EOT twice when done
@@ -346,7 +383,6 @@ const eos_fw_transport_ops_t *eos_fw_transport_uart_xmodem(void)
  * the block is attacker-supplied and need not contain a NUL.
  * ================================================================ */
 
-#define YMODEM_STX  0x02
 #define YMODEM_BLOCK_SIZE 1024
 
 /*
@@ -387,9 +423,8 @@ static int ymodem_receive(eos_fw_transport_t *tp, eos_fw_update_ctx_t *ctx)
     uint32_t timeout = tp->timeout_ms ? tp->timeout_ms : 60000;
     uint8_t expected_blk = 0;
 
-    /* Request CRC mode */
-    uint8_t c = XMODEM_CRC;
-    eos_hal_uart_send(&c, 1);
+    uint8_t c;
+    bool started = false;
 
     bool first_block = true;
     uint32_t file_size = 0;
@@ -397,8 +432,10 @@ static int ymodem_receive(eos_fw_transport_t *tp, eos_fw_update_ctx_t *ctx)
 
     while (1) {
         uint8_t soh;
-        int rc = eos_hal_uart_recv(&soh, 1, timeout);
+        int rc = started ? eos_hal_uart_recv(&soh, 1, timeout)
+                         : request_first_frame(&soh, timeout);
         if (rc != EOS_OK) return rc;
+        started = true;
 
         if (soh == XMODEM_EOT) {
             c = XMODEM_ACK;
