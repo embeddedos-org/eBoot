@@ -95,7 +95,21 @@ jobs:
         with:
           version: ${{ env.EOSIM_VERSION }}
       - name: Validate all platforms
-        run: eosim list && eosim doctor
+        # `eosim list` exits 0 with zero platforms, so count them, as
+        # eosim-sanity.yml does.
+        shell: bash
+        run: |
+          eosim doctor
+          python - <<'PY'
+          import pathlib, sys
+          import eosim
+          from eosim.platforms import discover_platforms
+          root = pathlib.Path(eosim.__file__).parent / "platforms"
+          found = discover_platforms(str(root))
+          print(f"discovered {len(found)} platforms under {root}")
+          if not found:
+              sys.exit("::error::no platform configs discovered")
+          PY
       - name: List platforms
         run: eosim list
 
