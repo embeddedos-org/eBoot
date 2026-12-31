@@ -28,6 +28,7 @@
 static uint8_t sim_otp[OTP_SIZE];
 static int otp_read_rc;          /* forced result for reads of any offset */
 static int otp_revoke_read_rc;   /* forced result for the revocation offset */
+static int otp_key1_read_rc;     /* forced result for key slot 1 */
 static int otp_write_rc;
 static int otp_write_calls;
 
@@ -35,6 +36,8 @@ static int sim_otp_read(uint32_t offset, void *buf, size_t len)
 {
     if (offset == OTP_REVOKE && otp_revoke_read_rc != EOS_OK)
         return otp_revoke_read_rc;
+    if (offset == OTP_KEY1 && otp_key1_read_rc != EOS_OK)
+        return otp_key1_read_rc;
     if (otp_read_rc != EOS_OK)
         return otp_read_rc;
     if ((uint64_t)offset + len > OTP_SIZE)
@@ -71,6 +74,7 @@ static void otp_reset(void)
     sim_otp[OTP_REVOKE] = 0xFF;
     otp_read_rc = EOS_OK;
     otp_revoke_read_rc = EOS_OK;
+    otp_key1_read_rc = EOS_OK;
     otp_write_rc = EOS_OK;
     otp_write_calls = 0;
     eos_hal_init(&sim_board);
@@ -335,6 +339,91 @@ TEST(test_revoke_reports_a_failed_persist)
     otp_detach();
 }
 
+/* A key is found by the SHA-256 of its bytes, in the slot that holds it, and
+ * a revoked key is not found at all. */
+TEST(test_find_by_hash_skips_a_revoked_slot)
+{
+    uint8_t hash0[EOS_SHA256_DIGEST_SIZE], hash1[EOS_SHA256_DIGEST_SIZE];
+    uint32_t slot = 99;
+    eos_keystore_t ks;
+
+    otp_reset();
+    eos_crypto_hash(sim_otp + OTP_KEY0, 32, hash0);
+    eos_crypto_hash(sim_otp + OTP_KEY1, 32, hash1);
+    ASSERT(eos_keystore_init(&ks) == EOS_OK);
+
+    ASSERT(eos_keystore_find_by_hash(&ks, hash0, &slot) == EOS_OK);
+    ASSERT(slot == 0);
+    ASSERT(eos_keystore_find_by_hash(&ks, hash1, &slot) == EOS_OK);
+    ASSERT(slot == 1);
+
+    ASSERT(eos_keystore_revoke_slot(&ks, 0) == EOS_OK);
+    slot = 99;
+    ASSERT(eos_keystore_find_by_hash(&ks, hash0, &slot) == EOS_ERR_NOT_FOUND);
+    ASSERT(slot == 99);
+    ASSERT(eos_keystore_find_by_hash(&ks, hash1, &slot) == EOS_OK);
+
+    ASSERT(eos_keystore_find_by_hash(NULL, hash0, &slot) == EOS_ERR_INVALID);
+    ASSERT(eos_keystore_find_by_hash(&ks, NULL, &slot) == EOS_ERR_INVALID);
+    ASSERT(eos_keystore_find_by_hash(&ks, hash0, NULL) == EOS_ERR_INVALID);
+
+    otp_detach();
+}
+
+static int floor_of_five(uint32_t *value)
+{
+    *value = 5;
+    return EOS_OK;
+}
+
+TEST(test_check_security_version_refuses_below_the_device_floor)
+{
+    static const eos_board_ops_t floor_board = { .monotonic_read = floor_of_five };
+    eos_keystore_t ks;
+
+    eos_hal_init(&floor_board);
+    ASSERT(eos_keystore_init(&ks) == EOS_OK);
+    ASSERT(eos_keystore_check_security_version(&ks, 4) == EOS_ERR_ANTI_ROLLBACK);
+    ASSERT(eos_keystore_check_security_version(&ks, 5) == EOS_OK);
+    ASSERT(eos_keystore_check_security_version(&ks, 6) == EOS_OK);
+    ASSERT(eos_keystore_check_security_version(NULL, 6) == EOS_ERR_INVALID);
+
+    otp_detach();
+}
+
+/* Slot 0 reads, slot 1 does not: the provisioned keys are not fully known. */
+TEST(test_unreadable_second_key_slot_fails_init)
+{
+    eos_keystore_t ks;
+
+    otp_reset();
+    otp_key1_read_rc = EOS_ERR_FLASH;
+    ASSERT(eos_keystore_init(&ks) == EOS_ERR_KEY);
+
+    otp_detach();
+}
+
+/* The revoke byte is read, cleared by one bit and written back. If the read
+ * fails there is nothing sound to write, so nothing is written, the error is
+ * returned, and the slot is still revoked for this boot. */
+TEST(test_revoke_with_an_unreadable_revoke_byte_writes_nothing)
+{
+    uint32_t count = 99;
+    eos_keystore_t ks;
+
+    otp_reset();
+    ASSERT(eos_keystore_init(&ks) == EOS_OK);
+    otp_revoke_read_rc = EOS_ERR_FLASH;
+
+    ASSERT(eos_keystore_revoke_slot(&ks, 1) == EOS_ERR_FLASH);
+    ASSERT(otp_write_calls == 0);
+    ASSERT(sim_otp[OTP_REVOKE] == 0xFF);
+    ASSERT(eos_keystore_key_count(&ks, &count) == EOS_OK);
+    ASSERT(count == 1);
+
+    otp_detach();
+}
+
 /* The compiled-in anchor claims, in a #warning and in comments, to be the
  * RFC 8032 section 7.1 TEST 1 public key. That claim is what makes it
  * usable for development at all: the matching secret is printed in the RFC,
@@ -404,6 +493,10 @@ int main(void)
     run_test_failed_otp_read_does_not_fall_back_to_the_compiled_key();
     run_test_revocation_is_persisted_without_clobbering_other_slots();
     run_test_revoke_reports_a_failed_persist();
+    run_test_find_by_hash_skips_a_revoked_slot();
+    run_test_check_security_version_refuses_below_the_device_floor();
+    run_test_unreadable_second_key_slot_fails_init();
+    run_test_revoke_with_an_unreadable_revoke_byte_writes_nothing();
     run_test_compiled_in_anchor_verifies_its_own_rfc_vector();
 
     printf("\n%d/%d tests passed\n", tests_passed, tests_run);
