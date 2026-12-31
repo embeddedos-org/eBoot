@@ -9,12 +9,6 @@ export default function App() {
         <Text style={styles.subtitle}>Production Ready v3.0.1</Text>
       </View>
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>📡 GPS Location Tracking</Text>
-        <Text style={styles.cardText}>
-          Location-aware updates are active. Automatically selecting nearest CDN and matching regulatory domain.
-        </Text>
-      </View>
-      <View style={styles.card}>
         <Text style={styles.cardTitle}>🔌 Bluetooth BLE Console</Text>
         <Text style={styles.cardText}>
           Connect directly to eBoot OTA interfaces to monitor device boot sequence and upload signed firmware.
