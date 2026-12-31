@@ -1538,8 +1538,9 @@ value for `EBLDR_PRODUCTION_KEY`.
    0x080E0000. Both carry CRC32 protection. On load, if primary is
    corrupt the backup is used.
 
-3. **Slot A and Slot B are identical in size** — this simplifies the
-   swap/upgrade logic and allows either slot to be active.
+3. **Slot A and Slot B are identical in size** — an image that fits
+   one fits the other, so either slot can be active. eBoot does not swap
+   slots.
 
 4. **Recovery image is optional but recommended** — on flash-constrained
    devices, Slot B can double as recovery storage.
@@ -1585,15 +1586,20 @@ To port to a different MCU, create a new `boards/<mcu>/` directory and:
 Example for nRF52840 (1MB Flash, 256KB RAM):
 
 ```
-Stage-0:     0x00000000 - 0x00003FFF  (16K)
-Stage-1:     0x00004000 - 0x0000FFFF  (48K)
-Slot A:      0x00010000 - 0x0007FFFF  (448K)
-Slot B:      0x00080000 - 0x000EFFFF  (448K)
-Boot Ctrl:   0x000F0000 - 0x000F1FFF  (8K)
-Boot Backup: 0x000F2000 - 0x000F3FFF  (8K)
-Boot Log:    0x000F4000 - 0x000F5FFF  (8K)
-Reserved:    0x000F6000 - 0x000FFFFF  (40K)
+Bootloader:  0x00000000 - 0x00025FFF  (152K)
+Slot A:      0x00026000 - 0x0007FFFF  (360K)
+Slot B:      0x00080000 - 0x000D9FFF  (360K)
+Unused:      0x000DA000 - 0x000DFFFF  (24K)
+Recovery:    0x000E0000 - 0x000EFFFF  (64K)
+Unused:      0x000F0000 - 0x000FCFFF  (52K)
+Boot Log:    0x000FD000 - 0x000FDFFF  (4K)
+Boot Backup: 0x000FE000 - 0x000FEFFF  (4K)
+Boot Ctrl:   0x000FF000 - 0x000FFFFF  (4K)
 ```
+
+These are the addresses in `boards/nrf52/board_nrf52.h`. The port has no
+linker scripts, so it does not divide the bootloader area between stage-0
+and stage-1.
 
 # === docs/installation_usage.md ===
 
