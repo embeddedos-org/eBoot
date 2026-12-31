@@ -31,7 +31,26 @@ static void test_init_rejects_wrapped_range(void)
 
     CHECK(eos_ecc_init(NULL, 0, 4096) == -1);
     CHECK(eos_ecc_init(&ctx, UINT32_MAX - 0xFFu, 0x100u) == -1);
-    CHECK(eos_ecc_init(&ctx, UINT32_MAX - 0xFFu, 0xFFu) == 0);
+    CHECK(eos_ecc_init(&ctx, UINT32_MAX - 0xFFu, 0xFCu) == 0);
+}
+
+static void test_init_rejects_unaligned_range(void)
+{
+    eos_ecc_ctx_t ctx;
+
+    CHECK(eos_ecc_init(&ctx, 0x1001u, 0x1000u) == -1);
+    CHECK(eos_ecc_init(&ctx, 0x1000u, 0x1001u) == -1);
+    CHECK(eos_ecc_init(&ctx, 0x1002u, 0x0FFEu) == -1);
+    CHECK(eos_ecc_init(&ctx, 0x1000u, 0x1004u) == 0);
+}
+
+static void test_check_rejects_unaligned_word_reads(void)
+{
+    eos_ecc_ctx_t ctx = { .base_addr = 0x1000u, .size_bytes = 0x1000u };
+
+    CHECK(eos_ecc_check_region(&ctx, 0x1001u, 3) == 0);   /* no whole word */
+    if (failures == 0)   /* unfixed code would read the synthetic address */
+        CHECK(eos_ecc_check_region(&ctx, 0x1001u, 4) == -1);
 }
 
 static void test_check_rejects_wrapped_request(void)
@@ -60,6 +79,8 @@ static void test_check_preserves_boundary_semantics(void)
 int main(void)
 {
     test_init_rejects_wrapped_range();
+    test_init_rejects_unaligned_range();
+    test_check_rejects_unaligned_word_reads();
     test_check_rejects_wrapped_request();
     test_check_preserves_boundary_semantics();
 

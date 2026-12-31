@@ -15,6 +15,9 @@ int eos_ecc_init(eos_ecc_ctx_t *ctx, uint32_t base, uint32_t size)
 {
     if (!ctx) return -1;
     if (size > UINT32_MAX - base) return -1;
+    /* The scrub reads 32-bit words: an unaligned base faults on Cortex-M0,
+     * and a size that is not whole words leaves a tail unread. */
+    if ((base | size) & 3u) return -1;
     memset(ctx, 0, sizeof(*ctx));
     ctx->base_addr = base;
     ctx->size_bytes = size;
@@ -49,6 +52,7 @@ int eos_ecc_check_region(const eos_ecc_ctx_t *ctx, uint32_t addr, uint32_t len)
 
     uint32_t offset = addr - ctx->base_addr;
     if (offset > ctx->size_bytes || len > ctx->size_bytes - offset) return -1;
+    if (len >= 4 && (addr & 3u)) return -1;
 
     const volatile uint32_t *const p = (const volatile uint32_t *)(uintptr_t)addr;
     uint32_t words = len / 4;
