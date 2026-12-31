@@ -38,7 +38,10 @@ typedef struct {
  * @brief Initialize decryption context with key from OTP and IV from image.
  * @param ctx  Decryption context (caller-allocated).
  * @param iv   Initialization vector from the image header/TLV.
- * @return EOS_OK on success, EOS_ERR_NOT_SUPPORTED if no HW crypto.
+ * @return EOS_OK on success;
+ *         EOS_ERR_INVALID if ctx or iv is NULL;
+ *         EOS_ERR_NOT_SUPPORTED if the board has no OTP to read the key from;
+ *         EOS_ERR_KEY if the OTP read fails or the key is not provisioned.
  */
 int eos_fw_decrypt_init(eos_fw_decrypt_ctx_t *ctx, const uint8_t *iv);
 

@@ -239,7 +239,11 @@ TEST(test_init_rejects_bad_arguments_and_unprovisioned_keys)
     /* An OTP that cannot be read is not a reason to decrypt with garbage. */
     memcpy(otp_key, vec_key, sizeof(otp_key));
     otp_rc = EOS_ERR_FLASH;
-    ASSERT(eos_fw_decrypt_init(&ctx, vec_iv) != EOS_OK);
+    ASSERT(eos_fw_decrypt_init(&ctx, vec_iv) == EOS_ERR_KEY);
+
+    /* A board without OTP is a different answer from a board whose OTP fails. */
+    otp_rc = EOS_ERR_NOT_SUPPORTED;
+    ASSERT(eos_fw_decrypt_init(&ctx, vec_iv) == EOS_ERR_NOT_SUPPORTED);
     otp_rc = EOS_OK;
 }
 

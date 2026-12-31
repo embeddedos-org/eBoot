@@ -86,7 +86,9 @@ int eos_fw_decrypt_init(eos_fw_decrypt_ctx_t *ctx, const uint8_t *iv)
     int rc = eos_hal_otp_read(OTP_FW_KEY_OFFSET, ctx->key, EOS_AES_KEY_SIZE);
     if (rc != EOS_OK) {
         secure_zero(ctx, sizeof(*ctx));
-        return EOS_ERR_NOT_SUPPORTED;
+        /* Only a board without OTP is "not supported". A fault on a board
+         * that has it means the key could not be obtained. */
+        return rc == EOS_ERR_NOT_SUPPORTED ? EOS_ERR_NOT_SUPPORTED : EOS_ERR_KEY;
     }
 
     /* Check key is neither all zeros nor all 0xFF (not provisioned):
