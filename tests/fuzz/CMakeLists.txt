@@ -24,6 +24,14 @@ if(EBLDR_BUILD_FUZZ)
         LINK_FLAGS "${FUZZ_FLAGS}"
     )
 
+    # --- fuzz_image_tlv ---
+    add_executable(fuzz_image_tlv fuzz_image_tlv.c)
+    target_link_libraries(fuzz_image_tlv PRIVATE eboot_core)
+    set_target_properties(fuzz_image_tlv PROPERTIES
+        COMPILE_FLAGS "${FUZZ_FLAGS}"
+        LINK_FLAGS "${FUZZ_FLAGS}"
+    )
+
     # --- fuzz_recovery_protocol ---
     add_executable(fuzz_recovery_protocol fuzz_recovery_protocol.c)
     target_link_libraries(fuzz_recovery_protocol PRIVATE eboot_core)
@@ -64,5 +72,5 @@ if(EBLDR_BUILD_FUZZ)
         LINK_FLAGS "${FUZZ_FLAGS}"
     )
 
-    message(STATUS "  Fuzz targets: fuzz_image_verify, fuzz_recovery_protocol, fuzz_fw_update, fuzz_crypto, fuzz_bootctl, fuzz_fdt")
+    message(STATUS "  Fuzz targets: fuzz_image_verify, fuzz_image_tlv, fuzz_recovery_protocol, fuzz_fw_update, fuzz_crypto, fuzz_bootctl, fuzz_fdt")
 endif()
