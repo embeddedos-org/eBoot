@@ -1,38 +1,45 @@
-# Quality Management System (QMS) — eboot
-## Aligned with ISO 9001:2015
+# Quality practices — eboot
+
+This page describes how the project works today. It uses headings from
+ISO 9001:2015, but conformity was not assessed and no certification is claimed.
+"Planned" means the practice is wanted and not in place.
 
 ### Document Control
-- All documents version-controlled in Git
-- Semantic versioning (v0.1.0)
-- Tagged releases with changelog
+- Documents are kept in Git, next to the code
+- `CHANGELOG.md` follows Keep a Changelog and Semantic Versioning
+- The current version is in `CMakeLists.txt`
 
 ### Change Management
-- All changes via Git commits with DCO sign-off
-- PR review required (GitHub branch protection)
-- CI must pass before merge
+- Changes come as pull requests that close an issue; a check looks for the link
+- CI runs on each pull request (`.github/workflows/`)
+- Planned: branch protection that requires review and passing checks. `master`
+  had none on 2026-12-28
+- Planned: DCO sign-off. Few commits carry one, and nothing checks it
 
 ### Configuration Management
-- Single source of truth: GitHub repository
-- Build configuration: CMakeLists.txt + build.yaml
-- Target configuration: ebuild sdk --target <hw>
+- Single source of truth: the GitHub repository
+- Build configuration: `CMakeLists.txt` and `build.yaml`
+- Target selection: `-DEBLDR_BOARD=<board>`
 
 ### Quality Planning
-- ISO/IEC 25000 quality model applied
-- Quality metrics tracked in CI
-- Test coverage goals: >70% per module
+- The ISO/IEC 25000 characteristics are mapped, not assessed:
+  [ISO_25000_SQuaRE.md](../compliance/ISO_25000_SQuaRE.md)
+- `.coveragerc` and `codecov.yml` set a 100% target. `ci.yml` does not enforce it
 
 ### Verification & Validation
-- Unit tests: 73+ across 14 suites
-- Integration: QEMU boot on 11 board types
-- Cross-compilation: 3 architectures (ARM, ARM64, RISC-V)
-- Platform: Linux, macOS, Windows
+- Unit tests: the C suites in `tests/CMakeLists.txt` and the Python tests in
+  `tests/`
+- Integration: no CI job boots eBoot in an emulator or on hardware
+- Cross-compilation: `stm32f4` on each pull request. The nightly and weekly
+  workflows build the core libraries for ARM, AArch64 and RISC-V
+- Platforms: Linux on each pull request; Windows and macOS in the nightly and
+  weekly workflows
 
 ### Corrective & Preventive Action
-- Bug tracking via GitHub Issues
-- Root cause analysis for failures
-- Regression tests added for each fix
+- Bugs are tracked in GitHub Issues
+- `CONTRIBUTING.md` asks for tests with new features
+- Vulnerabilities are reported privately, as `SECURITY.md` describes
 
 ### Management Review
-- Release review before each version tag
-- Gated release: all repos must pass CI before release
-- Compliance status reviewed quarterly
+- Planned: a release review before each version tag
+- Planned: a regular review of `docs/compliance/`
