@@ -355,8 +355,8 @@ UART recovery (`core/recovery.c`, 9-command protocol) runs from stage-0
 construction. To repair a corrupted stage-1 through recovery:
 
 1. The operator opens an **authenticated** recovery session. `WRITE`,
-   `ERASE`, `VERIFY`, and `BOOT` already require HMAC-SHA256
-   challenge-response authentication, with a 5-failure lockout
+   `ERASE`, `VERIFY`, and `BOOT` already require challenge-response
+   authentication (`SHA-256(challenge || secret)`), with a 5-failure lockout
    (`RCVR_MAX_AUTH_FAILS`). An unauthenticated UART session must never be
    able to trigger a bootloader rewrite — that would hand the entry point to
    anyone with a serial cable.

@@ -11,7 +11,8 @@
  * for image upload, verification, and device diagnostics.
  *
  * Phase 2: Destructive commands (erase, write, factory reset) require
- * authentication via challenge-response (HMAC-SHA256).
+ * authentication via challenge-response. The response is
+ * SHA-256(challenge || shared_secret), not an HMAC.
  */
 
 #include "eos_bootctl.h"
@@ -160,7 +161,7 @@ static int recovery_handle_auth(void)
     }
 
     if (auth_state == RCVR_AUTH_CHALLENGE_SENT) {
-        /* Receive HMAC-SHA256 response from client */
+        /* Receive the client's response, a SHA-256 digest */
         uint8_t client_response[EOS_SHA256_DIGEST_SIZE];
         int rc = eos_hal_uart_recv(client_response, EOS_SHA256_DIGEST_SIZE,
                                     RCVR_TIMEOUT_MS);
@@ -169,8 +170,7 @@ static int recovery_handle_auth(void)
             return recovery_send_nack();
         }
 
-        /* Compute expected HMAC-SHA256(challenge, shared_secret)
-         * For simplicity, use SHA-256(challenge || shared_secret) */
+        /* Compute the expected SHA-256(challenge || shared_secret) */
         uint8_t expected[EOS_SHA256_DIGEST_SIZE];
         eos_sha256_ctx_t ctx;
         eos_sha256_init(&ctx);
