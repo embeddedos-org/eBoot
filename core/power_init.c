@@ -52,11 +52,13 @@ int eos_power_system_reset(void)
 {
     /* Platform-specific system reset.
      * ARM: write to AIRCR register
-     * RISC-V: write to mstatus
-     * x86: triple fault or reset port */
+     * others: the board's system_reset op */
 #if defined(__ARM_ARCH) && (__ARM_ARCH <= 7) && !defined(__aarch64__)
     *((volatile uint32_t *)0xE000ED0C) = 0x05FA0004;
 #endif
+    const eos_board_ops_t *ops = eos_hal_get_ops();
+    if (ops && ops->system_reset)
+        ops->system_reset();
     while (1) {} /* Should not reach here */
     return -1;
 }

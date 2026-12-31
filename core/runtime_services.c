@@ -7,6 +7,7 @@
  * @brief Runtime services — get/set variables, reset, time
  */
 
+#include "eos_hal.h"
 #include "eos_runtime_svc.h"
 #include <string.h>
 
@@ -93,12 +94,18 @@ int eos_rtsvc_delete_variable(const char *name)
 
 void eos_rtsvc_reset_system(eos_reset_type_t type)
 {
-    (void)type;
-    /* Platform-specific: trigger system reset via NVIC or watchdog */
+    if (type == EOS_RESET_HALT) {
+        while (1) { /* halted; an armed watchdog still resets the device */ }
+    }
+
+    /* Platform-specific: trigger system reset via NVIC or the board op */
 #if defined(__ARM_ARCH) && (__ARM_ARCH <= 7) && !defined(__aarch64__)
     /* NVIC_SystemReset() */
     *((volatile uint32_t *)0xE000ED0C) = 0x05FA0004;
 #endif
+    const eos_board_ops_t *ops = eos_hal_get_ops();
+    if (ops && ops->system_reset)
+        ops->system_reset();
     while (1) { /* wait for reset */ }
 }
 
