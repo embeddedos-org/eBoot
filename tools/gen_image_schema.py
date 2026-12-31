@@ -28,6 +28,7 @@ tests/unit/test_image_schema.py, which fails CI on any drift.
 
 import argparse
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -140,12 +141,14 @@ def _probe_source():
 
 def _run_probe(cc):
     """Compile the probe against the real header and return its KEY=VALUE map."""
+    # Not POSIX rules on Windows, where they would eat the backslashes of a path.
+    command = shlex.split(cc, posix=os.name != "nt")
     with tempfile.TemporaryDirectory(prefix="gen_image_schema-") as tmp:
         src = Path(tmp) / "probe.c"
         exe = Path(tmp) / "probe"
         src.write_text(_probe_source(), encoding="utf-8")
         build = subprocess.run(
-            [cc, "-I", str(REPO_ROOT / "include"), str(src), "-o", str(exe)],
+            [*command, "-I", str(REPO_ROOT / "include"), str(src), "-o", str(exe)],
             capture_output=True, text=True)
         if build.returncode != 0:
             raise RuntimeError(
@@ -302,11 +305,17 @@ def main(argv=None):
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT,
                         help="where to write the schema (default: %(default)s)")
     parser.add_argument("--cc", default=os.environ.get("CC", "cc"),
-                        help="C compiler for the probe (default: $CC or cc)")
+                        help="C compiler for the probe, with any arguments "
+                             "(default: $CC or cc)")
     args = parser.parse_args(argv)
     if not HEADER.is_file():
         raise SystemExit("header not found: %s" % HEADER)
-    schema = render(_run_probe(args.cc))
+    if not args.cc.strip():
+        parser.error("the C compiler (--cc or $CC) is empty")
+    try:
+        schema = render(_run_probe(args.cc))
+    except (OSError, RuntimeError) as e:
+        raise SystemExit("error: %s" % e)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(schema, encoding="utf-8")
     print("wrote %s (%d bytes)" % (args.out, len(schema)))
