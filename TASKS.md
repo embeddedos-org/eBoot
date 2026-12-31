@@ -9,45 +9,7 @@ Status is one of: `todo`, `in-progress`, `blocked`, `review`, `done`.
 
 ## Active
 
-| ID | Task | Owner | Mode | Status | Depends on |
-|----|------|-------|------|--------|------------|
-| T-007 | Use the recovery write range helper in the UART WRITE handler | backend | Maintenance | review | none |
-
-### T-007 - Use the recovery write range helper in the UART WRITE handler
-
-Owner: backend
-Mode: Maintenance
-Status: review
-Depends on: none
-
-Goal
-: UART recovery WRITE packets are validated through one shared bounds helper before flash writes, so out-of-slot, zero-length, zero-base and address-wrap writes are rejected consistently.
-
-Acceptance criteria
-: - `recovery_handle_write()` calls `eos_recovery_write_in_range()` before sending the ready ACK or writing to flash.
-  - The duplicate `slot_size` declaration in `core/recovery.c` is removed.
-  - A WRITE packet with `offset == slot_size` and nonzero `len` is NACKed and does not write flash.
-  - A WRITE packet where `base + offset` would overflow `uint32_t` is rejected by `eos_recovery_write_in_range()`.
-  - A normal in-range WRITE packet is still ACKed and written.
-
-Files in scope
-: `core/recovery.c`, `tests/unit/test_recovery.c`, `TASKS.md`
-
-Out of scope
-: Recovery authentication protocol changes, packet format changes, image verification policy changes, board HAL changes.
-
-Risks
-: Recovery upload could reject valid writes if the helper semantics differ from the current handler; the existing in-range write test should reveal this.
-
-Verification
-: | Check | Command | Result |
-  |-------|---------|--------|
-  | Static check - duplicate slot size | `rg "uint32_t slot_size = eos_hal_slot_size" core\recovery.c` | `PASS` - one declaration remains |
-  | Static check - helper use | `rg "eos_recovery_write_in_range" core\recovery.c tests\unit\test_recovery.c` | `PASS` - helper is defined, called by `recovery_handle_write()`, and covered by tests |
-  | Whitespace | `git diff --check` | `PASS` - exit 0; only CRLF normalization warnings |
-  | Build | `cmake -B build -DEBLDR_BUILD_TESTS=ON` | `UNKNOWN` - `cmake` is not installed in this environment |
-  | Unit test | `ctest --test-dir build --output-on-failure -R test_recovery` | `UNKNOWN` - `ctest` is not installed in this environment |
-  | Python unit tests | `pytest tests\unit\test_uart_recovery.py tests\unit\test_sign_image.py` | `UNKNOWN` - `pytest` is not installed in this environment |
+None.
 
 ## Completed
 
@@ -60,6 +22,7 @@ Verification
 | T-005 | Fix a mismatched `extern` that no compiler could see | backend | reviewer | `core/secure_boot.c` declared `eos_ed25519_verify(msg, msg_len, sig, pubkey)` while the definition is `(signature, public_key, message, msg_len)` — a caller would have passed a `size_t` length where a key pointer was expected. Both ad-hoc `extern`s removed; the single prototype now lives in `include/eos_crypto_boot.h`. |
 | T-006 | Build the two source files that were never compiled | backend | reviewer | `core/secure_boot.c` and `core/fdt_loader.c` were absent from `CMakeLists.txt`. `secure_boot.c` also called `eos_sha256()`, which was defined nowhere in the tree, so it could not have linked. Added the one-shot `eos_sha256()` to `core/crypto_boot.c` and both files to the build; clean under `-Wall -Wextra`. |
 | T-007 | Make ECC region bounds checks overflow-safe | security | independent reviewer | Focused CTest: **1/1 passed**; the same test suite reports both overflow assertions failing against the old implementation. Full Release C suite: **19/19 passed**. Boundary tests cover wrapped initialization, wrapped requests, the exclusive end, and ordinary out-of-range requests. |
+| T-008 | Use the recovery write range helper in the UART WRITE handler | backend | not recorded | Merged in #64 (`ac97e40`). `recovery_handle_write()` calls `eos_recovery_write_in_range()` before the ready ACK and before the flash write, and declares `slot_size` once. `test_recovery` covers a WRITE at `offset == slot_size` (NACK), a normal WRITE (ACK, written), and the helper's zero-base, zero-length and `uint32_t` overflow cases; it was run on 2026-12-28 at `42bd69d` and passed. This task was first filed as a second T-007. |
 
 ---
 
