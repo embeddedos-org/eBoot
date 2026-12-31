@@ -24,6 +24,8 @@
 #define SCI_BASE        R5_SCI_BASE
 #define SCI_GCR0        (*(volatile uint32_t *)(SCI_BASE + 0x00))
 #define SCI_GCR1        (*(volatile uint32_t *)(SCI_BASE + 0x04))
+#define SCI_FORMAT      (*(volatile uint32_t *)(SCI_BASE + 0x28))
+#define SCI_PIO0        (*(volatile uint32_t *)(SCI_BASE + 0x3C))
 #define SCI_BRS         (*(volatile uint32_t *)(SCI_BASE + 0x2C))
 #define SCI_FLR         (*(volatile uint32_t *)(SCI_BASE + 0x1C))
 #define SCI_TD          (*(volatile uint32_t *)(SCI_BASE + 0x38))
@@ -121,9 +123,13 @@ static int r5_uart_init(uint32_t baud)
     SCI_GCR0 = 1;          /* Release from reset */
     SCI_GCR1 = (1 << 25)   /* TXENA */
              | (1 << 24)   /* RXENA */
-             | (1 << 7)    /* TIMING_MODE (async) */
-             | (1 << 5);   /* CLOCK (internal) */
-    SCI_BRS = (R5_CPU_HZ / (16 * baud)) - 1;
+             | (1 << 5)    /* CLOCK (internal) */
+             | (1 << 1);   /* TIMING_MODE (async) */
+    SCI_BRS = (R5_VCLK_HZ / (16 * baud)) - 1;
+    SCI_FORMAT = 8 - 1;    /* CHAR: 8 data bits */
+    SCI_PIO0 = (1 << 2)    /* TX pin in SCI mode */
+             | (1 << 1);   /* RX pin in SCI mode */
+    SCI_GCR1 |= (1 << 7);  /* SWnRST: start, now that it is configured */
     return EOS_OK;
 }
 

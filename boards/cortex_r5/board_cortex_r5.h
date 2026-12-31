@@ -74,6 +74,7 @@
 /* Board identification */
 #define R5_BOARD_ID               0xCE05  /* Cortex-R5 */
 #define R5_CPU_HZ                 300000000  /* 300 MHz */
+#define R5_VCLK_HZ                75000000   /* Peripheral clock at that speed: SCI baud rate */
 
 /* Platform enum (from eos_hal.h) */
 #define R5_PLATFORM               EOS_PLATFORM_ARM_R5F

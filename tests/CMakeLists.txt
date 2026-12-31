@@ -356,6 +356,16 @@ target_link_libraries(eboot_test_stm32f4_otp_counter PRIVATE eboot_core)
 add_test(NAME test_stm32f4_otp_counter COMMAND eboot_test_stm32f4_otp_counter)
 list(APPEND EBLDR_UNIT_TESTS test_stm32f4_otp_counter)
 
+# --- test_cortex_r5_uart_init: the SCI is set up for asynchronous 8N1 ---
+# The test #includes board_cortex_r5.c with the SCI base pointed at a RAM array.
+add_executable(eboot_test_cortex_r5_uart_init unit/test_cortex_r5_uart_init.c)
+target_include_directories(eboot_test_cortex_r5_uart_init PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../boards/cortex_r5
+)
+target_link_libraries(eboot_test_cortex_r5_uart_init PRIVATE eboot_core)
+add_test(NAME test_cortex_r5_uart_init COMMAND eboot_test_cortex_r5_uart_init)
+list(APPEND EBLDR_UNIT_TESTS test_cortex_r5_uart_init)
+
 # --- test_x86_flash_range: the x86 flash bounds check and its memory map ---
 # The test #includes boards/x86/board_x86.c: x86_flash_in_range() is
 # file-static, and the accept side of the predicate -- where #196 lived -- is
