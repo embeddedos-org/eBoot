@@ -92,6 +92,12 @@ target_link_libraries(eboot_test_crc32_buf PRIVATE eboot_core)
 add_test(NAME test_crc32_buf COMMAND eboot_test_crc32_buf)
 list(APPEND EBLDR_UNIT_TESTS test_crc32_buf)
 
+# --- test_mpu_board_map: The default MPU flash region applies only where flash is ---
+add_executable(eboot_test_mpu_board_map unit/test_mpu_board_map.c)
+target_link_libraries(eboot_test_mpu_board_map PRIVATE eboot_core)
+add_test(NAME test_mpu_board_map COMMAND eboot_test_mpu_board_map)
+list(APPEND EBLDR_UNIT_TESTS test_mpu_board_map)
+
 # --- test_runtime_svc: Runtime variable store ---
 add_executable(eboot_test_runtime_svc unit/test_runtime_svc.c)
 target_link_libraries(eboot_test_runtime_svc PRIVATE eboot_core)

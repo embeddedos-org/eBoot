@@ -8,6 +8,7 @@
  */
 
 #include "eos_mpu_boot.h"
+#include "eos_hal.h"
 #include <string.h>
 #ifdef EBOOT_ENABLE_PRINTF
 #include <stdio.h>
@@ -52,6 +53,13 @@ int eos_mpu_set_default(eos_mpu_ctx_t *ctx)
     eos_mpu_add_region(ctx, 0x40000000, 0x20000000, EOS_MPU_FULL_RW, false, false);
     /* System — privileged only */
     eos_mpu_add_region(ctx, 0xE0000000, 0x10000, EOS_MPU_PRIV_RW, false, false);
+
+    /* The flash region above is at the STM32 address. On a board whose flash
+     * is elsewhere it would cover something else -- on cortex_r5 it is the
+     * RAM, which must not become read-only -- so leave it out there. */
+    const eos_board_ops_t *ops = eos_hal_get_ops();
+    if (ops && ops->flash_base != ctx->regions[0].base_addr)
+        ctx->regions[0].enabled = false;
 
     return 0;
 }
