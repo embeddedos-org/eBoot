@@ -18,6 +18,10 @@
 int eos_fw_update_begin(eos_fw_update_ctx_t *ctx, eos_slot_t slot)
 {
     if (!ctx) return EOS_ERR_INVALID;
+
+    /* A refused begin must not leave a session of an earlier begin writable. */
+    ctx->state = EOS_FW_STATE_ERROR;
+    ctx->last_error = EOS_ERR_INVALID;
     if (slot != EOS_SLOT_A && slot != EOS_SLOT_B) return EOS_ERR_INVALID;
 
     /* Never erase the slot the device is running from. The boot control
@@ -28,7 +32,10 @@ int eos_fw_update_begin(eos_fw_update_ctx_t *ctx, eos_slot_t slot)
      * could destroy the running image, so the update is refused. */
     eos_bootctl_t bctl;
     int load_rc = eos_bootctl_load(&bctl);
-    if (load_rc != EOS_OK && load_rc != EOS_ERR_CRC) return load_rc;
+    if (load_rc != EOS_OK && load_rc != EOS_ERR_CRC) {
+        ctx->last_error = load_rc;
+        return load_rc;
+    }
     if ((eos_slot_t)bctl.active_slot == slot) return EOS_ERR_INVALID;
 
     memset(ctx, 0, sizeof(*ctx));
