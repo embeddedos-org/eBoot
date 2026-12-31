@@ -111,10 +111,12 @@ When the payload's entry point starts executing, stage-1 guarantees:
 
 - **Interrupts are masked** (`eos_hal_disable_interrupts()`) and peripheral
   interrupt sources are disabled as part of de-initialisation — but
-  pending IRQ bits are **not** cleared. On Cortex-M the mask is `CPSID i`
-  and the disable is the NVIC clear-enable registers; on RISC-V the mask
-  clears the machine-interrupt enable in `mstatus`. A pending interrupt
-  can therefore fire as soon as the payload re-enables interrupts.
+  pending IRQ bits are **not** cleared by every port. On Cortex-M the mask
+  is `CPSID i` and the disable is the NVIC clear-enable registers; on RISC-V
+  the mask clears the machine-interrupt enable in `mstatus`. The `stm32f4`
+  port also clears the NVIC pending bits and a pending SysTick. On the other
+  ports a pending interrupt can fire as soon as the payload re-enables
+  interrupts.
 - **Peripherals are de-initialised** (`eos_hal_deinit_peripherals()`). The
   payload must not assume any peripheral state left by the bootloader.
 - **The HAL jump transfers control to the entry address**

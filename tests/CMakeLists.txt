@@ -506,6 +506,21 @@ target_link_libraries(eboot_test_stm32f4_keystore_revoke PRIVATE eboot_core)
 add_test(NAME test_stm32f4_keystore_revoke COMMAND eboot_test_stm32f4_keystore_revoke)
 list(APPEND EBLDR_UNIT_TESTS test_stm32f4_keystore_revoke)
 
+# --- test_stm32f4_deinit: the handoff leaves no interrupt pending ---
+# Same host-redirect harness as the debug-lock test, plus USART2 and the
+# system control space (SysTick, NVIC, SCB).
+add_executable(eboot_test_stm32f4_deinit
+    unit/test_stm32f4_deinit.c
+    ../boards/stm32f4/board_stm32f4.c)
+target_compile_definitions(eboot_test_stm32f4_deinit PRIVATE
+    EBLDR_TEST_OTP_WINDOW EBLDR_TEST_FLASH_REGS EBLDR_TEST_CORE_REGS)
+target_include_directories(eboot_test_stm32f4_deinit PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../boards/stm32f4
+)
+target_link_libraries(eboot_test_stm32f4_deinit PRIVATE eboot_core)
+add_test(NAME test_stm32f4_deinit COMMAND eboot_test_stm32f4_deinit)
+list(APPEND EBLDR_UNIT_TESTS test_stm32f4_deinit)
+
 # --- Valgrind test targets ---
 #
 # The list is derived from the suites registered above, not written out again.

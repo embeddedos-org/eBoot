@@ -82,7 +82,18 @@ extern uint32_t eboot_test_flash_regs[];
 #define IWDG_SR         (*(volatile uint32_t *)(IWDG_BASE + 0x0C))
 
 /* USART2 */
+#ifdef EBLDR_TEST_CORE_REGS
+/* Host unit tests redirect USART2 and the system control space at RAM
+ * arrays: tests/unit/test_stm32f4_deinit.c provides them. Device builds are
+ * unaffected. */
+extern uint32_t eboot_test_usart2_regs[];
+extern uint32_t eboot_test_scs_regs[];
+#define USART2_BASE     ((uintptr_t)eboot_test_usart2_regs)
+#define SCS_BASE        ((uintptr_t)eboot_test_scs_regs)
+#else
 #define USART2_BASE     0x40004400
+#define SCS_BASE        0xE000E000
+#endif
 #define USART2_SR       (*(volatile uint32_t *)(USART2_BASE + 0x00))
 #define USART2_DR       (*(volatile uint32_t *)(USART2_BASE + 0x04))
 #define USART2_BRR      (*(volatile uint32_t *)(USART2_BASE + 0x08))
@@ -96,16 +107,18 @@ extern uint32_t eboot_test_flash_regs[];
 #define GPIO_AFRL(b)    (*(volatile uint32_t *)((b) + 0x20))
 
 /* SCB */
+#define SCB_ICSR        (*(volatile uint32_t *)(SCS_BASE + 0xD04))
 #define SCB_VTOR        (*(volatile uint32_t *)0xE000ED08)
 #define SCB_AIRCR       (*(volatile uint32_t *)0xE000ED0C)
 
 /* SysTick */
-#define SYSTICK_CTRL    (*(volatile uint32_t *)0xE000E010)
+#define SYSTICK_CTRL    (*(volatile uint32_t *)(SCS_BASE + 0x010))
 #define SYSTICK_LOAD    (*(volatile uint32_t *)0xE000E014)
 #define SYSTICK_VAL     (*(volatile uint32_t *)0xE000E018)
 
 /* NVIC */
-#define NVIC_ICER_BASE  0xE000E180
+#define NVIC_ICER_BASE  (SCS_BASE + 0x180)
+#define NVIC_ICPR_BASE  (SCS_BASE + 0x280)
 
 static volatile uint32_t tick_ms = 0;
 
@@ -690,12 +703,15 @@ static void stm32f4_enable_interrupts(void)
 
 static void stm32f4_deinit_peripherals(void)
 {
-    /* Disable SysTick */
+    /* Disable SysTick, then drop a tick that is already pending: the next
+     * image would take it when it enables interrupts. */
     SYSTICK_CTRL = 0;
+    SCB_ICSR = (1 << 25); /* PENDSTCLR */
 
-    /* Disable all NVIC interrupts */
+    /* Disable all NVIC interrupts and clear their pending bits */
     for (int i = 0; i < 8; i++) {
         *(volatile uint32_t *)(uintptr_t)(NVIC_ICER_BASE + i * 4) = 0xFFFFFFFF;
+        *(volatile uint32_t *)(uintptr_t)(NVIC_ICPR_BASE + i * 4) = 0xFFFFFFFF;
     }
 
     /* Disable USART2 */
