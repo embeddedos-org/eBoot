@@ -161,6 +161,12 @@ typedef struct {
                           void *out, size_t len);
 } eos_board_ops_t;
 
+/* Polls of a transmit-ready bit before a board's uart_send() gives up on a byte
+ * and returns EOS_ERR_TIMEOUT. A UART that is not clocked, is held in reset or
+ * is wedged never sets the bit, and must not hang the bootloader. Counted in
+ * polls because tick_ms does not advance on every port. */
+#define EOS_UART_TX_SPINS 1000000u
+
 /* ---------------- Global Board Handle ---------------- */
 
 /**

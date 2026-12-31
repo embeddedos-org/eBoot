@@ -50,7 +50,10 @@ static int imx8m_uart_send(const void *buf, size_t len)
 {
     const uint8_t *p = (const uint8_t *)buf;
     for (size_t i = 0; i < len; i++) {
-        while (!(UART_USR1 & (1 << 13))) {}  /* TRDY */
+        uint32_t spins = EOS_UART_TX_SPINS;
+        while (!(UART_USR1 & (1 << 13))) {  /* TRDY */
+            if (--spins == 0) return EOS_ERR_TIMEOUT;
+        }
         UART_UTXD = p[i];
     }
     return EOS_OK;
