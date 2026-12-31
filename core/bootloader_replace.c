@@ -363,8 +363,12 @@ int eos_bootloader_replace_request(eos_slot_t staging_slot)
     const eos_board_ops_t *ops = eos_hal_get_ops();
     if (!ops)
         return EOS_ERR_GENERIC;
+    /* Stage-0 needs all three protection ops: it lifts the protection,
+     * re-applies it after the copy and reads it back. A board missing one
+     * is refused here, where the caller still sees the answer. */
     if (ops->bootloader_size == 0 || !ops->board_id ||
-        !ops->flash_unprotect_bootloader)
+        !ops->flash_unprotect_bootloader || !ops->flash_protect_bootloader ||
+        !ops->flash_protect_status)
         return EOS_ERR_NOT_SUPPORTED;
 
     uint32_t staging_addr = eos_hal_slot_addr(staging_slot);

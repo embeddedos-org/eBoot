@@ -183,14 +183,17 @@ int eblr_bootloader_replace_execute(const eos_bootctl_t *bctl)
     }
 
     /* Board gates: a board with a region but no protect primitive, no
-     * unprotect primitive, or no board identity reports
+     * unprotect primitive, no way to read the protection back (without it
+     * reapply_protection() fails after the copy, on every boot), or no
+     * board identity reports
      * EOS_ERR_NOT_SUPPORTED and the replacement is refused -- the same
      * fail-closed signal #191 established, never a silent success. */
     const eos_board_ops_t *ops = eos_hal_get_ops();
     if (!ops)
         return EOS_ERR_GENERIC;
     if (ops->bootloader_size == 0 || !ops->board_id ||
-        !ops->flash_unprotect_bootloader || !ops->flash_protect_bootloader) {
+        !ops->flash_unprotect_bootloader || !ops->flash_protect_bootloader ||
+        !ops->flash_protect_status) {
         log_refusal();
         clear_intent(&local);
         return EBLR_REPLACE_PROCEED;
