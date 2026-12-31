@@ -145,8 +145,7 @@ boards:
     flash_address: "0x00000000"
     flash_command: >-
       uuu -b emmc {image}
-    erase_command: >-
-      uuu FB: flash -raw2sparse all zero.img
+    erase_command: ""
     reset_command: ""
     install_hint: "Download UUU from https://github.com/nxp-imx/mfgtools/releases"
     notes: "NXP i.MX 8M — set boot switches to USB download mode. Connect USB-C OTG port."
