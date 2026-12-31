@@ -142,14 +142,31 @@ uint32_t eos_board_config_total_flash(void)
     return total;
 }
 
+static void dump_str(const char *str)
+{
+    eos_hal_uart_send(str, strlen(str));
+}
+
+static void dump_hex32(uint32_t value)
+{
+    char hex[10] = "0x";
+
+    for (int i = 0; i < 8; i++)
+        hex[2 + i] = "0123456789ABCDEF"[(value >> (28 - 4 * i)) & 0xF];
+    eos_hal_uart_send(hex, sizeof(hex));
+}
+
 void eos_board_config_dump(void)
 {
     if (!active_config) return;
 
-    /* Board info — printed via HAL UART if available */
-    (void)active_config->name;
-    (void)active_config->mcu;
-
-    /* In a real implementation, this would format and print
-     * the config summary through eos_hal_uart_send() */
+    dump_str("Board: ");
+    dump_str(active_config->name ? active_config->name : "(unnamed)");
+    dump_str("\r\nMCU:   ");
+    dump_str(active_config->mcu ? active_config->mcu : "(unknown)");
+    dump_str("\r\nRAM:   ");
+    dump_hex32(eos_board_config_total_ram());
+    dump_str(" bytes\r\nFlash: ");
+    dump_hex32(eos_board_config_total_flash());
+    dump_str(" bytes\r\n");
 }

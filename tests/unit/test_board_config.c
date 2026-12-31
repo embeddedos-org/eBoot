@@ -8,6 +8,7 @@
  */
 
 #include "eos_board_config.h"
+#include "eos_hal.h"
 #include "eos_types.h"
 #include <stdio.h>
 #include <string.h>
@@ -175,6 +176,52 @@ TEST(test_total_flash)
     ASSERT(total == 1024 * 1024);
 }
 
+static char uart_out[256];
+static size_t uart_len;
+
+static int capture_uart_send(const void *buf, size_t len)
+{
+    ASSERT(len < sizeof(uart_out) - uart_len);
+    memcpy(&uart_out[uart_len], buf, len);
+    uart_len += len;
+    uart_out[uart_len] = '\0';
+    return EOS_OK;
+}
+
+static const eos_board_ops_t uart_ops = { .uart_send = capture_uart_send };
+
+TEST(test_dump_prints_summary)
+{
+    eos_board_config_set_ops(NULL);
+    eos_board_config_apply(&test_config);
+
+    uart_len = 0;
+    eos_hal_init(&uart_ops);
+    eos_board_config_dump();
+    eos_hal_init(NULL);
+
+    ASSERT(strcmp(uart_out,
+                  "Board: test-board\r\n"
+                  "MCU:   STM32F407VG\r\n"
+                  "RAM:   0x00030000 bytes\r\n"
+                  "Flash: 0x00100000 bytes\r\n") == 0);
+}
+
+TEST(test_dump_accepts_missing_names)
+{
+    static const eos_board_config_t unnamed = { .board_id = 1 };
+
+    eos_board_config_set_ops(NULL);
+    eos_board_config_apply(&unnamed);
+
+    uart_len = 0;
+    eos_hal_init(&uart_ops);
+    eos_board_config_dump();
+    eos_hal_init(NULL);
+
+    ASSERT(strstr(uart_out, "Board: (unnamed)\r\nMCU:   (unknown)\r\n") != NULL);
+}
+
 int main(void)
 {
     printf("=== eBootloader: Board Config Unit Tests ===\n\n");
@@ -188,6 +235,8 @@ int main(void)
     run_test_find_flash_memory();
     run_test_total_ram();
     run_test_total_flash();
+    run_test_dump_prints_summary();
+    run_test_dump_accepts_missing_names();
 
     printf("\n%d/%d tests passed\n", tests_passed, tests_run);
     return (tests_passed == tests_run) ? 0 : 1;
