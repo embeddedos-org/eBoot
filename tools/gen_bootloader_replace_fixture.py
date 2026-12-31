@@ -170,9 +170,11 @@ def main() -> int:
                              payload_hash, wrong_tlv, key)
 
     w = sys.stdout.write
+    # REUSE-IgnoreStart -- the header of the generated file, not of this one
     w("/* SPDX-License-Identifier: MIT\n"
       " * Copyright (c) 2026 EoS Project\n"
       " */\n\n")
+    # REUSE-IgnoreEnd
     w("/* GENERATED FILE -- do not edit by hand.\n"
       " * tools/gen_bootloader_replace_fixture.py\n"
       " *\n"

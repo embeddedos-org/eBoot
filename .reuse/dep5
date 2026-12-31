@@ -5,3 +5,7 @@ Source: https://github.com/embeddedos-org/eboot
 Files: *
 Copyright: 2026 EoS Project
 License: MIT
+
+Files: docs/book/ieee.csl
+Copyright: Michael Berkowitz and the contributors named in the file
+License: CC-BY-SA-3.0
