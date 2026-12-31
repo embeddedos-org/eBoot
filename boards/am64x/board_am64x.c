@@ -17,10 +17,9 @@
 #define UART_LSR    (*(volatile uint32_t *)(AM64X_UART0_BASE + 0x14))
 
 /* Watchdog (RTI) */
-#define RTI0_BASE   0x02200000
-#define RTIGCTRL    (*(volatile uint32_t *)(RTI0_BASE + 0x00))
-#define RTIWDCTRL   (*(volatile uint32_t *)(RTI0_BASE + 0x90))
-#define RTIWDKEY    (*(volatile uint32_t *)(RTI0_BASE + 0x98))
+#define RTIGCTRL    (*(volatile uint32_t *)(AM64X_RTI0_BASE + 0x00))
+#define RTIWDCTRL   (*(volatile uint32_t *)(AM64X_RTI0_BASE + 0x90))
+#define RTIWDKEY    (*(volatile uint32_t *)(AM64X_RTI0_BASE + 0x9C))  /* 0x98 is the status register */
 
 static volatile uint32_t tick_ms = 0;
 

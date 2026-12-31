@@ -372,6 +372,16 @@ target_link_libraries(eboot_test_x86_flash_range PRIVATE eboot_core)
 add_test(NAME test_x86_flash_range COMMAND eboot_test_x86_flash_range)
 list(APPEND EBLDR_UNIT_TESTS test_x86_flash_range)
 
+# --- test_am64x_watchdog: the AM64x feed reaches the watchdog key register ---
+# The test #includes board_am64x.c with the RTI base pointed at a RAM array.
+add_executable(eboot_test_am64x_watchdog unit/test_am64x_watchdog.c)
+target_include_directories(eboot_test_am64x_watchdog PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../boards/am64x
+)
+target_link_libraries(eboot_test_am64x_watchdog PRIVATE eboot_core)
+add_test(NAME test_am64x_watchdog COMMAND eboot_test_am64x_watchdog)
+list(APPEND EBLDR_UNIT_TESTS test_am64x_watchdog)
+
 # --- test_x86_uart_send_bounded: the THR-empty wait must terminate ---
 # Built with EBLDR_TEST_PORT_IO, which swaps board_x86_64_efi.c's inb/outb
 # for hooks the test supplies. That is the only way to reach the condition

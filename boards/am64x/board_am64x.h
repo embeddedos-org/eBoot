@@ -21,6 +21,7 @@
 #define AM64X_MSRAM_BASE            0x70000000
 
 #define AM64X_UART0_BASE            0x02800000
+#define AM64X_RTI0_BASE             0x0E000000  /* MAIN domain watchdog, RTI0 */
 
 #define AM64X_SLOT_A_ADDR           0x50200000
 #define AM64X_SLOT_A_SIZE           (16 * 1024 * 1024)
