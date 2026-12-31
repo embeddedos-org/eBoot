@@ -110,6 +110,12 @@ target_link_libraries(eboot_test_multicore PRIVATE eboot_core)
 add_test(NAME test_multicore COMMAND eboot_test_multicore)
 list(APPEND EBLDR_UNIT_TESTS test_multicore)
 
+# --- test_rtos_mpu_errors: eos_rtos_boot() stops when the MPU setup fails ---
+add_executable(eboot_test_rtos_mpu_errors unit/test_rtos_mpu_errors.c)
+target_link_libraries(eboot_test_rtos_mpu_errors PRIVATE eboot_core)
+add_test(NAME test_rtos_mpu_errors COMMAND eboot_test_rtos_mpu_errors)
+list(APPEND EBLDR_UNIT_TESTS test_rtos_mpu_errors)
+
 # --- test_qemu_arm64_timer: Generic timer conversion ---
 add_executable(eboot_test_qemu_arm64_timer unit/test_qemu_arm64_timer.c)
 target_include_directories(eboot_test_qemu_arm64_timer PRIVATE
