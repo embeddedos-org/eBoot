@@ -18,6 +18,16 @@ from pathlib import Path
 import yaml
 
 
+def _policy_flag(policy, key):
+    """1 or 0 for a boolean policy key.
+
+    configs/boot.schema.yaml defaults these to true, so an absent key (or one
+    with no value) is 1: a protection is off only when boot.yaml says so.
+    """
+    value = policy.get(key)
+    return 1 if value is None or value else 0
+
+
 def _hex_or_int(value):
     """A boot.yaml address field: a hex string such as "0x4000", or an int."""
     return int(value, 16) if isinstance(value, str) else value
@@ -52,8 +62,8 @@ def generate_flash_layout_h(boot: dict, output_dir: Path) -> Path:
     policy = boot.get("policy", {})
     lines.append(f"#define EBOOT_MAX_BOOT_ATTEMPTS  {policy.get('max_boot_attempts', 3)}")
     lines.append(f"#define EBOOT_WATCHDOG_MS        {policy.get('watchdog_timeout_ms', 5000)}")
-    lines.append(f"#define EBOOT_REQUIRE_SIGNATURE  {1 if policy.get('require_signature') else 0}")
-    lines.append(f"#define EBOOT_ANTI_ROLLBACK      {1 if policy.get('anti_rollback') else 0}")
+    lines.append(f"#define EBOOT_REQUIRE_SIGNATURE  {_policy_flag(policy, 'require_signature')}")
+    lines.append(f"#define EBOOT_ANTI_ROLLBACK      {_policy_flag(policy, 'anti_rollback')}")
 
     image = boot.get("image", {})
     lines.append(f'#define EBOOT_HASH_ALGO          "{image.get("hash_algo", "sha256")}"')
