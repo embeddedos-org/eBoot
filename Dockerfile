@@ -16,12 +16,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY . .
-RUN cmake -B build -DCMAKE_BUILD_TYPE=Release -G Ninja 2>/dev/null || true
-RUN cmake --build build --parallel $(nproc) 2>/dev/null || true
+RUN cmake -B build -DCMAKE_BUILD_TYPE=Release -G Ninja
+RUN cmake --build build --parallel $(nproc)
 
 FROM builder AS test-runner
-RUN pip3 install --no-cache-dir pytest
-CMD ["python3", "-m", "pytest", "tests/", "-v", "--tb=short"]
+RUN pip3 install --no-cache-dir -r requirements.txt
+RUN cmake -B build -DEBLDR_BUILD_TESTS=ON
+RUN cmake --build build --parallel $(nproc)
+CMD ["sh", "-c", "ctest --test-dir build --output-on-failure --no-tests=error && python3 -m pytest tests/ -v --tb=short"]
 
 FROM ubuntu:22.04 AS production
 ARG DEBIAN_FRONTEND=noninteractive
