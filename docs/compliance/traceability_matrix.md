@@ -1,26 +1,29 @@
 # Requirements Traceability Matrix — eboot
 
-## Format: Requirement -> Design -> Implementation -> Test -> Release
+Each row links a requirement to the document that describes it, the code that
+implements it and the CTest suites that exercise it. The matrix covers this
+repository only and is not a full list of eBoot's requirements.
 
-| Req ID | Requirement | Design Doc | Source File | Test Case | Release |
-|--------|-------------|------------|-------------|-----------|---------|
-| REQ-001 | RTOS task scheduling | kernel.h API | kernel/src/task.c | test_kernel.c:test_task_create | v0.1.0 |
-| REQ-002 | Mutual exclusion | kernel.h mutex API | kernel/src/sync.c | test_kernel.c:test_mutex | v0.1.0 |
-| REQ-003 | Message passing | kernel.h queue API | kernel/src/ipc.c | test_kernel.c:test_queue | v0.1.0 |
-| REQ-004 | SHA-256 hashing | crypto.h API | services/crypto/src/sha256.c | test_crypto.c:test_sha256_nist | v0.1.0 |
-| REQ-005 | OTA firmware update | ota.h API | services/ota/src/ota.c | test_ota.c:test_ota_full_update | v0.1.0 |
-| REQ-006 | Sensor data filtering | sensor.h API | services/sensor/src/sensor.c | test_sensor.c:test_sensor_filter | v0.1.0 |
-| REQ-007 | PID motor control | motor_ctrl.h API | services/motor/src/motor_ctrl.c | — | v0.1.0 |
-| REQ-008 | File system operations | filesystem.h API | services/filesystem/src/filesystem.c | test_filesystem.c | v0.1.0 |
-| REQ-009 | GDB remote debug | gdb_stub.h API | debug/src/gdb_stub.c | test_debug.c:test_gdb_* | v0.1.0 |
-| REQ-010 | Core dump capture | coredump.h API | debug/src/coredump.c | test_debug.c:test_coredump_* | v0.1.0 |
-| REQ-011 | Service lifecycle | service.h API | services/init/src/service.c | test_service.c | v0.1.0 |
-| REQ-012 | Driver hot-plug | driver.h API | drivers/src/driver.c | test_drivers.c | v0.1.0 |
-| REQ-013 | Device tree parsing | devicetree.h API | drivers/devicetree/devicetree.c | — | v0.1.0 |
-| REQ-014 | Secure boot chain | eboot headers | core/eboot/stage0+stage1 | test_bootctl.c | v0.1.0 |
-| REQ-015 | Cross-platform build | CMakeLists.txt | CI workflow | CI 3 platforms | v0.1.0 |
+A listed suite runs on the host. It shows that the behaviour is tested, not
+that the requirement is fully verified, and nothing here has been run on
+hardware. Compliance with a standard was not assessed.
 
-## Traceability Coverage
-- Requirements with tests: 12/15 (80%)
-- Requirements with implementation: 15/15 (100%)
-- Requirements in release: 15/15 (100%)
+| Req ID | Requirement | Described in | Source | Tests |
+|---|---|---|---|---|
+| EBT-001 | Ed25519 signatures are verified as RFC 8032 specifies | `docs/secure_boot_chain.md` | `core/ed25519_verify.c`, `core/sha512.c` | `test_ed25519`, `test_ed25519_contract` |
+| EBT-002 | Image header fields are checked against their bounds and the slot size | `docs/secure_boot_chain.md` | `core/image_verify.c`, `core/image_slot_bounds.c` | `test_image_verify`, `test_slot_size_bounds`, `test_jump_app_bounds` |
+| EBT-003 | Boot refuses an image whose signature does not verify | `docs/secure_boot_chain.md` | `core/image_verify.c`, `core/secure_boot.c` | `test_boot_verify_failclosed`, `test_secure_boot_policy` |
+| EBT-004 | An image whose security counter is below the device counter is refused | `docs/threat_model.md` | `core/rollback.c` | `test_rollback`, `test_jump_app` |
+| EBT-005 | The install path verifies the signature before anti-rollback | `docs/adr/ADR-020-install-path-verifies-signature-before-anti-rollback.md` | `core/fw_update.c` | `test_fw_update`, `test_fw_update_sig` |
+| EBT-006 | One of two slots is selected for boot, with fallback to the other | `docs/update-flow.md` | `core/slot_manager.c`, `core/boot_policy.c` | `test_slot_manager` |
+| EBT-007 | The boot control block is stored twice with a CRC | `docs/memory-map.md` | `core/bootctl.c` | `test_bootctl` |
+| EBT-008 | Recovery commands that read the log or change flash need authentication | `docs/adr/ADR-021-recovery-info-stays-unauthenticated.md` | `core/recovery.c` | `test_recovery` |
+| EBT-009 | Firmware is received over UART as raw, XMODEM or YMODEM data | `docs/update-flow.md` | `core/fw_transport_uart.c` | `test_fw_transport` |
+| EBT-010 | The HAL refuses a write to a declared bootloader region | `docs/threat_model.md` | `hal/hal_core.c`, `core/bootloader_protect.c` | `test_bootloader_protect` |
+| EBT-011 | Stage-1 can be replaced through a signed-image entry point | `docs/adr/ADR-022-bootloader-replacement-entry-point.md` | `core/bootloader_replace.c`, `stage0/bootloader_replace.c` | `test_bootloader_replace` |
+| EBT-012 | A key slot can be revoked in OTP | `docs/key_lifecycle.md` | `core/keystore.c` | `test_keystore`, `test_stm32f4_keystore_revoke` |
+| EBT-013 | Boot and recovery events are recorded in the boot log | `docs/architecture.md` | `core/boot_log.c` | `test_boot_log` |
+
+`tests/unit/test_traceability_matrix.py` checks that every file and suite
+named above exists. The earlier `REQ-001` to `REQ-015` rows mostly described the
+`eos` repository and were removed.
