@@ -62,30 +62,9 @@ python scripts/generate_config.py configs/example_boot.yaml /tmp/generated/
 
 ## Test Suites
 
-eboot includes 19 C unit test suites that run natively on the host, plus a
-set of Python tests that check the build files and tooling statically:
-
-| Test | Covers |
-|---|---|
-| `test_bootctl` | Boot control block save/load, CRC, rollback |
-| `test_crypto` | SHA-256 against known vectors |
-| `test_image_verify` | Image header parse bounds |
-| `test_image_abi` | Firmware image header ABI compatibility |
-| `test_recovery` | Recovery-mode UART protocol handler |
-| `test_slot_size_bounds` | `verify_slot()` rejects `image_size` larger than the slot |
-| `test_fw_transport` | UART raw / XMODEM / YMODEM firmware transport framing |
-| `test_device_table` | Device table create, add, validate |
-| `test_runtime_svc` | Runtime variable get/set/delete |
-| `test_board_config` | Pin/memory/IRQ config lookup |
-| `test_multicore` | Core state management, SMP/AMP init |
-| `test_board_registry` | Board register, find, activate |
-| `test_slot_manager` | Production firmware slot manager |
-| `test_boot_log` | Boot log subsystem |
-| `test_ed25519` | Ed25519 signature verification (RFC 8032) |
-| `test_keystore` | Boot keystore management |
-| `test_rollback` | Anti-rollback security counter |
-| `test_storage` | Unified storage bounds checking |
-| `test_ecc` | ECC scrub-region and request range validation |
+The C unit suites are `tests/unit/test_*.c`. They run natively on the host.
+The Python tests in `tests/` check the build files, workflows and tools.
+`ctest --test-dir build -N` lists the C suites of a configured build.
 
 Every `tests/unit/test_*.c` suite must be registered in `tests/CMakeLists.txt`
 with both an `add_executable()` and an `add_test()`. A suite that is not
@@ -103,16 +82,28 @@ ctest --test-dir build --output-on-failure -C Release
 
 ## CI Requirements
 
-All pull requests must pass the following CI checks before merging:
+These checks run on a pull request. Which of them block a merge is a repository
+setting, not something this file decides.
 
-### Required Status Checks
-
-| Check | Platform | What It Validates |
+| Check | Workflow | What It Validates |
 |---|---|---|
-| **Build (ubuntu-latest)** | Linux | GCC build + all 7 unit tests |
-| **Build (windows-latest)** | Windows | MSVC build + all 7 unit tests |
-| **Build (macos-latest)** | macOS | Clang build + all 7 unit tests |
-| **Config Generation** | Linux | `generate_config.py` produces valid headers and linker scripts |
+| **Linked Issue Gate** | Linked issue policy | The pull request closes an issue in this repository |
+| **Build & Test (Linux x86_64)** | CI | Host build, C suites and Python tests |
+| **Cross-compile ARM Cortex-M4** | CI | `stm32f4` build with the development key |
+| **Fuzz Harness Build** | CI | The fuzz harnesses build and run for a few seconds |
+| **Static Analysis (cppcheck + clang-tidy)** | CI | cppcheck; no step runs clang-tidy |
+| **CI Gate** | CI | Every CI job above succeeded |
+| **Host Build & Tests** | eBoot Build & Test | Host build and C suites |
+| **Cross-compile STM32F4** | eBoot Build & Test | `stm32f4` build with a test production key, and the stage-0 size gate |
+| **Static Analysis** | eBoot Build & Test | cppcheck |
+| **Cross-assemble Cortex-R5 stage-0** | eBoot Build & Test | The `cortex_r5` stage-0 startup code |
+| **Simulation Gate** | Simulation Sanity Test | EoSim installs and knows its platforms; it does not run eBoot |
+| **Analyze (C/C++)** | CodeQL | CodeQL analysis |
+
+A pull request that changes `docs/book/` also builds the book.
+
+No pull request check builds eBoot on Windows or macOS. The nightly and weekly
+workflows do.
 
 ### How to Verify Locally
 
@@ -122,10 +113,13 @@ Before submitting a PR, ensure all checks pass:
 # 1. Build + test on your host
 cmake -B build -DEBLDR_BUILD_TESTS=ON
 cmake --build build --config Release
-ctest --test-dir build --output-on-failure -C Release
+ctest --test-dir build --output-on-failure --no-tests=error -C Release
 
-# 2. Config generation
+# 2. Python tests
 pip install -r requirements.txt
+python -m pytest tests/
+
+# 3. Config generation
 python scripts/generate_config.py configs/example_boot.yaml /tmp/out/
 test -f /tmp/out/eboot_generated_layout.h
 test -f /tmp/out/eboot_generated_memory.ld
