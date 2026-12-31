@@ -16,6 +16,10 @@
 
 #include "eos_types.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct {
     uint32_t base_addr;
     uint32_t size_bytes;
@@ -35,5 +39,9 @@ int  eos_ecc_scrub(eos_ecc_ctx_t *ctx);
  * read each complete word to trigger the platform's ECC machinery. */
 int  eos_ecc_check_region(const eos_ecc_ctx_t *ctx, uint32_t addr, uint32_t len);
 void eos_ecc_dump(const eos_ecc_ctx_t *ctx);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* EOS_ECC_H */
