@@ -30,6 +30,9 @@
 #define SIFIVE_BOOTCTL_ADDR        0x21F00000
 
 #define SIFIVE_CPU_HZ              1200000000
+/* Clock of the UARTs: hfpclkpll (260 MHz) divided by 2. The PRCI must have been
+ * set up that way before uart_init(); this port does not program it. */
+#define SIFIVE_PCLK_HZ             130000000
 #define SIFIVE_BOARD_ID            0x5F74
 #define SIFIVE_PLATFORM            EOS_PLATFORM_RISCV64
 
