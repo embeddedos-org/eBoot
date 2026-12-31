@@ -171,6 +171,33 @@ def build_tlv(payload_hash: bytes, key_hash: bytes) -> bytes:
     return info + entries
 
 
+def _load_key(path, private):
+    """Read an Ed25519 key of the wanted kind, or raise ValueError.
+
+    The type is checked because every kind of key loads the same way: an RSA
+    public key got as far as verify() and was reported as a bad signature.
+    """
+    from cryptography.exceptions import UnsupportedAlgorithm
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+        Ed25519PrivateKey, Ed25519PublicKey)
+
+    kind = 'private' if private else 'public'
+    with open(path, 'rb') as f:
+        pem = f.read()
+    try:
+        if private:
+            key = serialization.load_pem_private_key(pem, password=None)
+        else:
+            key = serialization.load_pem_public_key(pem)
+    except (ValueError, TypeError, UnsupportedAlgorithm) as e:
+        # TypeError is what an encrypted key raises without a password.
+        raise ValueError(f'cannot read a {kind} key from {path}: {e}') from e
+    if not isinstance(key, Ed25519PrivateKey if private else Ed25519PublicKey):
+        raise ValueError(f'{path} is not an Ed25519 {kind} key')
+    return key
+
+
 def cmd_keygen(args):
     """Generate Ed25519 keypair."""
     try:
@@ -228,8 +255,7 @@ def cmd_sign(args):
         sys.exit(1)
 
     # Load private key
-    with open(args.key, 'rb') as f:
-        private_key = serialization.load_pem_private_key(f.read(), password=None)
+    private_key = _load_key(args.key, private=True)
 
     # Load firmware payload
     with open(args.input, 'rb') as f:
@@ -291,13 +317,12 @@ def cmd_sign(args):
 def cmd_verify(args):
     """Verify a signed firmware image."""
     try:
-        from cryptography.hazmat.primitives import serialization
+        import cryptography  # noqa: F401
     except ImportError:
         print("Error: pip install cryptography")
         sys.exit(1)
 
-    with open(args.key, 'rb') as f:
-        public_key = serialization.load_pem_public_key(f.read())
+    public_key = _load_key(args.key, private=False)
 
     with open(args.input, 'rb') as f:
         image = f.read()
@@ -402,12 +427,22 @@ def main():
     p_ver.add_argument('--input', required=True, help='Signed image')
 
     args = parser.parse_args()
-    if args.command == 'keygen':
-        cmd_keygen(args)
-    elif args.command == 'sign':
-        cmd_sign(args)
-    elif args.command == 'verify':
-        cmd_verify(args)
+    if args.command == 'sign':
+        # The header stores all three as uint32.
+        for name in ('version', 'entry', 'load'):
+            if not 0 <= getattr(args, name) <= 0xFFFFFFFF:
+                p_sign.error(f'argument --{name}: must fit in 32 bits, unsigned')
+
+    try:
+        if args.command == 'keygen':
+            cmd_keygen(args)
+        elif args.command == 'sign':
+            cmd_sign(args)
+        elif args.command == 'verify':
+            cmd_verify(args)
+    except (OSError, ValueError) as e:
+        print(f'Error: {e}', file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == '__main__':
