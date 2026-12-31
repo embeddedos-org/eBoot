@@ -169,6 +169,81 @@ TEST(test_parse_load_plus_size_overflow)
     ASSERT(eos_image_parse_header(0x1000, &out) == EOS_ERR_INVALID);
 }
 
+/* Parse a header that is valid except for the two sizes given. load_addr is
+ * 0 so that the entry-point range check cannot refuse it first. */
+static int parse_with_sizes(uint32_t hdr_size, uint32_t image_size)
+{
+    eos_image_header_t hdr, out;
+    fill_valid_header(&hdr);
+    hdr.load_addr = 0;
+    hdr.entry_addr = 0;
+    hdr.hdr_size = (uint16_t)hdr_size;
+    hdr.image_size = image_size;
+    write_header(0x1000, &hdr);
+    return eos_image_parse_header(0x1000, &out);
+}
+
+TEST(test_parse_header_size_limits)
+{
+    const uint32_t min = (uint32_t)sizeof(eos_image_header_t);
+    ASSERT(parse_with_sizes(min - 1, 0x1000) == EOS_ERR_INVALID);
+    ASSERT(parse_with_sizes(min, 0x1000) == EOS_OK);
+    ASSERT(parse_with_sizes(4096, 0x1000) == EOS_OK);
+    ASSERT(parse_with_sizes(4097, 0x1000) == EOS_ERR_INVALID);
+}
+
+TEST(test_parse_image_size_limits)
+{
+    const uint32_t hdr = (uint32_t)sizeof(eos_image_header_t);
+    const uint32_t max = 16u * 1024u * 1024u;
+    ASSERT(parse_with_sizes(hdr, 0) == EOS_ERR_INVALID);
+    ASSERT(parse_with_sizes(hdr, 1) == EOS_OK);
+    ASSERT(parse_with_sizes(hdr, max) == EOS_OK);
+    ASSERT(parse_with_sizes(hdr, max + 1) == EOS_ERR_INVALID);
+}
+
+TEST(test_parse_unreadable_header)
+{
+    eos_image_header_t hdr, out;
+    fill_valid_header(&hdr);
+    write_header(0x1000, &hdr);
+    sim_unreadable_from = 0x1000;
+    ASSERT(eos_image_parse_header(0x1000, &out) == EOS_ERR_FLASH);
+}
+
+/* A board with OTP: two key slots at 0x100 and 0x120, revoke byte at 0x140. */
+static uint8_t sim_otp[0x200];
+
+static int sim_otp_read(uint32_t offset, void *buf, size_t len)
+{
+    if ((uint64_t)offset + len > sizeof(sim_otp)) return EOS_ERR_INVALID;
+    memcpy(buf, sim_otp + offset, len);
+    return EOS_OK;
+}
+
+/* With OTP present and no usable key in it there is nothing to verify a
+ * signature against. That is refused, and reported as a key problem. */
+TEST(test_signature_without_a_usable_key_is_refused)
+{
+    eos_board_ops_t otp_ops = sim_ops;
+    otp_ops.otp_read = sim_otp_read;
+    eos_hal_init(&otp_ops);
+
+    eos_image_header_t hdr;
+    fill_valid_header(&hdr);
+    hdr.sig_type = EOS_SIG_ED25519;
+    hdr.sig_len = EOS_SIG_MAX_SIZE;
+
+    memset(sim_otp, 0xFF, sizeof(sim_otp));     /* never provisioned */
+    ASSERT(eos_image_verify_signature(&hdr) == EOS_ERR_KEY);
+
+    memset(sim_otp + 0x100, 0xA1, 32);
+    memset(sim_otp + 0x120, 0xB2, 32);
+    sim_otp[0x140] = 0xFC;                      /* both slots revoked */
+    ASSERT(eos_image_verify_signature(&hdr) == EOS_ERR_KEY);
+
+    eos_hal_init(&sim_ops);
+}
 
 /* Independent CRC32 (IEEE, reflected, init 0xFFFFFFFF, final XOR) so these
    tests do not simply restate whatever image_verify.c happens to compute. */
@@ -470,6 +545,10 @@ int main(void)
     run_test_parse_bad_magic();
     run_test_parse_entry_outside_image();
     run_test_parse_load_plus_size_overflow();
+    run_test_parse_header_size_limits();
+    run_test_parse_image_size_limits();
+    run_test_parse_unreadable_header();
+    run_test_signature_without_a_usable_key_is_refused();
     run_test_crc_image_with_matching_crc_verifies();
     run_test_crc_image_with_wrong_crc_is_rejected();
     run_test_crc_unreadable_payload_fails_closed();
