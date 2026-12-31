@@ -191,7 +191,10 @@ int eos_image_parse_header(uint32_t addr, eos_image_header_t *out);
  * @param hdr   Parsed image header.
  * @param addr  Flash address of the image (header base). The payload starts at
  *              addr + hdr_size; any TLV area follows it, not precedes it.
- * @return EOS_OK if integrity check passes, EOS_ERR_CRC on failure.
+ * @return EOS_OK if integrity check passes, EOS_ERR_CRC if the payload does not
+ *         match, EOS_ERR_FLASH if the payload could not be read,
+ *         EOS_ERR_INVALID for a NULL header, a zero image_size or a payload
+ *         address that wraps.
  */
 int eos_image_verify_integrity(const eos_image_header_t *hdr, uint32_t addr);
 

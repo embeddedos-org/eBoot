@@ -256,6 +256,26 @@ TEST(test_crc_unreadable_payload_fails_closed)
     ASSERT(eos_image_verify_integrity(&hdr, addr) != EOS_OK);
 }
 
+/* The SHA-256 path has to tell an unreadable payload from a corrupt one, as
+ * the CRC32 path does. */
+TEST(test_sha256_flash_failure_is_not_a_hash_mismatch)
+{
+    const uint32_t addr = 0x1000;
+    eos_image_header_t hdr;
+    fill_valid_header(&hdr);
+    hdr.flags = EOS_IMG_FLAG_HASH_SHA256;
+    hdr.image_size = 0x200;
+
+    /* Readable, and hash[] is all zero: a mismatch. */
+    ASSERT(eos_image_verify_integrity(&hdr, addr) == EOS_ERR_CRC);
+
+    sim_unreadable_from = addr + hdr.hdr_size + 0x100;
+    ASSERT(eos_image_verify_integrity(&hdr, addr) == EOS_ERR_FLASH);
+
+    hdr.image_size = 0;
+    ASSERT(eos_image_verify_integrity(&hdr, addr) == EOS_ERR_INVALID);
+}
+
 TEST(test_crc32_checked_reports_flash_failure)
 {
     uint32_t crc = 0xA5A5A5A5u;
@@ -473,6 +493,7 @@ int main(void)
     run_test_crc_image_with_matching_crc_verifies();
     run_test_crc_image_with_wrong_crc_is_rejected();
     run_test_crc_unreadable_payload_fails_closed();
+    run_test_sha256_flash_failure_is_not_a_hash_mismatch();
     run_test_crc32_checked_reports_flash_failure();
     run_test_zero_length_image_is_rejected();
     run_test_payload_address_overflow_is_rejected();
