@@ -45,23 +45,51 @@ int eos_dram_train(eos_dram_config_t *cfg, eos_dram_training_t *result)
     return EOS_OK;
 }
 
+#ifdef EBLDR_TEST_DRAM
+/* Host tests supply the memory: base_addr is 32 bits wide and a host pointer
+ * is not, and a stuck data line has to be simulated. */
+void ebldr_test_dram_write(uint32_t addr, uint32_t value);
+uint32_t ebldr_test_dram_read(uint32_t addr);
+#define dram_write32 ebldr_test_dram_write
+#define dram_read32  ebldr_test_dram_read
+#else
+static void dram_write32(uint32_t addr, uint32_t value)
+{
+    *(volatile uint32_t *)(uintptr_t)addr = value;
+}
+
+static uint32_t dram_read32(uint32_t addr)
+{
+    return *(const volatile uint32_t *)(uintptr_t)addr;
+}
+#endif
+
+static int dram_test_pattern(uint32_t base, uint32_t words, uint32_t pattern)
+{
+    for (uint32_t i = 0; i < words; i++)
+        dram_write32(base + i * 4, pattern ^ i);
+
+    for (uint32_t i = 0; i < words; i++) {
+        if (dram_read32(base + i * 4) != (pattern ^ i))
+            return EOS_ERR_GENERIC;
+    }
+    return EOS_OK;
+}
+
 int eos_dram_test(const eos_dram_config_t *cfg)
 {
     if (!cfg || !cfg->training_done) return EOS_ERR_GENERIC;
 
     /* Simple memory test: write pattern, read back, verify */
-    volatile uint32_t *base = (volatile uint32_t *)(uintptr_t)cfg->base_addr;
     uint32_t words = cfg->size_bytes / 4;
     if (words > 1024) words = 1024; /* Test first 4KB only during boot */
 
-    for (uint32_t i = 0; i < words; i++)
-        base[i] = 0xA5A5A5A5 ^ i;
-
-    for (uint32_t i = 0; i < words; i++) {
-        if (base[i] != (0xA5A5A5A5 ^ i))
-            return EOS_ERR_GENERIC;
-    }
-    return EOS_OK;
+    /* The index only toggles bits 0-9, so the inverted pass is what drives
+     * every data line both high and low. */
+    int rc = dram_test_pattern(cfg->base_addr, words, 0xA5A5A5A5u);
+    if (rc == EOS_OK)
+        rc = dram_test_pattern(cfg->base_addr, words, ~0xA5A5A5A5u);
+    return rc;
 }
 
 void eos_dram_dump(const eos_dram_config_t *cfg)
