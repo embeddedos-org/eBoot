@@ -133,6 +133,67 @@ TEST(test_reject_invalid_variable_names)
     }
 }
 
+TEST(test_full_store_refuses_a_new_variable)
+{
+    uint32_t value = 0, out = 0, size = sizeof(out);
+    char name[EOS_RTSVC_MAX_VAR_NAME];
+
+    for (uint32_t i = 0; i < EOS_RTSVC_MAX_VARS; i++) {
+        snprintf(name, sizeof(name), "var-%u", (unsigned)i);
+        ASSERT(eos_rtsvc_set_variable(name, &i, sizeof(i)) == EOS_OK);
+    }
+    ASSERT(eos_rtsvc_set_variable("one-more", &value, sizeof(value)) == EOS_ERR_FULL);
+    ASSERT(eos_rtsvc_get_variable("one-more", &out, &size) == EOS_ERR_NOT_FOUND);
+
+    /* an existing name can still be updated, and the others are intact */
+    value = 1000;
+    ASSERT(eos_rtsvc_set_variable("var-0", &value, sizeof(value)) == EOS_OK);
+    for (uint32_t i = 0; i < EOS_RTSVC_MAX_VARS; i++) {
+        snprintf(name, sizeof(name), "var-%u", (unsigned)i);
+        size = sizeof(out);
+        ASSERT(eos_rtsvc_get_variable(name, &out, &size) == EOS_OK);
+        ASSERT(out == (i == 0 ? 1000u : i));
+    }
+
+    /* deleting one makes room */
+    ASSERT(eos_rtsvc_delete_variable("var-3") == EOS_OK);
+    ASSERT(eos_rtsvc_set_variable("one-more", &value, sizeof(value)) == EOS_OK);
+}
+
+TEST(test_variable_size_limit)
+{
+    uint8_t data[EOS_RTSVC_MAX_VAR_SIZE + 1];
+    uint8_t out[EOS_RTSVC_MAX_VAR_SIZE];
+    uint32_t size = sizeof(out);
+    memset(data, 0x5A, sizeof(data));
+
+    ASSERT(eos_rtsvc_set_variable("big", data, EOS_RTSVC_MAX_VAR_SIZE + 1) == EOS_ERR_FULL);
+    ASSERT(eos_rtsvc_get_variable("big", out, &size) == EOS_ERR_NOT_FOUND);
+
+    ASSERT(eos_rtsvc_set_variable("big", data, EOS_RTSVC_MAX_VAR_SIZE) == EOS_OK);
+    size = sizeof(out);
+    ASSERT(eos_rtsvc_get_variable("big", out, &size) == EOS_OK);
+    ASSERT(size == EOS_RTSVC_MAX_VAR_SIZE);
+    ASSERT(memcmp(out, data, sizeof(out)) == 0);
+}
+
+TEST(test_small_get_buffer_reports_the_needed_size)
+{
+    const uint8_t data[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+    uint8_t out[8];
+    uint32_t size = sizeof(data) - 1;
+    memset(out, 0xEE, sizeof(out));
+
+    ASSERT(eos_rtsvc_set_variable("eight", data, sizeof(data)) == EOS_OK);
+    ASSERT(eos_rtsvc_get_variable("eight", out, &size) == EOS_ERR_FULL);
+    ASSERT(size == sizeof(data));
+    for (size_t i = 0; i < sizeof(out); i++)
+        ASSERT(out[i] == 0xEE);   /* nothing copied */
+
+    ASSERT(eos_rtsvc_get_variable("eight", out, &size) == EOS_OK);
+    ASSERT(memcmp(out, data, sizeof(data)) == 0);
+}
+
 TEST(test_next_boot_slot)
 {
     ASSERT(eos_rtsvc_get_next_boot() == EOS_SLOT_NONE);
@@ -159,6 +220,9 @@ int main(void)
     run_test_null_args();
     run_test_string_variable();
     run_test_reject_invalid_variable_names();
+    run_test_full_store_refuses_a_new_variable();
+    run_test_variable_size_limit();
+    run_test_small_get_buffer_reports_the_needed_size();
     run_test_next_boot_slot();
     run_test_time();
 
