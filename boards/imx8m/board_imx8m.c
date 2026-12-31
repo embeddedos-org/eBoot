@@ -22,9 +22,8 @@
 #define UART_UBMR   (*(volatile uint32_t *)(IMX8M_UART1_BASE + 0xA8))
 
 /* Watchdog (WDOG1) */
-#define WDOG1_BASE  0x30280000
-#define WDOG_WCR    (*(volatile uint16_t *)(WDOG1_BASE + 0x00))
-#define WDOG_WSR    (*(volatile uint16_t *)(WDOG1_BASE + 0x02))
+#define WDOG_WCR    (*(volatile uint16_t *)(IMX8M_WDOG1_BASE + 0x00))
+#define WDOG_WSR    (*(volatile uint16_t *)(IMX8M_WDOG1_BASE + 0x02))
 
 /* SRC for reset reason */
 #define SRC_BASE    0x30390000
@@ -71,9 +70,13 @@ static int imx8m_uart_recv(void *buf, size_t len, uint32_t timeout_ms)
 
 static void imx8m_watchdog_init(uint32_t timeout_ms)
 {
-    uint16_t wt = (uint16_t)(timeout_ms / 500);
+    /* The timeout is (WT + 1) * 0.5 s. Clamp before narrowing to 16 bits. */
+    uint32_t wt = timeout_ms / 500;
+    if (wt > 0) wt--;
     if (wt > 255) wt = 255;
-    WDOG_WCR = (wt << 8) | (1 << 2) | (1 << 3) | (1 << 4); /* WT, WDE, WDT, SRS */
+    /* WDA and SRS are active low: a 0 in WDA asserts the external WDOG_B
+     * reset line at once, a 0 in SRS resets the SoC. */
+    WDOG_WCR = (uint16_t)((wt << 8) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5)); /* WT, WDE, WDT, SRS, WDA */
 }
 
 static void imx8m_watchdog_feed(void)
