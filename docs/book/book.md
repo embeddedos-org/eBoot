@@ -2,7 +2,7 @@
 title: "eBoot — Official Reference Guide"
 author: "Srikanth Patchava & EmbeddedOS Contributors"
 date: "April 2026"
-version: "v1.0.0"
+version: "3.0.2"
 bibliography: references.bib
 csl: ieee.csl
 titlepage: true
@@ -11,9 +11,9 @@ titlepage-background: "cover.png"
 
 # eBoot: The Definitive Reference Guide
 
-## EmbeddedOS Secure Boot [@uefi2021]loader Platform
+## The EmbeddedOS Secure Bootloader
 
-**Version 0.1.0**
+**For eBoot version 3.0.2**
 
 **Srikanth Patchava & EmbeddedOS Contributors**
 
@@ -33,11 +33,11 @@ titlepage-background: "cover.png"
 
 ![Figure: eBoot — 3D Product Visualization](images/product-3d.png)
 
-eBoot is the production-grade bootloader platform for the EmbeddedOS (EoS) ecosystem. It provides a complete, secure, and modular boot solution for embedded systems — from tiny Cortex-M microcontrollers to multi-core ARM64 and x86_64 edge servers.
+eBoot is the bootloader of the EmbeddedOS (EoS) ecosystem: a two-stage verified bootloader in C11 with Ed25519 image signatures, A/B slots, anti-rollback and UART recovery. It is experimental. The core is tested on the host; no test on hardware is recorded. Do not use it in a product without your own review and hardware testing.
 
 This reference guide is intended for firmware engineers, system architects, and embedded developers who need to understand, configure, deploy, and extend eBoot across their hardware platforms. Whether you are bringing up a new board, integrating secure boot into your product pipeline, or building a custom firmware update system, this book provides the authoritative reference you need.
 
-eBoot supports **83 board ports** across **73 architecture families**, with clean separation between boot logic, hardware abstraction, and firmware management. It integrates seamlessly with the EoS operating system and the ebuild build system to provide a complete embedded development workflow.
+Boot logic, hardware abstraction and firmware management are separate parts. The tree has **83 board ports**, but most of them hold only a memory map; `docs/board-ops-status.md` shows what each one implements.
 
 ### Who This Book Is For
 
@@ -136,7 +136,7 @@ This separation allows Stage-0 to remain small and simple (typically 8-16 KB), m
 | **Multicore** | SMP, AMP, lockstep boot; ARM PSCI, RISC-V SBI HSM, x86 SIPI, mailbox support |
 | **Hardware Config** | Declarative pin muxing, memory regions, interrupt priorities, clock trees via macros |
 | **RTOS Boot** | Auto-detect FreeRTOS/Zephyr/NuttX, MPU config, structured boot parameter handoff |
-| **UEFI-like** | Device table, runtime services (variables, reset, time), interactive boot menu |
+| **UEFI-like** [@uefi2021] | Device table, runtime services (variables, reset, time), interactive boot menu |
 | **Board Registry** | Runtime multi-board selection, GCC constructor auto-registration |
 | **Recovery** | UART-based recovery protocol, hardware pin trigger, factory reset |
 | **Flashing** | Unified eFlash tool wrapping 25 board-vendor tools behind a single CLI |
@@ -166,17 +166,22 @@ cd eboot
 # Build for native host (for testing)
 cmake -B build -DEBLDR_BUILD_TESTS=ON
 cmake --build build
-cd build && ctest
+ctest --test-dir build --output-on-failure
 
-# Cross-compile for STM32F4
-cmake -B build-arm -DEBLDR_BOARD=stm32f4 \
+# Cross-compile for STM32F4 (needs arm-none-eabi-gcc). A Debug build uses a
+# public test key: use it for bring-up only, never for a device.
+cmake -B build-arm -DEBLDR_BOARD=stm32f4 -DCMAKE_BUILD_TYPE=Debug \
   -DCMAKE_TOOLCHAIN_FILE=toolchains/arm-none-eabi.cmake
 cmake --build build-arm
 
-# Flash to target hardware
-python tools/eflash.py flash --board stm32f4 \
-  --image build-arm/eboot_firmware.bin --verify --reset
+# Flash both stages (needs OpenOCD and an ST-Link)
+python3 tools/eflash.py flash --board stm32f4 \
+  --image build-arm/ebldr_stage0.bin --address 0x08000000
+python3 tools/eflash.py flash --board stm32f4 \
+  --image build-arm/eboot_firmware.bin --address 0x08004000
 ```
+
+A build that is not a Debug build needs your own public key in `EBLDR_PRODUCTION_KEY` (Chapter 12).
 
 ### 1.5 Integration with the EoS Ecosystem
 
@@ -236,7 +241,7 @@ When used with **ebuild**, configuration files (flash layout, linker scripts, si
 
 ```
 eboot/
-├── include/                  # Public headers (22 APIs)
+├── include/                  # Public headers (selection)
 │   ├── eos_bootctl.h         # Boot control (A/B slots)
 │   ├── eos_image.h           # Image verification
 │   ├── eos_crypto_boot.h     # Cryptographic primitives
@@ -255,27 +260,33 @@ eboot/
 │   ├── eos_storage.h         # Unified storage
 │   ├── eos_power.h           # Power management
 │   ├── eos_clock.h           # Clock tree init
-│   └── eos_mpu_boot.h       # MPU configuration
-├── core/                     # Core logic (platform-agnostic C)
+│   └── eos_mpu_boot.h        # MPU configuration
+├── core/                     # Core logic, portable C (selection)
 │   ├── bootctl.c             # Boot control block management
 │   ├── boot_policy.c         # Boot policy engine
 │   ├── slot_manager.c        # Slot selection logic
-│   ├── crypto_boot.c         # SHA-256, CRC-32, Ed25519
-│   ├── image.c               # Image header parsing
+│   ├── crypto_boot.c         # SHA-256, CRC-32
+│   ├── ed25519_verify.c      # Ed25519 verification
+│   ├── image_verify.c        # Image header and payload checks
+│   ├── rollback.c            # Anti-rollback counter
 │   ├── fw_update.c           # Firmware update state machine
-│   ├── fw_transport.c        # Transport abstraction
+│   ├── fw_transport_uart.c   # Raw, XMODEM and YMODEM over UART
 │   ├── multicore.c           # Multi-core boot logic
 │   ├── rtos_boot.c           # RTOS detection & handoff
 │   ├── device_table.c        # Device table management
-│   ├── runtime_svc.c         # Runtime services
+│   ├── runtime_services.c    # Runtime services
 │   └── recovery.c            # Recovery mode
 ├── hal/                      # HAL dispatch + board registry
-│   ├── hal_dispatch.c        # vtable dispatcher
-│   └── board_registry.c      # Board auto-registration
+│   ├── hal_core.c            # Wrappers around the board operations
+│   └── board_registry.c      # Run-time board selection
 ├── stage0/                   # Minimal first-stage bootloader
-│   └── stage0_main.c         # Stage-0 entry point
+│   ├── reset_entry.c         # Vector table and Reset_Handler
+│   ├── hw_init_minimal.c     # Board registration and early init
+│   └── jump_stage1.c         # ebldr_stage0_main(): check and start stage-1
 ├── stage1/                   # Stage-1 boot manager
-│   └── stage1_main.c         # Stage-1 entry point
+│   ├── reset_entry.c         # Vector table and Reset_Handler
+│   ├── main.c                # eboot_main()
+│   └── jump_app.c            # Final checks and jump to the application
 ├── boards/                   # Board ports (83 platforms)
 │   ├── stm32f4/              # ARM Cortex-M4 (reference)
 │   ├── stm32h7/              # ARM Cortex-M7
@@ -286,7 +297,7 @@ eboot/
 │   ├── esp32/                # Xtensa LX6 (Espressif)
 │   ├── x86_64_efi/           # x86_64 UEFI
 │   └── ...                   # + 75 more
-├── tests/                    # Unit tests (native host)
+├── tests/                    # Host tests (C and Python) and fuzz harnesses
 ├── tools/                    # Host tools (eFlash, imgpack, signing)
 ├── toolchains/               # CMake toolchain files
 ├── configs/                  # Boot + flash config schemas (YAML)
@@ -1596,27 +1607,40 @@ this table listed `EBLDR_SECURE_BOOT`, `EBLDR_MULTICORE`, `EBLDR_RECOVERY` and
 
 ## Chapter 26: Building and Testing
 
-### 26.1 Unit Test Suite
+### 26.1 Test Suites
 
-| Test | Covers |
-|---|---|
-| test_bootctl | BCB save/load, CRC, rollback |
-| test_crypto | SHA-256 against known vectors |
-| test_device_table | Device table create, add, validate |
-| test_runtime_svc | Variable get/set/delete |
-| test_board_config | Pin/memory/IRQ config lookup |
-| test_multicore | Core state management, SMP/AMP |
-| test_board_registry | Board register, find, activate |
+```bash
+# C unit tests, native build
+cmake -B build -DCMAKE_BUILD_TYPE=Debug -DEBLDR_BUILD_TESTS=ON
+cmake --build build
+ctest --test-dir build --output-on-failure --no-tests=error
+
+# Python tests of the tools, the build files and the board sources
+python3 -m pip install -r requirements.txt
+python3 -m pytest tests/unit
+```
+
+The C suites are `tests/unit/test_*.c`, one CTest name for each file, registered in `tests/CMakeLists.txt`. `ctest --test-dir build -N` lists them. `tests/fuzz/` has libFuzzer harnesses, built with `EBLDR_BUILD_FUZZ=ON`.
+
+All of these run on the host. None of them runs on a target board.
 
 ### 26.2 CI/CD Workflows
 
-| Workflow | Schedule |
-|---|---|
-| CI | Every push/PR |
-| Nightly | 2:00 AM UTC daily |
-| Weekly | Monday 6:00 AM UTC |
-| EoSim Sanity | 4:00 AM UTC daily |
-| Release | Tag v*.*.* |
+The workflows are in `.github/workflows/`. These run tests or build artifacts:
+
+| Workflow | File | Trigger |
+|---|---|---|
+| CI | `ci.yml` | Push, pull request, `v*` tag |
+| Build and test | `build.yml` | Push, pull request |
+| CodeQL | `codeql.yml` | Push, pull request, Monday 05:30 UTC |
+| Simulation sanity test | `simulation-test.yml` | Push, pull request, 03:00 UTC daily |
+| EoSim sanity | `eosim-sanity.yml` | 04:00 UTC daily |
+| Nightly regression | `nightly.yml` | 02:00 UTC daily |
+| Weekly | `weekly.yml` | Monday 06:00 UTC |
+| Book PDF | `book-build.yml` | Changes to `docs/book/`, tags, releases |
+| Release | `release.yml` | `v*.*.*` tag |
+
+A scheduled workflow runs only while it is enabled in the Actions settings of the repository.
 
 ---
 
