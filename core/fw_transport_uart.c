@@ -337,7 +337,8 @@ const eos_fw_transport_ops_t *eos_fw_transport_uart_xmodem(void)
  *   Receiver sends 'C' to request CRC mode
  *   Sender → block 0: [SOH][0][~0]["name\0<decimal size>" …][CRC-H][CRC-L]
  *   Sender → data:    [SOH|STX][blk#][~blk#][128|1024 bytes][CRC-H][CRC-L]
- *   Sender → EOT twice when done
+ *   Sender → EOT when done; receiver → ACK 'C'
+ *   Sender → empty block 0 (no filename): end of batch; receiver → ACK
  *
  * Block numbers are validated against their complement and against the
  * expected sequence. An exact retransmission of the previous block is
@@ -382,6 +383,60 @@ static uint32_t ymodem_block0_file_size(const uint8_t *block, size_t block_size)
     return file_size;
 }
 
+/* How long to wait for the rest of the end-of-batch exchange, and how many
+ * times to answer something other than the empty block 0 before giving up. */
+#define YMODEM_END_TIMEOUT_MS 1000
+#define YMODEM_END_TRIES      4
+
+/*
+ * After the ACK and 'C' that answer EOT, a batch sender sends an empty
+ * block 0 and waits for its ACK; without it the sender reports a failed
+ * transfer. The image is already complete here, so nothing in this exchange
+ * can fail the update: a sender that just stops ends it by timeout.
+ *
+ * A repeated EOT means the first answer was lost, so it is answered again.
+ * A block 0 that names another file is cancelled: one update is one file.
+ */
+static void ymodem_end_of_batch(uint32_t timeout)
+{
+    uint8_t reply;
+
+    if (timeout > YMODEM_END_TIMEOUT_MS) timeout = YMODEM_END_TIMEOUT_MS;
+
+    for (int tries = 0; tries < YMODEM_END_TRIES; tries++) {
+        uint8_t marker;
+        if (eos_hal_uart_recv(&marker, 1, timeout) != EOS_OK) return;
+
+        if (marker == XMODEM_EOT) {
+            reply = XMODEM_ACK;
+            eos_hal_uart_send(&reply, 1);
+            reply = XMODEM_CRC;
+            eos_hal_uart_send(&reply, 1);
+            continue;
+        }
+        if (marker == XMODEM_CAN) return;
+        if (marker != XMODEM_SOH) continue;
+
+        /* blk#, ~blk#, data, CRC-16 */
+        uint8_t block[2 + XMODEM_BLOCK_SIZE + 2];
+        if (eos_hal_uart_recv(block, sizeof(block), timeout) != EOS_OK) return;
+
+        const uint8_t *data = &block[2];
+        uint16_t received_crc = (uint16_t)(((uint16_t)data[XMODEM_BLOCK_SIZE] << 8) |
+                                           data[XMODEM_BLOCK_SIZE + 1]);
+        if (block[0] != 0 || block[1] != 0xFF ||
+            received_crc != xmodem_crc16(data, XMODEM_BLOCK_SIZE)) {
+            reply = XMODEM_NAK;
+            eos_hal_uart_send(&reply, 1);
+            continue;
+        }
+
+        reply = (data[0] == '\0') ? XMODEM_ACK : XMODEM_CAN;
+        eos_hal_uart_send(&reply, 1);
+        return;
+    }
+}
+
 static int ymodem_receive(eos_fw_transport_t *tp, eos_fw_update_ctx_t *ctx)
 {
     uint32_t timeout = tp->timeout_ms ? tp->timeout_ms : 60000;
@@ -405,7 +460,7 @@ static int ymodem_receive(eos_fw_transport_t *tp, eos_fw_update_ctx_t *ctx)
             eos_hal_uart_send(&c, 1);
 
             if (!first_block) {
-                /* YMODEM sends a second EOT */
+                /* Ask for the next block 0 of the batch */
                 c = XMODEM_CRC;
                 eos_hal_uart_send(&c, 1);
             }
@@ -415,6 +470,7 @@ static int ymodem_receive(eos_fw_transport_t *tp, eos_fw_update_ctx_t *ctx)
              * not have its truncated transfer reported as a success, and an
              * EOT before block 0 has delivered no image at all. */
             if (eos_fw_update_bytes_wanted(ctx) != 0) return EOS_ERR_INVALID;
+            ymodem_end_of_batch(timeout);
             break;
         }
 

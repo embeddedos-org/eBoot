@@ -86,6 +86,12 @@ target_link_libraries(eboot_test_device_table PRIVATE eboot_core)
 add_test(NAME test_device_table COMMAND eboot_test_device_table)
 list(APPEND EBLDR_UNIT_TESTS test_device_table)
 
+# --- test_fw_transport_end_of_batch: the exchange that ends a YMODEM batch ---
+add_executable(eboot_test_fw_transport_end_of_batch unit/test_fw_transport_end_of_batch.c)
+target_link_libraries(eboot_test_fw_transport_end_of_batch PRIVATE eboot_core)
+add_test(NAME test_fw_transport_end_of_batch COMMAND eboot_test_fw_transport_end_of_batch)
+list(APPEND EBLDR_UNIT_TESTS test_fw_transport_end_of_batch)
+
 # --- test_crc32_buf: CRC-32 shared by bootctl, device table, RTOS params ---
 add_executable(eboot_test_crc32_buf unit/test_crc32_buf.c)
 target_link_libraries(eboot_test_crc32_buf PRIVATE eboot_core)
