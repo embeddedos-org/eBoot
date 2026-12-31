@@ -8,6 +8,7 @@
  */
 
 #include "eos_runtime_svc.h"
+#include "eos_hal.h"
 #include "eos_types.h"
 #include <stdio.h>
 #include <string.h>
@@ -142,9 +143,22 @@ TEST(test_next_boot_slot)
     ASSERT(eos_rtsvc_get_next_boot() == EOS_SLOT_A);
 }
 
+static uint32_t sim_tick;
+static uint32_t sim_get_tick_ms(void) { return sim_tick; }
+
 TEST(test_time)
 {
+    static const eos_board_ops_t ops = { .get_tick_ms = sim_get_tick_ms };
+
+    /* No board registered: no tick, so no uptime. */
     ASSERT(eos_rtsvc_get_time() == 0);
+
+    eos_hal_init(&ops);
+    sim_tick = 5999;
+    ASSERT(eos_rtsvc_get_time() == 5);
+    sim_tick = 6000;
+    ASSERT(eos_rtsvc_get_time() == 6);
+    eos_hal_init(NULL);
 }
 
 int main(void)
