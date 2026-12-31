@@ -86,6 +86,14 @@ target_link_libraries(eboot_test_device_table PRIVATE eboot_core)
 add_test(NAME test_device_table COMMAND eboot_test_device_table)
 list(APPEND EBLDR_UNIT_TESTS test_device_table)
 
+# --- test_stm32h7_ram_regions: RAM regions of the STM32H743 ---
+add_executable(eboot_test_stm32h7_ram_regions
+    unit/test_stm32h7_ram_regions.c
+    ../boards/stm32h7/board_stm32h7.c)
+target_link_libraries(eboot_test_stm32h7_ram_regions PRIVATE eboot_core)
+add_test(NAME test_stm32h7_ram_regions COMMAND eboot_test_stm32h7_ram_regions)
+list(APPEND EBLDR_UNIT_TESTS test_stm32h7_ram_regions)
+
 # --- test_crc32_buf: CRC-32 shared by bootctl, device table, RTOS params ---
 add_executable(eboot_test_crc32_buf unit/test_crc32_buf.c)
 target_link_libraries(eboot_test_crc32_buf PRIVATE eboot_core)

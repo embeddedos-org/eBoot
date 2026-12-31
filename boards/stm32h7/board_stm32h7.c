@@ -13,8 +13,10 @@
 
 #define STM32H7_FLASH_BASE  0x08000000
 #define STM32H7_FLASH_SIZE  (2 * 1024 * 1024)
-#define STM32H7_RAM_BASE    0x20000000
+#define STM32H7_RAM_BASE    0x24000000  /* AXI SRAM */
 #define STM32H7_RAM_SIZE    (512 * 1024)
+#define STM32H7_DTCM_BASE   0x20000000
+#define STM32H7_DTCM_SIZE   (128 * 1024)
 #define STM32H7_SLOT_A      0x08020000
 #define STM32H7_SLOT_B      0x08100000
 #define STM32H7_RECOVERY    0x081E0000
@@ -59,6 +61,14 @@ void board_stm32h7_init_device_table(eos_device_table_t *table)
         .attributes = 0,
     };
     eos_device_table_add_memory(table, &ram_region);
+
+    eos_mem_region_t dtcm_region = {
+        .base = STM32H7_DTCM_BASE,
+        .size = STM32H7_DTCM_SIZE,
+        .type = EOS_MEM_USABLE,
+        .attributes = 0,
+    };
+    eos_device_table_add_memory(table, &dtcm_region);
 
     eos_periph_entry_t uart1 = {
         .type = EOS_PERIPH_UART,
