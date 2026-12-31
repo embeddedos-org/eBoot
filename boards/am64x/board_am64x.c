@@ -22,6 +22,18 @@
 #define RTIWDCTRL   (*(volatile uint32_t *)(RTI0_BASE + 0x90))
 #define RTIWDKEY    (*(volatile uint32_t *)(RTI0_BASE + 0x98))
 
+/* MAIN domain CTRL_MMR0. The reset register is in partition 6, which ignores
+ * writes until its two kick registers hold the unlock values. Addresses and
+ * values as in SOC_generateSwWarmResetMainDomain() of TI's MCU+ SDK. */
+#define CTRL_MMR0_BASE      0x43000000
+#define CTRL_LOCK6_KICK0    (*(volatile uint32_t *)(CTRL_MMR0_BASE + 0x19008))
+#define CTRL_LOCK6_KICK1    (*(volatile uint32_t *)(CTRL_MMR0_BASE + 0x1900C))
+#define CTRL_RST_CTRL       (*(volatile uint32_t *)(CTRL_MMR0_BASE + 0x18170))
+#define CTRL_KICK0_UNLOCK   0x68EF3490
+#define CTRL_KICK1_UNLOCK   0xD172BC5A
+#define CTRL_SW_MAIN_WARMRST_MASK   0xF
+#define CTRL_SW_MAIN_WARMRST        0x6
+
 static volatile uint32_t tick_ms = 0;
 
 static int am64x_flash_read(uint32_t addr, void *buf, size_t len)
@@ -75,7 +87,11 @@ static eos_reset_reason_t am64x_get_reset_reason(void) { return EOS_RESET_POWER_
 
 static void am64x_system_reset(void)
 {
-    /* Use CTRL_MMR for warm reset */
+    /* Software warm reset of the MAIN domain */
+    CTRL_LOCK6_KICK0 = CTRL_KICK0_UNLOCK;
+    CTRL_LOCK6_KICK1 = CTRL_KICK1_UNLOCK;
+    CTRL_RST_CTRL = (CTRL_RST_CTRL & ~(uint32_t)CTRL_SW_MAIN_WARMRST_MASK)
+                  | CTRL_SW_MAIN_WARMRST;
     while (1) {}
 }
 

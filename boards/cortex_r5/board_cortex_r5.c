@@ -46,6 +46,14 @@
 #define RTI_WDKEY_SEQ2  0xA35C
 
 /* ================================================================
+ * System exception control register. RESET is bits 15:14; any value but
+ * 01 resets the device.
+ * ================================================================ */
+#define SYS1_BASE       0xFFFFFF00
+#define SYS1_SYSECR     (*(volatile uint32_t *)(SYS1_BASE + 0xE0))
+#define SYSECR_RESET    (2u << 14)
+
+/* ================================================================
  * Simple tick counter (driven by RTI compare interrupt)
  * ================================================================ */
 static volatile uint32_t r5_tick_ms;
@@ -85,8 +93,9 @@ static eos_reset_reason_t r5_get_reset_reason(void)
 
 static void r5_system_reset(void)
 {
-    /* Force watchdog reset by not feeding */
-    while (1) { /* wait for DWD timeout */ }
+    /* Not by starving the watchdog: it may never have been started */
+    SYS1_SYSECR = SYSECR_RESET;
+    while (1) {}
 }
 
 /* ================================================================
