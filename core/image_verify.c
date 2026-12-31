@@ -115,8 +115,12 @@ int eos_image_verify_integrity(const eos_image_header_t *hdr, uint32_t addr)
     if (!hdr)
         return EOS_ERR_INVALID;
 
-    /* The payload address must not wrap past the end of the address space. */
-    if (hdr->hdr_size > UINT32_MAX - addr)
+    /* Neither the first nor the last payload byte may wrap past the end of the
+     * address space: the read loops add to a uint32_t address, so a payload
+     * that ran past the top would go on being read from address 0. */
+    if (hdr->hdr_size > UINT32_MAX - addr ||
+        (hdr->image_size != 0 &&
+         hdr->image_size - 1 > UINT32_MAX - addr - hdr->hdr_size))
         return EOS_ERR_INVALID;
 
     uint32_t payload_addr = addr + hdr->hdr_size;
