@@ -104,6 +104,14 @@ target_link_libraries(eboot_test_board_config PRIVATE eboot_core)
 add_test(NAME test_board_config COMMAND eboot_test_board_config)
 list(APPEND EBLDR_UNIT_TESTS test_board_config)
 
+# --- test_boot_status_version: The boot status shows the project version ---
+add_executable(eboot_test_boot_status_version unit/test_boot_status_version.c)
+target_link_libraries(eboot_test_boot_status_version PRIVATE eboot_core)
+target_compile_definitions(eboot_test_boot_status_version PRIVATE
+    EXPECTED_VERSION="${PROJECT_VERSION}")
+add_test(NAME test_boot_status_version COMMAND eboot_test_boot_status_version)
+list(APPEND EBLDR_UNIT_TESTS test_boot_status_version)
+
 # --- test_multicore: Multicore boot management ---
 add_executable(eboot_test_multicore unit/test_multicore.c)
 target_link_libraries(eboot_test_multicore PRIVATE eboot_core)

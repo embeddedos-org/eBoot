@@ -12,6 +12,11 @@
 #include "eos_bootctl.h"
 #include <string.h>
 
+/* Set by CMakeLists.txt from the project version. */
+#ifndef EBOOT_VERSION_STRING
+#define EBOOT_VERSION_STRING "unknown"
+#endif
+
 /* eos_hal_uart_write()/eos_hal_uart_read() are compatibility macros over the
  * HAL's single-UART API (eos_hal_uart_send()/eos_hal_uart_recv()), so they
  * expand without their port argument and it reads as unused under -Wextra.
@@ -35,7 +40,7 @@ static int uart_getc(uint8_t port, uint32_t timeout_ms)
 void eos_boot_menu_print_status(uint8_t uart_port)
 {
     uart_puts(uart_port, "\r\n=== eBootloader Status ===\r\n");
-    uart_puts(uart_port, "  Firmware: eBootloader v0.3.0\r\n");
+    uart_puts(uart_port, "  Firmware: eBootloader v" EBOOT_VERSION_STRING "\r\n");
     uart_puts(uart_port, "==========================\r\n");
 }
 
