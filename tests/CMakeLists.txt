@@ -328,6 +328,16 @@ target_link_libraries(eboot_test_watchdog_rollback PRIVATE eboot_core)
 add_test(NAME test_watchdog_rollback COMMAND eboot_test_watchdog_rollback)
 list(APPEND EBLDR_UNIT_TESTS test_watchdog_rollback)
 
+# --- test_imx8m_uart_init: the i.MX 8M UART leaves reset with its baud rate set ---
+# The test #includes board_imx8m.c with the UART1 base pointed at a RAM array.
+add_executable(eboot_test_imx8m_uart_init unit/test_imx8m_uart_init.c)
+target_include_directories(eboot_test_imx8m_uart_init PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../boards/imx8m
+)
+target_link_libraries(eboot_test_imx8m_uart_init PRIVATE eboot_core)
+add_test(NAME test_imx8m_uart_init COMMAND eboot_test_imx8m_uart_init)
+list(APPEND EBLDR_UNIT_TESTS test_imx8m_uart_init)
+
 # --- test_stm32f4_flash_layout: erase covers its range, regions own their sectors ---
 # board_stm32f4.c is cross-only, but its sector range helper and memory map
 # live in board_stm32f4.h as plain C.

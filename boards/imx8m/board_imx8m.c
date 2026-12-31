@@ -16,6 +16,8 @@
 #define UART_UTXD   (*(volatile uint32_t *)(IMX8M_UART1_BASE + 0x40))
 #define UART_UCR1   (*(volatile uint32_t *)(IMX8M_UART1_BASE + 0x80))
 #define UART_UCR2   (*(volatile uint32_t *)(IMX8M_UART1_BASE + 0x84))
+#define UART_UCR3   (*(volatile uint32_t *)(IMX8M_UART1_BASE + 0x88))
+#define UART_UFCR   (*(volatile uint32_t *)(IMX8M_UART1_BASE + 0x90))
 #define UART_USR1   (*(volatile uint32_t *)(IMX8M_UART1_BASE + 0x94))
 #define UART_USR2   (*(volatile uint32_t *)(IMX8M_UART1_BASE + 0x98))
 #define UART_UBIR   (*(volatile uint32_t *)(IMX8M_UART1_BASE + 0xA4))
@@ -40,9 +42,21 @@ static int imx8m_flash_read(uint32_t addr, void *buf, size_t len)
 
 static int imx8m_uart_init(uint32_t baud)
 {
-    (void)baud;
-    UART_UCR1 = (1 << 0);
-    UART_UCR2 = (1 << 1) | (1 << 2) | (1 << 5) | (1 << 14);
+    UART_UCR1 = 0;                  /* disabled while it is configured */
+
+    /* RFDIV = 4 divides the root clock by 2; TXTL and RXTL are the reset
+     * values. */
+    UART_UFCR = (2 << 10) | (4 << 7) | (1 << 0);
+
+    /* baud = (clock / 2) * (UBIR + 1) / (16 * (UBMR + 1)). With UBIR = 15
+     * the 16 cancels. */
+    UART_UBIR = 0xF;
+    UART_UBMR = IMX8M_UART_CLK_HZ / (2 * baud);
+
+    /* SRST is active low: 0 resets the UART, UBIR and UBMR included. */
+    UART_UCR2 = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 5) | (1 << 14); /* SRST, RXEN, TXEN, WS, IRTS */
+    UART_UCR3 |= (1 << 2);          /* RXDMUXSEL: has to be set on i.MX 8M */
+    UART_UCR1 = (1 << 0);           /* UARTEN */
     return EOS_OK;
 }
 

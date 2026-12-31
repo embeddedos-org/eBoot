@@ -22,6 +22,9 @@
 #define IMX8M_QSPI_SIZE            (64 * 1024 * 1024)
 
 #define IMX8M_UART1_BASE            0x30860000
+/* UART root clock: the 24 MHz oscillator, clock root source 0. The port does
+ * not program the CCM, so this has to match what ran before it. */
+#define IMX8M_UART_CLK_HZ           24000000
 #define IMX8M_UART2_BASE            0x30890000
 
 #define IMX8M_SLOT_A_ADDR           0x08100000
