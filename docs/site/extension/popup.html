@@ -22,8 +22,8 @@
       border-radius: 12px;
       font-size: 0.8rem;
       font-weight: bold;
-      background: #238636;
-      color: white;
+      background: #30363d;
+      color: #c9d1d9;
     }
     .btn {
       display: block;
@@ -34,7 +34,7 @@
       padding: 8px;
       margin-top: 10px;
       border-radius: 6px;
-      cursor: pointer;
+      cursor: not-allowed;
       text-align: center;
     }
     .btn:hover {
@@ -45,9 +45,9 @@
 </head>
 <body>
   <h3>eBoot Assistant</h3>
-  <p>Status: <span class="status-badge">Production Ready</span></p>
-  <p>Connected Device: None</p>
-  <button class="btn">Scan for Serial Ports</button>
-  <button class="btn" style="background: #238636; border-color: #2ea44f;">Flash Selected Image</button>
+  <p>Status: <span class="status-badge">Mock-up</span></p>
+  <p>This is a design sample. It does not connect to a board. To flash one, use <code>tools/eflash.py</code>.</p>
+  <button class="btn" disabled>Scan for Serial Ports</button>
+  <button class="btn" disabled>Flash Selected Image</button>
 </body>
 </html>

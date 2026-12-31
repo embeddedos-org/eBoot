@@ -121,8 +121,9 @@ with open(manifest_path) as f:
 
 test("Extension manifest_version is 3", manifest.get("manifest_version") == 3)
 test("Extension version is 3.0.1", manifest.get("version") == "3.0.1")
-test("Extension has serial permission", "serial" in manifest.get("permissions", []))
-test("Extension has usb permission", "usb" in manifest.get("permissions", []))
+# The extension is a mock-up: no script uses a permission.
+test("Extension is labelled as a mock-up", "mock-up" in manifest.get("name", ""))
+test("Extension asks for no permission", not manifest.get("permissions"))
 test("Extension popup.html exists", os.path.exists(os.path.join(repo, "docs/site/extension/popup.html")))
 
 # ─────────────────────────────────────────────────────────────────────────────

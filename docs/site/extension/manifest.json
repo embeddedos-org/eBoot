@@ -1,20 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "eBoot Monitor & Flash Assistant",
+  "name": "eBoot Assistant (mock-up)",
   "version": "3.0.1",
-  "description": "Production-ready companion extension for eBootloader to monitor and flash embedded boards directly from your web browser.",
-  "permissions": [
-    "serial",
-    "usb",
-    "storage"
-  ],
+  "description": "User interface mock-up. It does not connect to a board and does not flash anything.",
   "action": {
-    "default_popup": "popup.html",
-    "default_icon": "icon.png"
-  },
-  "icons": {
-    "16": "icon.png",
-    "48": "icon.png",
-    "128": "icon.png"
+    "default_popup": "popup.html"
   }
 }
