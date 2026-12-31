@@ -163,15 +163,23 @@ int eos_bootctl_load(eos_bootctl_t *bctl)
     if (!ops)
         return EOS_ERR_GENERIC;
 
+    /* A copy that could not be read is not a corrupt copy: the state it
+     * holds is unknown, and the caller must be told so (see below). */
+    bool unread = false;
+
     /* Try primary copy */
     int rc = eos_hal_flash_read(ops->bootctl_addr, bctl, sizeof(*bctl));
     if (rc == EOS_OK && eos_bootctl_validate(bctl))
         return EOS_OK;
+    if (rc != EOS_OK)
+        unread = true;
 
     /* Try backup copy */
     rc = eos_hal_flash_read(ops->bootctl_backup_addr, bctl, sizeof(*bctl));
     if (rc == EOS_OK && eos_bootctl_validate(bctl))
         return EOS_OK;
+    if (rc != EOS_OK)
+        unread = true;
 
     /* Both v2 copies are unreadable or corrupt. A v1 copy fails the v2
      * CRC by layout, not by damage: migrate it instead of dropping the
@@ -183,9 +191,12 @@ int eos_bootctl_load(eos_bootctl_t *bctl)
     if (rc == EOS_OK)
         return EOS_OK;
 
-    /* Both copies corrupt — initialize defaults */
+    /* No valid copy — initialize defaults. EOS_ERR_CRC says that both
+     * copies were read and neither is valid, so the defaults are what the
+     * bootloader boots. After a failed read the defaults are only a
+     * placeholder: the active slot on flash may be another one. */
     eos_bootctl_init_defaults(bctl);
-    return EOS_ERR_CRC;
+    return unread ? EOS_ERR_FLASH : EOS_ERR_CRC;
 }
 
 int eos_bootctl_save(eos_bootctl_t *bctl)

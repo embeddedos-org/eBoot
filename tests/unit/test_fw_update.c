@@ -422,6 +422,32 @@ TEST(test_begin_refuses_active_slot_and_leaves_it_intact)
     ASSERT(sim_flash[SIM_SLOT_B_ADDR + SIM_SLOT_B_SIZE - 1] == 0x5A);
 }
 
+static int bootctl_unreadable_flash_read(uint32_t addr, void *buf, size_t len)
+{
+    if (addr == sim_ops.bootctl_addr || addr == sim_ops.bootctl_backup_addr)
+        return EOS_ERR_FLASH;
+    return sim_flash_read(addr, buf, len);
+}
+
+TEST(test_begin_refuses_when_the_control_block_cannot_be_read)
+{
+    static eos_board_ops_t ops;
+    eos_fw_update_ctx_t ctx;
+
+    /* Slot B is running, but both reads of the control block fail, so the
+     * active slot is unknown. The defaults name slot A; trusting them
+     * erased slot B under the running image. */
+    persist_bootctl_active(EOS_SLOT_B);
+    memset(&sim_flash[SIM_SLOT_B_ADDR], 0x5A, SIM_SLOT_B_SIZE);
+    ops = sim_ops;
+    ops.flash_read = bootctl_unreadable_flash_read;
+    eos_hal_init(&ops);
+
+    ASSERT(eos_fw_update_begin(&ctx, EOS_SLOT_B) == EOS_ERR_FLASH);
+    ASSERT(sim_flash[SIM_SLOT_B_ADDR] == 0x5A);
+    ASSERT(sim_flash[SIM_SLOT_B_ADDR + SIM_SLOT_B_SIZE - 1] == 0x5A);
+}
+
 TEST(test_begin_accepts_inactive_slot)
 {
     eos_fw_update_ctx_t ctx;
@@ -524,6 +550,7 @@ int main(void)
     run_test_trailing_byte_is_rejected_the_same_across_chunk_boundaries();
     run_test_finalize_accepts_tlv_counter_equal_to_floor();
     run_test_begin_refuses_active_slot_and_leaves_it_intact();
+    run_test_begin_refuses_when_the_control_block_cannot_be_read();
     run_test_begin_accepts_inactive_slot();
     run_test_begin_refuses_default_active_slot_without_bootctl();
     run_test_read_image_counter_returns_tlv_counter();
