@@ -18,6 +18,9 @@ int eos_storage_init(eos_storage_dev_t *dev)
     if (!dev || !dev->ops || !dev->ops->init)
         return -1;
 
+    /* A failed re-init (media removed) must not leave the old state usable. */
+    dev->initialized = false;
+
     int rc = dev->ops->init(dev->ctx);
     if (rc == 0) {
         dev->initialized = true;
