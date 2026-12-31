@@ -131,18 +131,20 @@ typedef struct {
     uint32_t detail;
 } eos_boot_log_entry_t;
 
-/* Boot log events */
+/* Boot log events. A code marked "reserved" is defined and decoded by
+ * tools/uart_recovery.py, but nothing in core/, stage0/ or stage1/ appends
+ * it, so its absence from a log says nothing. */
 #define EOS_LOG_BOOT_START      0x01
 #define EOS_LOG_IMAGE_VALID     0x02
 #define EOS_LOG_IMAGE_INVALID   0x03
 #define EOS_LOG_SLOT_SELECTED   0x04
 #define EOS_LOG_ROLLBACK        0x05
 #define EOS_LOG_RECOVERY_ENTER  0x06
-#define EOS_LOG_UPGRADE_START   0x07
-#define EOS_LOG_UPGRADE_DONE    0x08
-#define EOS_LOG_CONFIRM         0x09
+#define EOS_LOG_UPGRADE_START   0x07  /* reserved */
+#define EOS_LOG_UPGRADE_DONE    0x08  /* reserved */
+#define EOS_LOG_CONFIRM         0x09  /* reserved */
 #define EOS_LOG_FACTORY_RESET   0x0A
-#define EOS_LOG_WATCHDOG_RESET  0x0B
+#define EOS_LOG_WATCHDOG_RESET  0x0B  /* reserved; see the detail of BOOT_START */
 #define EOS_LOG_BOOT_FAIL       0x0C
 #define EOS_LOG_FACTORY_RESET_FAILED 0x0D  /* a FACTORY command stopped at the step in `detail` */
 /* Recovery-session authentication. Emitted by core/recovery.c; decoded by

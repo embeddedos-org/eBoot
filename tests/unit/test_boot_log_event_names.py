@@ -10,13 +10,14 @@ codes to names for the `log` command. The table stopped at 0x21, so the one
 event that says "this device was never provisioned" printed as UNKNOWN(0x22)
 on the client that exists to read it. Nothing tied the three lists together.
 
-Three rules, all source-level, all cheap:
+Four rules, all source-level, all cheap:
 
 1. Every event passed to eos_boot_log_append() in core/, stage0/ and stage1/
    is an EOS_LOG_* name, never a literal.
 2. Every EOS_LOG_* code defined in include/eos_types.h is in the client's
    BOOT_LOG_EVENT_NAMES, under the same name minus the prefix.
 3. The client names no code the header does not define.
+4. An event nothing appends is marked reserved where it is defined.
 """
 
 import ast
@@ -109,6 +110,24 @@ def test_client_names_no_event_the_header_does_not_define():
     extra = sorted("0x%02X: %s" % (code, name) for code, name in client_events().items()
                    if code not in codes)
     assert not extra, "tools/uart_recovery.py names codes the firmware never emits: %s" % extra
+
+
+def reserved_events(text):
+    """Names whose #define line carries a comment starting with "reserved"."""
+    return set(re.findall(
+        r"^\s*#define\s+EOS_LOG_([A-Z0-9_]+)\s+0x[0-9A-Fa-f]+[ \t]*/\*\s*reserved\b", text, re.M))
+
+
+def test_every_event_is_either_appended_or_marked_reserved():
+    """A code nothing appends has to say so: a reader of the log otherwise
+    waits for an entry that cannot appear. A code that gains its first
+    append site has to lose the mark in the same change."""
+    reserved = reserved_events(TYPES_H.read_text(encoding="utf-8"))
+    appended = {expr[len("EOS_LOG_"):] for _, expr in firmware_append_sites()}
+    unmarked = sorted(set(header_events()) - appended - reserved)
+    assert not unmarked, "never appended and not marked reserved in eos_types.h: %s" % unmarked
+    stale = sorted(reserved & appended)
+    assert not stale, "marked reserved in eos_types.h but appended: %s" % stale
 
 
 def test_the_authentication_events_are_named_and_decodable():
