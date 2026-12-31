@@ -552,7 +552,7 @@ if(NOT EBLDR_BOARD STREQUAL "none" AND CMAKE_CROSSCOMPILING)
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/eflash.py
                 flash --board ${EBLDR_BOARD}
                 --image ${CMAKE_CURRENT_BINARY_DIR}/eboot_firmware.bin
-                --verify --reset
+                --stage 1 --reset
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             COMMENT "Flashing ${EBLDR_BOARD} via eFlash"
             VERBATIM

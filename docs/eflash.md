@@ -9,7 +9,7 @@
 python tools/eflash.py list
 
 # Flash an STM32F4 board
-python tools/eflash.py flash --board stm32f4 --image build/eboot_firmware.bin --verify --reset
+python tools/eflash.py flash --board stm32f4 --image build/eboot_firmware.bin --stage 1 --reset
 
 # Flash nRF52
 python tools/eflash.py flash --board nrf52 --image build/eboot_firmware.bin
@@ -21,7 +21,7 @@ python tools/eflash.py flash --board esp32 --image build/eboot_firmware.bin --po
 python tools/eflash.py flash --board rpi4 --image build/eboot_firmware.bin --mount /media/user/boot
 
 # Dry-run (show command without executing)
-python tools/eflash.py flash --board stm32f4 --image build/eboot_firmware.bin --dry-run
+python tools/eflash.py flash --board stm32f4 --image build/eboot_firmware.bin --stage 1 --dry-run
 ```
 
 ## CMake Integration
@@ -31,7 +31,7 @@ When building with CMake, use the `flash` target:
 ```bash
 cmake -B build -DEBLDR_BOARD=stm32f4 -DCMAKE_TOOLCHAIN_FILE=toolchains/arm-none-eabi.cmake
 cmake --build build
-cmake --build build --target flash          # Flash firmware
+cmake --build build --target flash          # Flash stage-1 (eboot_firmware.bin)
 cmake --build build --target flash_stage0   # Flash stage-0 only
 cmake --build build --target flash_info     # Show flash tool info
 ```
@@ -74,6 +74,7 @@ python tools/eflash.py flash --board <name> --image <path> [options]
 | `--image`, `-i` | Firmware image file (`.bin` or `.eimg`) |
 | `--address`, `-a` | Override flash address (hex) |
 | `--port`, `-p` | Serial port (for UART boards like ESP32) |
+| `--stage` | `0` (default) uses the board's `flash_address`, where stage-0 goes; `1` uses its `stage1_address`, where `eboot_firmware.bin` is linked (stm32f4, cortex_r5) |
 | `--device`, `-d` | Target device path (for disk boards like x86) |
 | `--mount`, `-m` | SD card mount point (for RPi4) |
 | `--verify` | Verify image after flashing |
