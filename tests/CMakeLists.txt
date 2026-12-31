@@ -138,6 +138,12 @@ target_link_libraries(eboot_test_slot_manager PRIVATE eboot_core)
 add_test(NAME test_slot_manager COMMAND eboot_test_slot_manager)
 list(APPEND EBLDR_UNIT_TESTS test_slot_manager)
 
+# --- test_boot_policy: which slot the boot policy selects ---
+add_executable(eboot_test_boot_policy unit/test_boot_policy.c)
+target_link_libraries(eboot_test_boot_policy PRIVATE eboot_core)
+add_test(NAME test_boot_policy COMMAND eboot_test_boot_policy)
+list(APPEND EBLDR_UNIT_TESTS test_boot_policy)
+
 # --- test_boot_log: Boot log subsystem ---
 add_executable(eboot_test_boot_log unit/test_boot_log.c)
 target_link_libraries(eboot_test_boot_log PRIVATE eboot_core)
