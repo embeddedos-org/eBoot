@@ -39,6 +39,7 @@ Supports Ed25519 signatures (default) and SHA-256 integrity hashes.
 
 import argparse
 import hashlib
+import os
 import struct
 import sys
 
@@ -180,6 +181,18 @@ def cmd_keygen(args):
         print("Error: pip install cryptography")
         sys.exit(1)
 
+    priv_path = args.output + "_private.pem"
+    pub_path = args.output + "_public.pem"
+    raw_path = args.output + "_public.raw"
+    # Devices built with a key can be given signed firmware only for as long
+    # as that key exists, so an existing one is not replaced by default.
+    existing = [p for p in (priv_path, pub_path, raw_path) if os.path.lexists(p)]
+    if existing and not args.force:
+        print(f"Error: key file already exists: {', '.join(existing)}", file=sys.stderr)
+        print("Choose another --output, or pass --force to replace the keypair.",
+              file=sys.stderr)
+        sys.exit(1)
+
     private_key = Ed25519PrivateKey.generate()
     public_key = private_key.public_key()
 
@@ -189,7 +202,6 @@ def cmd_keygen(args):
         serialization.PrivateFormat.PKCS8,
         serialization.NoEncryption(),
     )
-    priv_path = args.output + "_private.pem"
     with open(priv_path, 'wb') as f:
         f.write(priv_pem)
 
@@ -198,7 +210,6 @@ def cmd_keygen(args):
         serialization.Encoding.PEM,
         serialization.PublicFormat.SubjectPublicKeyInfo,
     )
-    pub_path = args.output + "_public.pem"
     with open(pub_path, 'wb') as f:
         f.write(pub_pem)
 
@@ -207,7 +218,6 @@ def cmd_keygen(args):
         serialization.Encoding.Raw,
         serialization.PublicFormat.Raw,
     )
-    raw_path = args.output + "_public.raw"
     with open(raw_path, 'wb') as f:
         f.write(pub_raw)
 
@@ -386,6 +396,8 @@ def main():
     # keygen
     p_kg = sub.add_parser('keygen', help='Generate Ed25519 keypair')
     p_kg.add_argument('--output', default='eos_key', help='Key file prefix')
+    p_kg.add_argument('--force', action='store_true',
+                      help='Replace an existing keypair')
 
     # sign
     p_sign = sub.add_parser('sign', help='Sign a firmware binary')
