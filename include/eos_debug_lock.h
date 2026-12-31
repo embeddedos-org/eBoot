@@ -7,10 +7,14 @@
  * @brief Debug interface (JTAG/SWD) lock management
  *
  * Provides APIs to disable debug probes in production builds.
- * Controlled by build-time EBLDR_DEBUG_LOCK option:
- *   ALWAYS     — lock at every boot
- *   PRODUCTION — lock only if debug fuse is blown
- *   NEVER      — never lock (development only)
+ * eos_debug_lock_apply() follows the policy in the EBLDR_DEBUG_LOCK_POLICY
+ * macro, one of the eos_debug_lock_policy_t values. It is a compile
+ * definition (no CMake option sets it) and defaults to PRODUCTION:
+ *   EOS_DEBUG_LOCK_ALWAYS     — lock on every call
+ *   EOS_DEBUG_LOCK_PRODUCTION — lock unless EBLDR_DEBUG_BUILD is defined,
+ *                               which CMakeLists.txt does for a Debug
+ *                               cross-build of a board
+ *   EOS_DEBUG_LOCK_NEVER      — never lock (development only)
  */
 
 #ifndef EOS_DEBUG_LOCK_H
