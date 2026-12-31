@@ -289,7 +289,9 @@ static inline void eos_hal_set_msp(uint32_t addr) {
 #elif defined(__ARM_ARCH) && (__ARM_ARCH <= 7)
     __asm volatile ("MOV SP, %0" : : "r" (addr));
 #elif defined(__riscv)
-    __asm volatile ("mv sp, %0" : : "r" (addr));
+    /* RV64 keeps a 32-bit value sign-extended in a register: without the cast
+     * 0x80000000 would become 0xFFFFFFFF80000000. */
+    __asm volatile ("mv sp, %0" : : "r" ((uintptr_t)addr));
 #else
     (void)addr;
 #endif
