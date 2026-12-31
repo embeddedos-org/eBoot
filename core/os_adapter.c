@@ -8,7 +8,7 @@
  *
  * Default bare-metal adapter uses HAL functions for all operations:
  * - lock/unlock → disable/enable interrupts
- * - delay_ms → busy-wait on eos_hal_get_tick_ms()
+ * - delay_ms → busy-wait on eos_hal_get_tick_ms(); no delay without that op
  * - log_print → eos_hal_uart_send()
  * - memory_barrier → compiler barrier
  * - atomic → volatile read/write
@@ -37,6 +37,12 @@ static void default_mutex_unlock(void)
 
 static void default_delay_ms(uint32_t ms)
 {
+    /* Without a tick source eos_hal_get_tick_ms() is always 0 and the wait
+     * below would never end. Such a board gets no delay. */
+    const eos_board_ops_t *ops = eos_hal_get_ops();
+    if (!ops || !ops->get_tick_ms)
+        return;
+
     uint32_t start = eos_hal_get_tick_ms();
     while ((eos_hal_get_tick_ms() - start) < ms) {
         /* busy-wait */
