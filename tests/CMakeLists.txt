@@ -206,6 +206,12 @@ target_link_libraries(eboot_test_storage PRIVATE eboot_core)
 add_test(NAME test_storage COMMAND eboot_test_storage)
 list(APPEND EBLDR_UNIT_TESTS test_storage)
 
+# --- test_fdt_load: device tree copy out of flash ---
+add_executable(eboot_test_fdt_load unit/test_fdt_load.c)
+target_link_libraries(eboot_test_fdt_load PRIVATE eboot_core)
+add_test(NAME test_fdt_load COMMAND eboot_test_fdt_load)
+list(APPEND EBLDR_UNIT_TESTS test_fdt_load)
+
 # --- test_storage_dump: eos_storage_dump() type-name bounds ---
 # The body of eos_storage_dump() is inside #ifdef EBOOT_ENABLE_PRINTF, which
 # eboot_core is not built with, so in test_storage above the function is

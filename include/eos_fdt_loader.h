@@ -53,6 +53,7 @@ typedef struct {
  *   -6  the blob is malformed: an offset or length escapes it
  *   -7  the property is larger than the caller's buffer (see below)
  *   -8  the node path is deeper than FDT_MAX_PATH_DEPTH components
+ *   -9  the blob could not be read from flash
  */
 
 /**
@@ -73,6 +74,15 @@ typedef struct {
  */
 int eos_fdt_validate(const void *fdt_blob, uint32_t avail);
 
+/**
+ * Copy a blob from flash into @p dest and validate the copy.
+ *
+ * @param flash_addr  flash address, read through eos_hal_flash_read(), so the
+ *                    board's flash_read op has to be registered.
+ * @param max_size    capacity of @p dest.
+ *
+ * On failure the contents of @p dest are not a usable tree.
+ */
 int eos_fdt_load(uint32_t flash_addr, void *dest, uint32_t max_size);
 
 /**
