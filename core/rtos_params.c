@@ -98,6 +98,9 @@ int eos_rtos_params_validate(void)
     if (boot_params.magic != EOS_BOOT_PARAMS_MAGIC) {
         return EOS_ERR_INVALID;
     }
+    if (boot_params.version != EOS_BOOT_PARAMS_VERSION) {
+        return EOS_ERR_VERSION;
+    }
 
     uint32_t expected = compute_params_crc(&boot_params);
     if (boot_params.crc32 != expected) {

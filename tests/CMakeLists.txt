@@ -138,6 +138,14 @@ target_link_libraries(eboot_test_slot_manager PRIVATE eboot_core)
 add_test(NAME test_slot_manager COMMAND eboot_test_slot_manager)
 list(APPEND EBLDR_UNIT_TESTS test_slot_manager)
 
+# --- test_rtos_params_version: Boot parameters of another version are refused ---
+add_executable(eboot_test_rtos_params_version unit/test_rtos_params_version.c)
+target_include_directories(eboot_test_rtos_params_version PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../include
+)
+add_test(NAME test_rtos_params_version COMMAND eboot_test_rtos_params_version)
+list(APPEND EBLDR_UNIT_TESTS test_rtos_params_version)
+
 # --- test_boot_log: Boot log subsystem ---
 add_executable(eboot_test_boot_log unit/test_boot_log.c)
 target_link_libraries(eboot_test_boot_log PRIVATE eboot_core)
