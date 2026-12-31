@@ -83,6 +83,7 @@ int eos_pci_enumerate(eos_pci_bus_t *bus)
 const eos_pci_device_t *eos_pci_find_device(const eos_pci_bus_t *bus,
                                              uint16_t vendor, uint16_t device)
 {
+    if (!bus) return NULL;
     for (int i = 0; i < bus->count; i++) {
         if (bus->devices[i].vendor_id == vendor &&
             bus->devices[i].device_id == device)
@@ -94,6 +95,7 @@ const eos_pci_device_t *eos_pci_find_device(const eos_pci_bus_t *bus,
 const eos_pci_device_t *eos_pci_find_class(const eos_pci_bus_t *bus,
                                             uint16_t class_code)
 {
+    if (!bus) return NULL;
     for (int i = 0; i < bus->count; i++) {
         if (bus->devices[i].class_code == class_code)
             return &bus->devices[i];
