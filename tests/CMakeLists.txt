@@ -258,6 +258,12 @@ target_link_libraries(eboot_test_fw_decrypt PRIVATE eboot_core)
 add_test(NAME test_fw_decrypt COMMAND eboot_test_fw_decrypt)
 list(APPEND EBLDR_UNIT_TESTS test_fw_decrypt)
 
+# --- test_bmc_handoff: no BMC is reported without a transport ---
+add_executable(eboot_test_bmc_handoff unit/test_bmc_handoff.c)
+target_link_libraries(eboot_test_bmc_handoff PRIVATE eboot_core)
+add_test(NAME test_bmc_handoff COMMAND eboot_test_bmc_handoff)
+list(APPEND EBLDR_UNIT_TESTS test_bmc_handoff)
+
 # --- test_boot_verify_failclosed: signed-image verification negatives ---
 add_executable(eboot_test_boot_verify_failclosed unit/test_boot_verify_failclosed.c)
 target_link_libraries(eboot_test_boot_verify_failclosed PRIVATE eboot_core)
