@@ -9,6 +9,9 @@
 
 #include "eos_runtime_svc.h"
 #include <string.h>
+#ifdef EBOOT_ENABLE_PRINTF
+#include <stdio.h>
+#endif
 
 static eos_runtime_var_t var_store[EOS_RTSVC_MAX_VARS];
 static uint32_t var_count = 0;
