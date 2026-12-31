@@ -21,9 +21,14 @@
  * UsageFault has the core fetch that vector from whatever code follows.
  */
 
+#include "eos_hal.h"
 #include <stdint.h>
 
 extern int eboot_main(void);
+
+/* Provided by the board port */
+extern void board_early_init(void);
+extern const eos_board_ops_t *board_get_ops(void);
 
 static void default_handler(void)
 {
@@ -62,6 +67,14 @@ void Reset_Handler(void)
     /* cppcheck-suppress comparePointers  // same: _sbss and _ebss bound the .bss the linker script emitted */
     while (dst < &_ebss)
         *dst++ = 0;
+
+    /* Stage-1 is an image of its own: the board that stage-0 registered was
+     * in stage-0's RAM. Without this every HAL call fails, and stage-1 can
+     * read neither the boot control block nor a slot. Stage-0 also stopped
+     * the tick and masked interrupts before it jumped here. */
+    eos_hal_init(board_get_ops());
+    board_early_init();
+    eos_hal_enable_interrupts();
 
     (void)eboot_main();
 
