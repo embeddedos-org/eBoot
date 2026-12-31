@@ -30,7 +30,6 @@
 #define CEVA_CPU_HZ                1000000000
 #define CEVA_BOARD_ID              0xFC01
 
-void board_ceva_early_init(void);
 const eos_board_ops_t *board_ceva_get_ops(void);
 
 #endif /* BOARD_CEVA_H */

@@ -30,7 +30,6 @@
 #define ESP32C3_CPU_HZ                160000000
 #define ESP32C3_BOARD_ID              0x0301
 
-void board_esp32c3_early_init(void);
 const eos_board_ops_t *board_esp32c3_get_ops(void);
 
 #endif /* BOARD_ESP32C3_H */

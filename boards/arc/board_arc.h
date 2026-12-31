@@ -30,7 +30,6 @@
 #define ARC_CPU_HZ                100000000
 #define ARC_BOARD_ID              0xFE01
 
-void board_arc_early_init(void);
 const eos_board_ops_t *board_arc_get_ops(void);
 
 #endif /* BOARD_ARC_H */

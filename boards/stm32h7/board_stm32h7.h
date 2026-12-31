@@ -35,7 +35,6 @@
 #define STM32H7_CPU_HZ              480000000
 #define STM32H7_BOARD_ID            0x0450
 
-void board_stm32h7_early_init(void);
 const eos_board_ops_t *board_stm32h7_get_ops(void);
 
 #endif /* BOARD_STM32H7_H */

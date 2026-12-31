@@ -30,7 +30,6 @@
 #define FR450_CPU_HZ                400000000
 #define FR450_BOARD_ID              0x0B01
 
-void board_frv_early_init(void);
 const eos_board_ops_t *board_frv_get_ops(void);
 
 #endif /* BOARD_FRV_H */

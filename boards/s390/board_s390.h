@@ -30,7 +30,6 @@
 #define S390_CPU_HZ                5200000000
 #define S390_BOARD_ID              0x0B01
 
-void board_s390_early_init(void);
 const eos_board_ops_t *board_s390_get_ops(void);
 
 #endif /* BOARD_S390_H */

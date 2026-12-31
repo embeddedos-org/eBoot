@@ -30,7 +30,6 @@
 #define M68K_CPU_HZ                 90000000
 #define M68K_BOARD_ID               0x1201
 
-void board_m68k_early_init(void);
 const eos_board_ops_t *board_m68k_get_ops(void);
 
 #endif /* BOARD_M68K_H */

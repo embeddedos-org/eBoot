@@ -30,7 +30,6 @@
 #define TRICORE_CPU_HZ                300000000
 #define TRICORE_BOARD_ID              0xF301
 
-void board_tricore_early_init(void);
 const eos_board_ops_t *board_tricore_get_ops(void);
 
 #endif /* BOARD_TRICORE_H */

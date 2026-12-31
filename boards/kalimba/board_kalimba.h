@@ -30,7 +30,6 @@
 #define KALIMBA_CPU_HZ                120000000
 #define KALIMBA_BOARD_ID              0x0D01
 
-void board_kalimba_early_init(void);
 const eos_board_ops_t *board_kalimba_get_ops(void);
 
 #endif /* BOARD_KALIMBA_H */

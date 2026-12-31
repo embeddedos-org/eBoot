@@ -30,7 +30,6 @@
 #define BLACKFIN_CPU_HZ                600000000
 #define BLACKFIN_BOARD_ID              0xF901
 
-void board_blackfin_early_init(void);
 const eos_board_ops_t *board_blackfin_get_ops(void);
 
 #endif /* BOARD_BLACKFIN_H */

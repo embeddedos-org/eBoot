@@ -30,7 +30,6 @@
 #define CORTEX_A76_CPU_HZ                2400000000
 #define CORTEX_A76_BOARD_ID              0xBD76
 
-void board_cortex_a76_early_init(void);
 const eos_board_ops_t *board_cortex_a76_get_ops(void);
 
 #endif /* BOARD_CORTEX_A76_H */

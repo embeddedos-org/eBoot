@@ -30,7 +30,6 @@
 #define RL78_CPU_HZ                32000000
 #define RL78_BOARD_ID              0xF101
 
-void board_rl78_early_init(void);
 const eos_board_ops_t *board_rl78_get_ops(void);
 
 #endif /* BOARD_RL78_H */

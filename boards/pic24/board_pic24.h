@@ -30,7 +30,6 @@
 #define PIC24_CPU_HZ                32000000
 #define PIC24_BOARD_ID              0xD501
 
-void board_pic24_early_init(void);
 const eos_board_ops_t *board_pic24_get_ops(void);
 
 #endif /* BOARD_PIC24_H */

@@ -30,7 +30,6 @@
 #define ESP32S3_CPU_HZ                240000000
 #define ESP32S3_BOARD_ID              0x0201
 
-void board_esp32s3_early_init(void);
 const eos_board_ops_t *board_esp32s3_get_ops(void);
 
 #endif /* BOARD_ESP32S3_H */

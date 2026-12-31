@@ -36,7 +36,6 @@
 #define IMX8M_BOARD_ID              0x824D
 #define IMX8M_PLATFORM              EOS_PLATFORM_ARM_CA53
 
-void board_imx8m_early_init(void);
 const eos_board_ops_t *board_imx8m_get_ops(void);
 
 #endif /* BOARD_IMX8M_H */

@@ -30,7 +30,6 @@
 #define C6000_CPU_HZ                456000000
 #define C6000_BOARD_ID              0xE301
 
-void board_c6000_early_init(void);
 const eos_board_ops_t *board_c6000_get_ops(void);
 
 #endif /* BOARD_C6000_H */

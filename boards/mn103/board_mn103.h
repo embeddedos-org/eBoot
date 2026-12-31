@@ -30,7 +30,6 @@
 #define MN103_CPU_HZ                200000000
 #define MN103_BOARD_ID              0x1001
 
-void board_mn103_early_init(void);
 const eos_board_ops_t *board_mn103_get_ops(void);
 
 #endif /* BOARD_MN103_H */

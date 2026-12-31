@@ -30,7 +30,6 @@
 #define LM32_CPU_HZ                100000000
 #define LM32_BOARD_ID              0xF801
 
-void board_lm32_early_init(void);
 const eos_board_ops_t *board_lm32_get_ops(void);
 
 #endif /* BOARD_LM32_H */

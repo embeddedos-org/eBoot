@@ -30,7 +30,6 @@
 #define AVR_CPU_HZ                16000000
 #define AVR_BOARD_ID              0xD101
 
-void board_avr_early_init(void);
 const eos_board_ops_t *board_avr_get_ops(void);
 
 #endif /* BOARD_AVR_H */

@@ -30,7 +30,6 @@
 #define PXA270_CPU_HZ                624000000
 #define PXA270_BOARD_ID              0x0A02
 
-void board_xscale_early_init(void);
 const eos_board_ops_t *board_xscale_get_ops(void);
 
 #endif /* BOARD_XSCALE_H */

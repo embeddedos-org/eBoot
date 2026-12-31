@@ -30,7 +30,6 @@
 #define C28X_CPU_HZ                200000000
 #define C28X_BOARD_ID              0xE201
 
-void board_c28x_early_init(void);
 const eos_board_ops_t *board_c28x_get_ops(void);
 
 #endif /* BOARD_C28X_H */

@@ -30,7 +30,6 @@
 #define MIPS_CPU_HZ                 400000000
 #define MIPS_BOARD_ID               0x0F01
 
-void board_mips_early_init(void);
 const eos_board_ops_t *board_mips_get_ops(void);
 
 #endif /* BOARD_MIPS_H */

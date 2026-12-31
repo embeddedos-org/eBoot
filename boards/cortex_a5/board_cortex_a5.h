@@ -30,7 +30,6 @@
 #define CORTEX_A5_CPU_HZ                536000000
 #define CORTEX_A5_BOARD_ID              0xB501
 
-void board_cortex_a5_early_init(void);
 const eos_board_ops_t *board_cortex_a5_get_ops(void);
 
 #endif /* BOARD_CORTEX_A5_H */

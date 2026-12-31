@@ -25,7 +25,6 @@
 
 #define X86_PLATFORM                EOS_PLATFORM_X86_64
 
-void board_x86_64_efi_early_init(void);
 const eos_board_ops_t *board_x86_64_efi_get_ops(void);
 
 #endif /* BOARD_X86_64_EFI_H */

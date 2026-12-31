@@ -30,7 +30,6 @@
 #define PARISC_CPU_HZ                875000000
 #define PARISC_BOARD_ID              0x0801
 
-void board_parisc_early_init(void);
 const eos_board_ops_t *board_parisc_get_ops(void);
 
 #endif /* BOARD_PARISC_H */

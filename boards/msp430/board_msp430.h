@@ -30,7 +30,6 @@
 #define MSP430_CPU_HZ                16000000
 #define MSP430_BOARD_ID              0xE101
 
-void board_msp430_early_init(void);
 const eos_board_ops_t *board_msp430_get_ops(void);
 
 #endif /* BOARD_MSP430_H */

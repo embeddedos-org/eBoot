@@ -30,7 +30,6 @@
 #define AVR32_CPU_HZ                66000000
 #define AVR32_BOARD_ID              0xD201
 
-void board_avr32_early_init(void);
 const eos_board_ops_t *board_avr32_get_ops(void);
 
 #endif /* BOARD_AVR32_H */

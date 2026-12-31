@@ -30,7 +30,6 @@
 #define PRU_CPU_HZ                200000000
 #define PRU_BOARD_ID              0xE401
 
-void board_pru_early_init(void);
 const eos_board_ops_t *board_pru_get_ops(void);
 
 #endif /* BOARD_PRU_H */

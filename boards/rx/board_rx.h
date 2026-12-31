@@ -30,7 +30,6 @@
 #define RX_CPU_HZ                120000000
 #define RX_BOARD_ID              0xF201
 
-void board_rx_early_init(void);
 const eos_board_ops_t *board_rx_get_ops(void);
 
 #endif /* BOARD_RX_H */

@@ -30,7 +30,6 @@
 #define NIOS2_CPU_HZ                250000000
 #define NIOS2_BOARD_ID              0xF601
 
-void board_nios2_early_init(void);
 const eos_board_ops_t *board_nios2_get_ops(void);
 
 #endif /* BOARD_NIOS2_H */

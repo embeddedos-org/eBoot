@@ -29,7 +29,6 @@
 #define SA1110_CPU_HZ               206000000
 #define SA1110_BOARD_ID             0x0A01
 
-void board_strongarm_early_init(void);
 const eos_board_ops_t *board_strongarm_get_ops(void);
 
 #endif /* BOARD_STRONGARM_H */

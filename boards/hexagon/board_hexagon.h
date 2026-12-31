@@ -30,7 +30,6 @@
 #define HEXAGON_CPU_HZ                1500000000
 #define HEXAGON_BOARD_ID              0xFB01
 
-void board_hexagon_early_init(void);
 const eos_board_ops_t *board_hexagon_get_ops(void);
 
 #endif /* BOARD_HEXAGON_H */

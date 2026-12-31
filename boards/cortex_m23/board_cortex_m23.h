@@ -30,7 +30,6 @@
 #define CORTEX_M23_CPU_HZ                96000000
 #define CORTEX_M23_BOARD_ID              0x2301
 
-void board_cortex_m23_early_init(void);
 const eos_board_ops_t *board_cortex_m23_get_ops(void);
 
 #endif /* BOARD_CORTEX_M23_H */

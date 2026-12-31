@@ -30,7 +30,6 @@
 #define PIC16_CPU_HZ                20000000
 #define PIC16_BOARD_ID              0xD301
 
-void board_pic16_early_init(void);
 const eos_board_ops_t *board_pic16_get_ops(void);
 
 #endif /* BOARD_PIC16_H */

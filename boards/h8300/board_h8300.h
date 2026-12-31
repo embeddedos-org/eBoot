@@ -30,7 +30,6 @@
 #define H83069_CPU_HZ                25000000
 #define H83069_BOARD_ID              0x0D01
 
-void board_h8300_early_init(void);
 const eos_board_ops_t *board_h8300_get_ops(void);
 
 #endif /* BOARD_H8300_H */

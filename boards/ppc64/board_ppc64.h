@@ -30,7 +30,6 @@
 #define PPC64_CPU_HZ                4000000000
 #define PPC64_BOARD_ID              0x0601
 
-void board_ppc64_early_init(void);
 const eos_board_ops_t *board_ppc64_get_ops(void);
 
 #endif /* BOARD_PPC64_H */

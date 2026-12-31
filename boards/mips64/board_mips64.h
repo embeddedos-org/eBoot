@@ -30,7 +30,6 @@
 #define MIPS64_CPU_HZ                1500000000
 #define MIPS64_BOARD_ID              0x0401
 
-void board_mips64_early_init(void);
 const eos_board_ops_t *board_mips64_get_ops(void);
 
 #endif /* BOARD_MIPS64_H */

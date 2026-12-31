@@ -45,7 +45,6 @@
 #define SAMD51_BOARD_ID              0xD51A
 #define SAMD51_PLATFORM              EOS_PLATFORM_ARM_CM4
 
-void board_samd51_early_init(void);
 const eos_board_ops_t *board_samd51_get_ops(void);
 
 #endif /* BOARD_SAMD51_H */

@@ -29,7 +29,6 @@
 #define ESP32_BOARD_ID              0xE532
 #define ESP32_PLATFORM              EOS_PLATFORM_XTENSA
 
-void board_esp32_early_init(void);
 const eos_board_ops_t *board_esp32_get_ops(void);
 
 #endif /* BOARD_ESP32_H */
