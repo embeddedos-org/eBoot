@@ -485,11 +485,13 @@ static int ymodem_receive(eos_fw_transport_t *tp, eos_fw_update_ctx_t *ctx)
         }
 
         /* A sender that missed our ACK retransmits the previous block.
-         * Acknowledge it again, but do not write it a second time. */
+         * Acknowledge it again, but do not write it a second time -- and do
+         * not feed the watchdog for it. A copy is not progress: the watchdog
+         * was fed when the block was accepted, and it is the only bound on a
+         * sender that repeats one block for ever (#258). */
         if (blk_num == (uint8_t)(expected_blk - 1u)) {
             c = XMODEM_ACK;
             eos_hal_uart_send(&c, 1);
-            eos_hal_watchdog_feed();
             continue;
         }
 
