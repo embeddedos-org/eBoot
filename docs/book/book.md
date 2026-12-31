@@ -946,38 +946,47 @@ EOS_REGISTER_BOARD(stm32f4_ops);
 
 ## Chapter 10: Supported Platforms Reference
 
-### 10.1 Board Compatibility Matrix
+### 10.1 Selected Board Ports
 
-| Board | Architecture | MCU / SoC | Flash | RAM | Industry Use |
-|---|---|---|---|---|---|
-| STM32F4 | ARM Cortex-M4 | STM32F407 | 1 MB | 192 KB | Motor control, sensors |
-| STM32H7 | ARM Cortex-M7 | STM32H743 | 2 MB | 1 MB | DSP, high-speed graphics |
-| nRF52 | ARM Cortex-M4F | nRF52840 | 1 MB | 256 KB | BLE wearables, IoT |
-| SAMD51 | ARM Cortex-M4F | ATSAMD51 | 1 MB | 256 KB | Arduino/Adafruit IoT |
-| Raspberry Pi 4 | ARM64 Cortex-A72 | BCM2711 | SD card | 1-8 GB | Edge gateways |
-| NXP i.MX 8M | ARM64 Cortex-A53 | i.MX8M Mini | eMMC | 1-4 GB | Industrial HMI |
-| TI AM64x | ARM A53+R5F | AM6442 Sitara | eMMC/QSPI | 2 GB | PLCs, factory automation |
-| RISC-V 64 virt | RISC-V 64 | QEMU virt | Virtual | Virtual | Development & testing |
-| SiFive HiFive | RISC-V U74 | FU740 | SPI flash | 8-16 GB | Linux eval board |
-| ESP32 | Xtensa LX6 | ESP32 | 4 MB | 520 KB | Wi-Fi/BLE IoT |
-| x86_64 EFI | x86_64 | UEFI PCs | NVMe/SSD | 4+ GB | Edge server appliances |
+There are 83 board ports in `boards/`. A port in the tree is not a supported board: most ports hold a memory map and nothing else, and none has a recorded test on hardware. The table shows eleven of them. Flash and RAM are the sizes in the header of the port, `-` if it gives none.
 
-### 10.2 Architecture Families
+| Port | Target | Flash | RAM |
+|---|---|---|---|
+| stm32f4 | STM32F407, Cortex-M4 | 1 MB | - |
+| stm32h7 | STM32H7, Cortex-M7 | 2 MB | 512 KB |
+| nrf52 | nRF52840, Cortex-M4F | 1 MB | 256 KB |
+| samd51 | SAMD51, Cortex-M4F | 512 KB | 192 KB |
+| rpi4 | BCM2711, Cortex-A72 | - | 4 GB |
+| imx8m | i.MX 8M Mini, Cortex-A53 | 64 MB QSPI | 2 GB |
+| am64x | TI AM64x, Cortex-R5F and Cortex-A53 | 64 MB OSPI | 2 GB |
+| riscv64_virt | QEMU virt, RISC-V 64 | 32 MB | 128 MB |
+| sifive_u | HiFive Unmatched, RISC-V U74 | 32 MB QSPI | 8 GB |
+| esp32 | ESP32, Xtensa LX6 | 4 MB | - |
+| x86_64_efi | x86_64 UEFI | - | - |
 
-eBoot supports 73 architecture families organized by instruction set:
+`docs/board-ops-status.md` lists, for every port, which operations have code. It is generated from the sources.
 
-| ISA | Families | Key Platforms |
-|---|---|---|
-| ARM Cortex-M | M0, M0+, M3, M4, M4F, M7, M23, M33, M55 | STM32, nRF, SAMD, LPC, EFM32 |
-| ARM Cortex-A | A7, A9, A35, A53, A55, A72, A76 | RPi, i.MX, AM64x, RK3588 |
-| ARM Cortex-R | R4, R5F, R52 | TI Sitara, Renesas RZ/T |
-| RISC-V | RV32I, RV32IMC, RV64GC, RV64IMAFDC | SiFive, GD32VF, ESP32-C3, BL602 |
-| Xtensa | LX6, LX7 | ESP32, ESP32-S3 |
-| x86 | x86_64 (UEFI) | Edge PCs, industrial PCs |
-| PowerPC | e200, e500, e6500 | NXP QorIQ |
-| SPARC | LEON3, LEON4 | ESA space-grade |
-| SuperH | SH-2A, SH-4A | Renesas legacy |
-| M68K | ColdFire V2, V4 | Freescale legacy |
+### 10.2 Ports by Architecture
+
+The 83 ports, grouped by architecture. Section 10.1 explains what a port in this list does and does not mean.
+
+| Architecture | Ports in `boards/` |
+|---|---|
+| ARM Cortex-M | cortex_m0, cortex_m0plus, cortex_m3, cortex_m23, cortex_m33, cortex_m55, cortex_m85, nrf52, samd51, stm32f4, stm32h7 |
+| ARM Cortex-R | cortex_r4, cortex_r5, cortex_r52 |
+| ARM Cortex-A | am64x, cortex_a5, cortex_a9, cortex_a15, cortex_a35, cortex_a55, cortex_a76, imx8m, qemu_arm64, rpi4, stm32mp1 |
+| Older ARM | arm7tdmi, arm9, arm11, strongarm, xscale |
+| RISC-V | esp32c3, riscv32, riscv64_virt, sifive_u |
+| Xtensa | esp32, esp32s3, xtensa_hifi |
+| x86 | x86, x86_64_efi |
+| MIPS | mips, mips64, pic32 |
+| PowerPC and POWER | powerpc, ppc64 |
+| SPARC | sparc, sparc64 |
+| Renesas and SuperH | h8300, rl78, rx, sh4, v850 |
+| AVR and PIC | avr, avr32, dspic, pic16, pic18, pic24 |
+| DSP | blackfin, c28x, c6000, ceva, hexagon, kalimba, sharc |
+| FPGA soft cores | lm32, microblaze, nios2, openrisc |
+| Other | 8051, alpha, arc, c166, cris, frv, ia64, loongarch, m68k, mn103, msp430, parisc, pru, s390, tricore |
 
 ---
 
@@ -1226,15 +1235,9 @@ python tools/eboot_verify.py \
 | `eos_crc32_update()` | CRC-32 (streaming) | 4 bytes | Incremental CRC computation |
 | `eos_ed25519_verify()` | Ed25519 | boolean | Firmware signature verification |
 
-### 13.2 Performance Characteristics
+### 13.2 Performance
 
-| Algorithm | STM32F4 (168 MHz) | RPi4 (1.5 GHz) | x86_64 (3 GHz) |
-|---|---|---|---|
-| SHA-256 (1 KB
-) | ~120 us | ~2 us | ~0.5 us |
-| SHA-256 (256 KB) | ~30 ms | ~500 us | ~120 us |
-| CRC-32 (1 KB) | ~15 us | ~0.3 us | ~0.1 us |
-| Ed25519 verify | ~80 ms | ~1.5 ms | ~0.3 ms |
+No timing of the cryptographic functions on a target board has been recorded. Measure on your own board, with its clock and its compiler options, before you set a boot time budget or a watchdog timeout.
 
 ### 13.3 Security Considerations
 
@@ -1682,16 +1685,11 @@ this table listed `EBLDR_SECURE_BOOT`, `EBLDR_MULTICORE`, `EBLDR_RECOVERY` and
 
 ## Appendix B: Board Compatibility Matrix
 
-| Board | Arch | SMP | AMP | Lockstep | Secure Boot |
-|---|---|---|---|---|---|
-| STM32F4 | Cortex-M4 | -- | -- | -- | Yes |
-| STM32H7 | Cortex-M7 | -- | Yes | Yes | Yes |
-| nRF52 | Cortex-M4F | -- | -- | -- | Yes |
-| RPi4 | Cortex-A72 | 4-core | -- | -- | Yes |
-| i.MX 8M | Cortex-A53 | 4-core | -- | -- | Yes |
-| AM64x | A53+R5F | 2+2 | Yes | -- | Yes |
-| ESP32 | Xtensa LX6 | 2-core | -- | -- | Yes |
-| x86_64 EFI | x86_64 | SMP | -- | -- | Yes |
+No board has a recorded hardware test, so there is no list of compatible boards. What each port implements is in `docs/board-ops-status.md`.
+
+- **Verified boot** needs at least `flash_read` and `jump`, and in a build that is not a Debug build also `monotonic_read`. Only `stm32f4` provides all three.
+- **A/B updates and rollback** also need `flash_write` and `flash_erase`. Only `riscv64_virt`, `stm32f4` and `x86` have code for them.
+- **Multicore boot** needs an `eos_multicore_ops_t` from the board. No port provides one, so SMP, AMP and lockstep start-up are not implemented on any board.
 
 ---
 
