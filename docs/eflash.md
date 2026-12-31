@@ -72,7 +72,7 @@ python tools/eflash.py flash --board <name> --image <path> [options]
 |------|-------------|
 | `--board`, `-b` | Target board (auto-detects from `build/CMakeCache.txt` if omitted) |
 | `--image`, `-i` | Firmware image file (`.bin` or `.eimg`) |
-| `--address`, `-a` | Override flash address (hex) |
+| `--address`, `-a` | Override flash address (32-bit hex); refused on a board whose flash command takes no address |
 | `--port`, `-p` | Serial port (for UART boards like ESP32) |
 | `--device`, `-d` | Target device path (for disk boards like x86) |
 | `--mount`, `-m` | SD card mount point (for RPi4) |
