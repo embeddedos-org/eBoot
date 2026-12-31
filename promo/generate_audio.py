@@ -9,11 +9,11 @@ RATE = "+0%"
 
 SEGMENTS = [
     {"id": "intro", "text": "Introducing eBoot. The secure bootloader for EoS."},
-    {"id": "f1", "text": "Feature one. Secure Boot Chain. Cryptographic verification of every boot stage from ROM to kernel."},
+    {"id": "f1", "text": "Feature one. Secure Boot Chain. Stage 0 checks Stage 1, and Stage 1 checks the signature of your image before it boots."},
     {"id": "f2", "text": "Feature two. Multi-Architecture Support. Boots ARM Cortex-M, RISC-V, and x86 targets from a unified codebase."},
     {"id": "f3", "text": "Feature three. OTA Firmware Updates. Atomic over-the-air updates with automatic rollback on failure."},
-    {"id": "arch", "text": "Under the hood, eBoot is built with C, Assembly, ARM, and RISC-V. The architecture flows from ROM Stub, to Stage 1, to Stage 2, to Kernel Loader, to OTA Agent."},
-    {"id": "cta", "text": "eBoot. Open source and production ready. Visit github dot com slash embeddedos-org slash eBoot."}
+    {"id": "arch", "text": "Under the hood, eBoot is built with C, Assembly, ARM, and RISC-V. The architecture flows from Stage 0, to Stage 1, to your application or OS."},
+    {"id": "cta", "text": "eBoot. Open source under the MIT license. Visit github dot com slash embeddedos-org slash eBoot."}
 ]
 
 
