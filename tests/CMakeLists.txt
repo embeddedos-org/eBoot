@@ -138,6 +138,12 @@ target_link_libraries(eboot_test_slot_manager PRIVATE eboot_core)
 add_test(NAME test_slot_manager COMMAND eboot_test_slot_manager)
 list(APPEND EBLDR_UNIT_TESTS test_slot_manager)
 
+# --- test_stage1_reset_reason: stage-1 keeps the reset reason stage-0 recorded ---
+add_executable(eboot_test_stage1_reset_reason unit/test_stage1_reset_reason.c)
+target_link_libraries(eboot_test_stage1_reset_reason PRIVATE eboot_stage1)
+add_test(NAME test_stage1_reset_reason COMMAND eboot_test_stage1_reset_reason)
+list(APPEND EBLDR_UNIT_TESTS test_stage1_reset_reason)
+
 # --- test_boot_log: Boot log subsystem ---
 add_executable(eboot_test_boot_log unit/test_boot_log.c)
 target_link_libraries(eboot_test_boot_log PRIVATE eboot_core)

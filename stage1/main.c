@@ -41,13 +41,17 @@ int eboot_main(void)
     eos_bootctl_t bctl;
 
     /* Load boot control block */
-    eos_bootctl_load(&bctl);
+    int load_rc = eos_bootctl_load(&bctl);
 
     /* Initialize boot log with saved head position */
     eos_boot_log_init(bctl.log_head);
 
-    /* Record reset reason */
-    bctl.last_reset_reason = eos_hal_get_reset_reason();
+    /* Stage-0 read the reset reason and saved it before the jump here. A
+     * second read is not the same answer: the STM32F4 driver clears the
+     * flags on the first one, so the application was told POWER_ON after a
+     * watchdog reset. Ask the HAL only when stage-0's record is not there. */
+    if (load_rc != EOS_OK)
+        bctl.last_reset_reason = eos_hal_get_reset_reason();
     eos_boot_log_append(EOS_LOG_BOOT_START, EOS_SLOT_NONE,
                         bctl.last_reset_reason);
 
