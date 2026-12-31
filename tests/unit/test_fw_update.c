@@ -395,6 +395,32 @@ TEST(test_finalize_accepts_tlv_counter_equal_to_floor)
     ASSERT(eos_fw_update_finalize(&ctx, EOS_UPGRADE_TEST) == EOS_OK);
 }
 
+static int wdt_feeds;
+static int wdt_feeds_at_slot_erase = -1;
+
+static void counting_watchdog_feed(void) { wdt_feeds++; }
+
+static int feed_checking_flash_erase(uint32_t addr, size_t len)
+{
+    if (addr == SIM_SLOT_B_ADDR)
+        wdt_feeds_at_slot_erase = wdt_feeds;
+    return sim_flash_erase(addr, len);
+}
+
+TEST(test_begin_feeds_the_watchdog_before_the_slot_erase)
+{
+    static eos_board_ops_t ops;
+    eos_fw_update_ctx_t ctx;
+
+    ops = sim_ops;
+    ops.watchdog_feed = counting_watchdog_feed;
+    ops.flash_erase = feed_checking_flash_erase;
+    eos_hal_init(&ops);
+
+    ASSERT(eos_fw_update_begin(&ctx, EOS_SLOT_B) == EOS_OK);
+    ASSERT(wdt_feeds_at_slot_erase == 1);
+}
+
 /* ---- Active-slot protection ----
  *
  * begin() erases the whole target slot before a byte of the new image
@@ -523,6 +549,7 @@ int main(void)
     run_test_bytes_wanted_tracks_the_remaining_container();
     run_test_trailing_byte_is_rejected_the_same_across_chunk_boundaries();
     run_test_finalize_accepts_tlv_counter_equal_to_floor();
+    run_test_begin_feeds_the_watchdog_before_the_slot_erase();
     run_test_begin_refuses_active_slot_and_leaves_it_intact();
     run_test_begin_accepts_inactive_slot();
     run_test_begin_refuses_default_active_slot_without_bootctl();
