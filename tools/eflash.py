@@ -419,8 +419,9 @@ def cmd_erase(args):
         except (EOFError, KeyboardInterrupt):
             answer = ""
         if answer != "y":
+            # Not 0: nothing was erased, and a script must be able to tell.
             print("Aborted.")
-            sys.exit(0)
+            sys.exit(1)
 
     print(f"Erasing {args.board}...")
     rc = run_command(erase_cmd, args.dry_run)
