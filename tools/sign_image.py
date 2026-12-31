@@ -28,6 +28,9 @@ import sys
 import zlib
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from imgpack import write_output_atomically  # noqa: E402
+
 EOS_IMG_MAGIC = 0x454F5349
 EOS_HASH_SIZE = 32
 EOS_SIG_MAX_SIZE = 64
@@ -117,7 +120,7 @@ def sign_crc32(image_path: Path):
     data[SIG_TYPE_OFFSET] = SIG_CRC32
     data[SIG_LEN_OFFSET] = 0
 
-    image_path.write_bytes(bytes(data))
+    write_output_atomically(image_path, bytes(data))
     print(f"CRC32 signature applied: 0x{crc:08X}")
 
 
@@ -140,7 +143,7 @@ def sign_sha256(image_path: Path):
     flags |= IMG_FLAG_HASH_SHA256
     struct.pack_into('<I', data, FLAGS_OFFSET, flags)
 
-    image_path.write_bytes(bytes(data))
+    write_output_atomically(image_path, bytes(data))
     print(f"SHA-256 hash applied: {sha.hex()}")
 
 
@@ -200,7 +203,7 @@ def sign_ed25519(image_path: Path, key_path: Path):
 
     data[SIGNATURE_OFFSET:SIGNATURE_OFFSET + len(signature)] = signature
 
-    image_path.write_bytes(bytes(data))
+    write_output_atomically(image_path, bytes(data))
     print(f"Ed25519 signature applied:")
     print(f"  SHA-256: {sha.hex()}")
     print(f"  Signature: {signature.hex()}")
@@ -451,6 +454,9 @@ def main():
         # or the HEADER_SIZE check; report it cleanly, not as a
         # traceback. (#240)
         print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
+    except OSError as e:
+        print(f"Error: cannot read or write a file: {e}", file=sys.stderr)
         sys.exit(1)
 
 
