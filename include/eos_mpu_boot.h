@@ -23,6 +23,7 @@ extern "C" {
 typedef enum {
     EOS_MPU_NO_ACCESS   = 0,
     EOS_MPU_PRIV_RW     = 1,
+    EOS_MPU_PRIV_RW_USER_RO = 2,
     EOS_MPU_FULL_RW     = 3,
     EOS_MPU_PRIV_RO     = 5,
     EOS_MPU_FULL_RO     = 6
