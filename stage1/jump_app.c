@@ -83,12 +83,10 @@ int eboot_jump_to_app(eos_bootctl_t *bctl, eos_slot_t slot)
     /* Raised only once the image is confirmed good; see eos_bootctl_confirm(). */
     eos_rollback_stage(img_counter);
 
-    /* Increment boot attempts before jumping */
-    eos_bootctl_increment_attempts(bctl);
-
-    /* Update log head in boot control */
+    /* Hand the log head on and count this boot attempt in one save: a save
+     * erases both copies of the control block, and this runs on every boot. */
     bctl->log_head = eos_boot_log_get_head();
-    eos_bootctl_save(bctl);
+    (void)eos_bootctl_increment_attempts(bctl);
 
     eos_hal_watchdog_feed();
 

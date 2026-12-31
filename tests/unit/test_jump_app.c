@@ -18,6 +18,7 @@
 #include "eos_crypto_boot.h"
 #include "eos_rollback.h"
 #include "eos_hal.h"
+#include "eos_boot_log.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -297,6 +298,43 @@ TEST(test_jump_stages_tlv_counter_above_floor)
     ASSERT(sim_counter == 9);
 }
 
+static int primary_erases;
+static int backup_erases;
+
+static int counting_flash_erase(uint32_t addr, size_t len)
+{
+    if (addr == sim_ops.bootctl_addr) primary_erases++;
+    if (addr == sim_ops.bootctl_backup_addr) backup_erases++;
+    return sim_flash_erase(addr, len);
+}
+
+/* The attempt count and the log head used to be saved one after the other,
+ * so every boot erased each control-block sector twice. */
+TEST(test_jump_saves_the_control_block_once)
+{
+    static eos_board_ops_t ops;
+    eos_bootctl_t bctl, saved;
+
+    build_slot_image(9);
+    eos_bootctl_init_defaults(&bctl);
+    ops = sim_ops;
+    ops.flash_erase = counting_flash_erase;
+    eos_hal_init(&ops);
+    eos_boot_log_init(7);
+    primary_erases = 0;
+    backup_erases = 0;
+
+    ASSERT(eboot_jump_to_app(&bctl, EOS_SLOT_A) == EOS_OK);
+    ASSERT(primary_erases == 1);
+    ASSERT(backup_erases == 1);
+
+    /* Both values are still on flash. */
+    ASSERT(eos_bootctl_load(&saved) == EOS_OK);
+    ASSERT(saved.boot_attempts == 1);
+    ASSERT(saved.boot_count == 1);
+    ASSERT(saved.log_head == 7);
+}
+
 TEST(test_jump_fails_before_teardown_without_jump_op)
 {
     eos_bootctl_t bctl;
@@ -326,6 +364,7 @@ int main(void)
 
     run_test_jump_rejects_tlv_counter_below_hw_floor();
     run_test_jump_stages_tlv_counter_above_floor();
+    run_test_jump_saves_the_control_block_once();
     run_test_jump_fails_before_teardown_without_jump_op();
 
     printf("\n%d/%d passed\n", tests_passed, tests_run);

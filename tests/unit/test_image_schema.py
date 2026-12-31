@@ -149,7 +149,7 @@ def test_handoff_gates_match_jump_app_order():
              "eos_image_fits_slot", "eos_image_verify_integrity",
              "eos_image_verify_signature", "eos_rollback_read_image_counter",
              "eos_rollback_verify", "eos_hal_has_jump", "eos_rollback_stage",
-             "eos_bootctl_increment_attempts", "eos_bootctl_save",
+             "eos_boot_log_get_head", "eos_bootctl_increment_attempts",
              "eos_hal_watchdog_feed", "eos_mpu_init", "eos_mpu_set_default",
              "eos_mpu_apply"]
     call_positions = [jump_app.index(call) for call in calls]
