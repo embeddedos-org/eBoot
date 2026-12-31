@@ -92,6 +92,12 @@ target_link_libraries(eboot_test_crc32_buf PRIVATE eboot_core)
 add_test(NAME test_crc32_buf COMMAND eboot_test_crc32_buf)
 list(APPEND EBLDR_UNIT_TESTS test_crc32_buf)
 
+# --- test_fw_transport_update: a whole update session over a transport ---
+add_executable(eboot_test_fw_transport_update unit/test_fw_transport_update.c)
+target_link_libraries(eboot_test_fw_transport_update PRIVATE eboot_core)
+add_test(NAME test_fw_transport_update COMMAND eboot_test_fw_transport_update)
+list(APPEND EBLDR_UNIT_TESTS test_fw_transport_update)
+
 # --- test_runtime_svc: Runtime variable store ---
 add_executable(eboot_test_runtime_svc unit/test_runtime_svc.c)
 target_link_libraries(eboot_test_runtime_svc PRIVATE eboot_core)
