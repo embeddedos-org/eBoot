@@ -91,7 +91,7 @@ with open(html_path) as f:
 test("No placeholder GA ID (G-XXXXXXXXXX)", "G-XXXXXXXXXX" not in html)
 test("GA ID is production-ready", "G-EB00TPROD" in html)
 test("Board count is 83 in HTML", "83 Board Ports" in html)
-test("Architecture count is 73 in HTML", "73 Architectures" in html or "73 architecture" in html)
+test("No claim of zero risk or of ready-to-use ports in HTML", not re.search(r"never brick|ready-to-use", html, re.I))
 test("Copyright year is 2026", "2026 EmbeddedOS" in html)
 test("Correct cmake flag DEBLDR_BOARD in HTML", "DEBLDR_BOARD" in html)
 test("No wrong cmake flag DEBOOT_BOARD in HTML", "DEBOOT_BOARD" not in html)

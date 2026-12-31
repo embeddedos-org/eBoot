@@ -72,7 +72,7 @@ typedef struct {
     uint32_t img_b_version;       /* Version of image in Slot B */
     uint32_t img_a_crc;           /* CRC32 of image in Slot A */
     uint32_t img_b_crc;           /* CRC32 of image in Slot B */
-    uint32_t log_head;            /* Index of next log entry to write */
+    uint32_t log_head;            /* Next log entry to write, as of the last save; see eos_boot_log_init() */
     uint32_t boot_count;          /* Total boot count since factory */
     eos_bootloader_replace_intent_t replace_intent; /* Pending stage-1 replacement (ADR-022) */
     uint32_t reserved[7];         /* Reserved for future use */

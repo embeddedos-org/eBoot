@@ -132,6 +132,36 @@ TEST(no_two_declared_regions_share_a_byte)
     ASSERT(ops->bootctl_backup_addr != ops->log_addr);
 }
 
+/* ---- the end of a program or erase ----------------------------------- */
+
+/* Memory in place of the flash: a cell that never changes stands for one that
+ * is protected, worn or not there. */
+TEST(a_finished_operation_is_reported_as_done)
+{
+    volatile uint8_t cell = 0x80;
+    ASSERT(x86_flash_wait(&cell, 0xFF, 1) == EOS_OK);   /* DQ7 is what counts */
+    ASSERT(cell == 0x80);                               /* and no reset */
+    cell = 0x7F;
+    ASSERT(x86_flash_wait(&cell, 0x00, 1) == EOS_OK);   /* DQ5 set, but done */
+    ASSERT(cell == 0x7F);
+}
+
+TEST(a_device_time_limit_ends_the_wait_with_an_error)
+{
+    volatile uint8_t cell = 0x20;                       /* DQ7 wrong, DQ5 set */
+    ASSERT(x86_flash_wait(&cell, 0xFF, UINT32_MAX) == EOS_ERR_FLASH);
+    ASSERT(cell == 0xF0);                               /* back to read mode */
+}
+
+TEST(a_cell_that_never_answers_ends_the_wait_with_an_error)
+{
+    volatile uint8_t cell = 0x00;
+    ASSERT(x86_flash_wait(&cell, 0xFF, 1000) == EOS_ERR_FLASH);
+    ASSERT(cell == 0xF0);
+    cell = 0x80;
+    ASSERT(x86_flash_wait(&cell, 0x00, 1000) == EOS_ERR_FLASH);
+}
+
 /* ---- the range check ------------------------------------------------ */
 
 TEST(the_address_of_every_managed_region_is_accepted)
@@ -204,15 +234,37 @@ TEST(the_ops_refuse_an_address_outside_the_declared_flash)
     ASSERT(ops->flash_erase(0xFFFFFFFFu, 2) == EOS_ERR_INVALID);
 }
 
+/* ---- the sectors an erase covers ------------------------------------- */
+
+TEST(an_erase_covers_every_sector_it_touches_up_to_the_last_one)
+{
+    /* The last sector ends at 0x100000000. As a 32-bit end address that is 0,
+     * and the erase loop did nothing and reported success. */
+    ASSERT(x86_flash_sector_count(0xFFFFF000u, 0x1000) == 1);
+    ASSERT(x86_flash_sector_count(0xFFFFFFFFu, 1) == 1);
+    ASSERT(x86_flash_sector_count(0xFFFFE000u, 0x2000) == 2);
+    ASSERT(x86_flash_sector_count(X86_FLASH_BASE, X86_FLASH_SIZE) == 4096);
+
+    ASSERT(x86_flash_sector_count(X86_FLASH_BASE, 0) == 0);
+    ASSERT(x86_flash_sector_count(X86_FLASH_BASE, 1) == 1);
+    ASSERT(x86_flash_sector_count(X86_FLASH_BASE, 0x1000) == 1);
+    ASSERT(x86_flash_sector_count(X86_FLASH_BASE, 0x1001) == 2);
+    ASSERT(x86_flash_sector_count(X86_FLASH_BASE + 0xFFF, 2) == 2);
+}
+
 int main(void)
 {
     printf("\n=== x86 flash range and memory map (#196) ===\n");
     run_the_declared_flash_ends_exactly_at_the_top_of_the_address_space();
     run_every_region_the_board_declares_lies_inside_the_declared_flash();
     run_no_two_declared_regions_share_a_byte();
+    run_a_finished_operation_is_reported_as_done();
+    run_a_device_time_limit_ends_the_wait_with_an_error();
+    run_a_cell_that_never_answers_ends_the_wait_with_an_error();
     run_the_address_of_every_managed_region_is_accepted();
     run_the_bounds_are_the_declared_flash_and_the_upper_one_does_not_wrap();
     run_the_ops_refuse_an_address_outside_the_declared_flash();
+    run_an_erase_covers_every_sector_it_touches_up_to_the_last_one();
     printf("\n%d/%d tests passed\n\n", tests_passed, tests_run);
     return tests_passed == tests_run ? 0 : 1;
 }

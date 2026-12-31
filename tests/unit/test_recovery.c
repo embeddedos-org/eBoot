@@ -546,6 +546,44 @@ TEST(test_verify_rejects_oversized_image_before_reading_payload)
     ASSERT(verify_payload_bytes_read == 0);
 }
 
+/* VERIFY must not acknowledge an encrypted or compressed image: nothing on the
+ * device can decode it, so it will not boot (#443). It is refused on its
+ * header, before the payload is read. */
+static void check_verify_refuses_flag(uint32_t flag)
+{
+    eos_image_header_t hdr;
+    fill_header(&hdr, 0x200);   /* fits the slot and holds entry_addr */
+    hdr.flags = EOS_IMG_FLAG_HASH_SHA256 | flag;
+    memcpy(&sim_flash[SIM_SLOT_A_ADDR], &hdr, sizeof(hdr));
+
+    script_auth(SIM_SHARED_SECRET);
+    uint8_t pkt[8];
+    put_pkt(pkt, RCVR_CMD_VERIFY, EOS_SLOT_A, 0, 0);
+    script_append(pkt, sizeof(pkt));
+
+    eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    if (setjmp(exit_jmp) == 0) {
+        eos_recovery_enter(&bctl);
+    }
+
+    /* auth ACK then VERIFY NACK, and nothing after it */
+    ASSERT(out_len == 35);
+    ASSERT(out_buf[33] == RCVR_ACK);
+    ASSERT(out_buf[34] == RCVR_NACK);
+    ASSERT(verify_payload_bytes_read == 0);
+}
+
+TEST(test_verify_refuses_an_encrypted_image)
+{
+    check_verify_refuses_flag(EOS_IMG_FLAG_ENCRYPTED);
+}
+
+TEST(test_verify_refuses_a_compressed_image)
+{
+    check_verify_refuses_flag(EOS_IMG_FLAG_COMPRESSED);
+}
+
 #define RCVR_CMD_INFO 0x02
 #define RCVR_CAP_RNG  0x01
 #define RCVR_CAP_OTP  0x02
@@ -883,6 +921,52 @@ TEST(test_factory_command_feeds_the_watchdog_before_each_erase_and_the_save)
     ASSERT(eos_bootctl_load(&saved) == EOS_OK);
     ASSERT(saved.active_slot == EOS_SLOT_A);
     ASSERT(saved.boot_count == 0);
+}
+
+/* ---- The boot after a session (#254) ---- */
+
+static int log_entries_with_event(uint32_t event)
+{
+    int entries = 0;
+    for (uint32_t i = 0; i < EOS_BOOT_LOG_MAX; i++) {
+        eos_boot_log_entry_t e;
+        if (eos_boot_log_read(i, &e) == EOS_OK && e.event == event)
+            entries++;
+    }
+    return entries;
+}
+
+/* A session's entries are written after its last control-block save, and a
+ * factory reset saves the defaults, head 0, over a log that keeps them. The
+ * next boot opens the log at that head and used to write its first entry on
+ * top of the session's. Here: a FACTORY command, then what a boot does --
+ * load the block, open the log, log the start. */
+TEST(test_the_boot_after_a_factory_command_keeps_the_session_entries)
+{
+    eos_bootctl_t bctl;
+    eos_bootctl_init_defaults(&bctl);
+    eos_boot_log_init(0);
+
+    script_factory_command();
+    if (setjmp(exit_jmp) == 0) {
+        eos_recovery_enter(&bctl);
+    }
+    ASSERT(out_buf[FACTORY_VERDICT_AT] == RCVR_ACK);
+    uint32_t session_end = eos_boot_log_get_head();
+    ASSERT(session_end == 3);
+
+    eos_bootctl_t saved;
+    ASSERT(eos_bootctl_load(&saved) == EOS_OK);
+    ASSERT(saved.log_head == 0);
+
+    eos_boot_log_init(saved.log_head);
+    eos_boot_log_append(EOS_LOG_BOOT_START, EOS_SLOT_NONE, 0);
+
+    ASSERT(log_entries_with_event(EOS_LOG_RECOVERY_ENTER) == 1);
+    ASSERT(log_entries_with_event(EOS_LOG_AUTH_SUCCESS) == 1);
+    ASSERT(factory_reset_logged_once_with(0));
+    ASSERT(log_entries_with_event(EOS_LOG_BOOT_START) == 1);
+    ASSERT(eos_boot_log_get_head() == session_end + 1);
 }
 
 /* A FACTORY command whose erase fails stops at that step. It used to go on:
@@ -1600,6 +1684,8 @@ int main(void)
     run_test_write_refuses_a_slot_the_board_leaves_unmapped();
     run_test_auth_refuses_when_the_board_has_no_entropy_source();
     run_test_verify_rejects_oversized_image_before_reading_payload();
+    run_test_verify_refuses_an_encrypted_image();
+    run_test_verify_refuses_a_compressed_image();
     run_test_info_sends_the_packed_layout_the_client_parses_and_nothing_else();
     run_test_info_reports_a_board_without_an_entropy_source();
     run_test_requested_factory_reset_is_carried_out_on_entry();
@@ -1607,6 +1693,7 @@ int main(void)
     run_test_factory_reset_feeds_the_watchdog_without_a_transport_too();
     run_test_factory_reset_stops_when_the_first_slot_erase_fails();
     run_test_factory_command_feeds_the_watchdog_before_each_erase_and_the_save();
+    run_test_the_boot_after_a_factory_command_keeps_the_session_entries();
     run_test_factory_command_feeds_the_watchdog_before_it_logs_a_failure();
     run_test_factory_command_stops_when_the_first_slot_erase_fails();
     run_test_factory_command_saves_no_defaults_when_the_second_slot_erase_fails();
