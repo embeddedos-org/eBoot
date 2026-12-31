@@ -812,46 +812,71 @@ eos_fw_transport_register(&my_transport);
 
 ### 8.1 Declarative Configuration — `eos_board_config.h`
 
-eBoot provides a macro-based system for declaring board-specific hardware configuration:
+A board describes its hardware in `const` tables, and `eos_board_config_apply()` hands each entry to the board port. The header has initializer macros for the common entries:
 
 ```c
 #include "eos_board_config.h"
 
-// Pin configuration
-EOS_PIN_CONFIG(my_board_pins) = {
-    EOS_PIN_DEF("UART_TX",  PORTA, 9,  EOS_PIN_AF_UART, EOS_PIN_PUSH_PULL),
-    EOS_PIN_DEF("UART_RX",  PORTA, 10, EOS_PIN_AF_UART, EOS_PIN_INPUT),
-    EOS_PIN_DEF("LED",      PORTB, 0,  EOS_PIN_GPIO,    EOS_PIN_PUSH_PULL),
-    EOS_PIN_DEF("SPI_CLK",  PORTB, 13, EOS_PIN_AF_SPI,  EOS_PIN_PUSH_PULL),
-    EOS_PIN_DEF("SPI_MOSI", PORTB, 15, EOS_PIN_AF_SPI,  EOS_PIN_PUSH_PULL),
-    EOS_PIN_DEF("SPI_MISO", PORTB, 14, EOS_PIN_AF_SPI,  EOS_PIN_INPUT),
+// Pins: peripheral index, port, pin, alternate function
+static const eos_pin_config_t my_pins[] = {
+    EOS_PIN_UART_TX(0, 'A', 9, 7),
+    EOS_PIN_UART_RX(0, 'A', 10, 7),
+    EOS_PIN_LED('B', 0, false),
+    EOS_PIN_SPI_SCK(1, 'B', 13, 5),
+    EOS_PIN_SPI_MISO(1, 'B', 14, 5),
+    EOS_PIN_SPI_MOSI(1, 'B', 15, 5),
 };
 
-// Memory region configuration
-EOS_MEMORY_CONFIG(my_board_mem) = {
-    EOS_MEM_REGION("FLASH",  0x08000000, 1024*1024, EOS_MEM_RX),
-    EOS_MEM_REGION("SRAM",   0x20000000, 192*1024,  EOS_MEM_RWX),
-    EOS_MEM_REGION("CCM",    0x10000000, 64*1024,   EOS_MEM_RW),
+// Memory: base address, size
+static const eos_mem_config_t my_memory[] = {
+    EOS_MEM_FLASH(0x08000000, 1024 * 1024),
+    EOS_MEM_RAM(0x20000000, 128 * 1024),
+    EOS_MEM_CCMRAM(0x10000000, 64 * 1024),
 };
 
-// Interrupt priority configuration
-EOS_IRQ_CONFIG(my_board_irqs) = {
-    EOS_IRQ_DEF("UART1",   37, 5),   // IRQ 37, priority 5
-    EOS_IRQ_DEF("SPI2",    36, 6),   // IRQ 36, priority 6
-    EOS_IRQ_DEF("SYSTICK", -1, 0),   // System tick, highest priority
+// Interrupts: IRQ number, priority (0 = highest), enabled
+static const eos_irq_config_t my_irqs[] = {
+    EOS_IRQ_NAMED(37, 5, true, "UART1"),
+    EOS_IRQ_NAMED(36, 6, true, "SPI2"),
 };
+
+static const eos_board_clock_config_t my_clocks = {
+    .source    = EOS_CLK_SRC_PLL,
+    .sysclk_hz = 168000000,
+    .hclk_hz   = 168000000,
+    .pclk1_hz  = 42000000,
+    .pclk2_hz  = 84000000,
+    .hse_hz    = 8000000,
+    .use_pll   = true,
+};
+
+static const eos_board_config_t my_board = {
+    .name      = "my-board",
+    .mcu       = "STM32F407VG",
+    .pins      = my_pins,
+    .pin_count = sizeof(my_pins) / sizeof(my_pins[0]),
+    .memory    = my_memory,
+    .mem_count = sizeof(my_memory) / sizeof(my_memory[0]),
+    .irqs      = my_irqs,
+    .irq_count = sizeof(my_irqs) / sizeof(my_irqs[0]),
+    .clocks    = &my_clocks,
+};
+
+int rc = eos_board_config_apply(&my_board);
 ```
+
+The register writes come from the board port, which registers an `eos_board_config_ops_t` with `eos_board_config_set_ops()`. `eos_board_config_apply()` calls those hooks in this order: clocks, memory, pins, interrupts, peripherals. It stops at the first error and returns it. A hook that is `NULL` is skipped.
 
 ### 8.2 Configuration Lookup API
 
 | Function | Description |
 |---|---|
-| `eos_board_config_get_pin` | Look up a pin by name |
-| `eos_board_config_get_mem_region` | Look up a memory region by name |
-| `eos_board_config_get_irq` | Look up an interrupt by name |
-| `eos_board_config_get_clock_hz` | Get configured clock frequency |
-| `eos_board_config_get_flash_base` | Get flash base address |
-| `eos_board_config_get_ram_size` | Get total RAM size |
+| `eos_board_config_get` | Get the active `eos_board_config_t`, or `NULL` |
+| `eos_board_config_find_pin` | Look up a pin by function and peripheral index |
+| `eos_board_config_find_memory` | Look up the first memory region of a type |
+| `eos_board_config_find_periph` | Look up a peripheral by type and index |
+| `eos_board_config_total_ram` | Total size of the RAM, CCM RAM and DTCM regions |
+| `eos_board_config_total_flash` | Total size of the flash regions |
 
 ---
 
@@ -1407,42 +1432,78 @@ eos_multicore_wait_state(1, EOS_CORE_STATE_RUNNING, 5000);
 
 ### 19.1 RTOS Detection
 
+`eos_rtos_detect()` takes the address of the image, not a slot number. It reads a magic word at offset 0x200 of the image:
+
 ```c
+#include "eos_hal.h"
 #include "eos_rtos_boot.h"
 
-eos_rtos_type_t rtos = eos_rtos_detect(EOS_SLOT_A);
-// EOS_RTOS_FREERTOS, EOS_RTOS_ZEPHYR, EOS_RTOS_NUTTX,
-// EOS_RTOS_LINUX, EOS_RTOS_BAREMETAL
+uint32_t image_addr = eos_hal_slot_addr(EOS_SLOT_A);
+eos_rtos_type_t rtos = eos_rtos_detect(image_addr);
+// EOS_RTOS_FREERTOS, EOS_RTOS_ZEPHYR, EOS_RTOS_NUTTX, EOS_RTOS_CUSTOM (EoS),
+// or EOS_RTOS_NONE when the magic is not recognised
 ```
 
 ### 19.2 Boot Parameter Handoff
 
+`eos_rtos_boot()` stores a parameter block in the `.shared_params` section before it jumps. The layout is defined in `core/rtos_params.c`:
+
 ```c
 typedef struct {
-    uint32_t magic;
-    uint32_t version;
-    uint32_t boot_slot;
-    uint32_t firmware_version;
-    uint32_t boot_reason;
-    uint32_t clock_hz;
-    uint32_t ram_base;
+    uint32_t magic;               // 0x45425041
+    uint32_t version;             // 1
+
+    uint32_t sysclk_hz;
+    uint32_t hclk_hz;
+    uint32_t pclk1_hz;
+    uint32_t pclk2_hz;
+
+    uint32_t ram_start;
     uint32_t ram_size;
+    uint32_t flash_start;
+    uint32_t flash_size;
+    uint32_t heap_start;
+    uint32_t heap_size;
+
     eos_rtos_type_t rtos_type;
-    uint32_t reserved[16];
+    uint32_t tick_rate_hz;
+    uint32_t num_priorities;
+
+    eos_slot_t boot_slot;
+    uint32_t firmware_version;
+    uint32_t boot_count;
+    eos_reset_reason_t reset_reason;
+
+    uint32_t uart_initialized;
+    uint32_t spi_initialized;
+    uint32_t i2c_initialized;
+    uint32_t watchdog_active;
+
+    uint32_t reserved[8];
+    uint32_t crc32;               // over all fields before it
 } eos_boot_params_t;
 ```
 
+Only `magic`, `version`, `heap_start`, `heap_size`, `rtos_type`, `tick_rate_hz`, `num_priorities` and `crc32` are filled today. The other fields are 0.
+
 ### 19.3 MPU Configuration
 
+`eos_rtos_boot()` programs the MPU according to `mpu_mode` in its `eos_rtos_boot_config_t`. To set up regions directly, use `eos_mpu_boot.h`:
+
 ```c
-eos_mpu_region_t regions[] = {
-    { 0x08000000, 1024*1024, EOS_MPU_RO | EOS_MPU_EXEC },
-    { 0x20000000, 192*1024,  EOS_MPU_RW | EOS_MPU_NOEXEC },
-    { 0x40000000, 512*1024,  EOS_MPU_RW | EOS_MPU_DEVICE },
-};
-eos_mpu_configure(regions, 3);
-eos_mpu_enable();
+#include "eos_mpu_boot.h"
+
+eos_mpu_ctx_t mpu;
+
+eos_mpu_init(&mpu);
+//                       base        size         access           exec   cache
+eos_mpu_add_region(&mpu, 0x08000000, 1024 * 1024, EOS_MPU_FULL_RO, true,  true);
+eos_mpu_add_region(&mpu, 0x20000000, 128 * 1024,  EOS_MPU_FULL_RW, false, true);
+eos_mpu_add_region(&mpu, 0x40000000, 512 * 1024,  EOS_MPU_PRIV_RW, false, false);
+eos_mpu_apply(&mpu);
 ```
+
+`eos_mpu_add_region()` returns -1 when the region table is full.
 
 ---
 
@@ -1450,23 +1511,49 @@ eos_mpu_enable();
 
 ### 20.1 Device Table
 
+The caller owns the table. Add the entries, then finalize it, which computes the CRC that `eos_device_table_validate()` checks:
+
 ```c
-eos_device_table_t *dt = eos_device_table_create(32);
-eos_device_table_add(dt, &(eos_device_entry_t){
-    .type = EOS_DEV_UART, .name = "uart0",
-    .base = 0x40011000, .size = 0x400, .irq = 37,
-});
-eos_device_table_validate(dt);
+#include "eos_device_table.h"
+
+static eos_device_table_t table;
+
+eos_mem_region_t ram = {
+    .base = 0x20000000, .size = 128 * 1024, .type = EOS_MEM_USABLE,
+};
+eos_periph_entry_t uart = {
+    .type = EOS_PERIPH_UART, .instance = 0,
+    .base_addr = 0x40011000, .irq_num = 37, .clock_hz = 84000000,
+};
+
+eos_device_table_init(&table, "my-board");
+eos_device_table_add_memory(&table, &ram);
+eos_device_table_add_peripheral(&table, &uart);
+eos_device_table_finalize(&table);
+
+int rc = eos_device_table_validate(&table);
 ```
+
+A table holds up to `EOS_MAX_MEM_REGIONS` (8) memory regions and `EOS_MAX_PERIPHERALS` (16) peripherals. The add functions return `EOS_ERR_FULL` beyond that.
 
 ### 20.2 Runtime Services
 
 ```c
-eos_runtime_set_variable("BootOrder", data, len);
-eos_runtime_get_variable("BootOrder", buf, &len);
-eos_runtime_reset(EOS_RESET_COLD);
-eos_runtime_get_time(&year, &month, &day, &hour, &min, &sec);
+#include "eos_runtime_svc.h"
+
+uint32_t order = 1;
+uint32_t value;
+uint32_t size = sizeof(value);
+
+eos_rtsvc_init();
+eos_rtsvc_set_variable("BootOrder", &order, sizeof(order));
+eos_rtsvc_get_variable("BootOrder", &value, &size);
+eos_rtsvc_delete_variable("BootOrder");
+
+eos_rtsvc_reset_system(EOS_RESET_COLD);   // does not return
 ```
+
+Variables are kept in RAM, so they do not survive a reset. `eos_rtsvc_get_time()` returns a `uint32_t` in seconds; nothing advances the counter yet, so it reads 0.
 
 ---
 
