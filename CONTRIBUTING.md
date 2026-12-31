@@ -36,19 +36,30 @@ ctest --test-dir build --output-on-failure
 
 ### Cross-Compilation
 
+A build of a real board needs `-DCMAKE_BUILD_TYPE=Debug`, which uses the
+published development key and is for bring-up only, or
+`-DEBLDR_PRODUCTION_KEY=<64 hex characters>`. Without one of them CMake refuses
+to configure.
+
+Only `stm32f4` and `cortex_r5` have a stage-1 linker script. For any other board
+pass `-DEBLDR_VERIFY_STAGE1=OFF`; the build then produces static libraries, not a
+bootloader image.
+
 ```bash
 # ARM Cortex-M (bare-metal)
-cmake -B build-arm -DEBLDR_BOARD=stm32f4 \
+cmake -B build-arm -DEBLDR_BOARD=stm32f4 -DCMAKE_BUILD_TYPE=Debug \
   -DCMAKE_TOOLCHAIN_FILE=toolchains/arm-none-eabi.cmake
 cmake --build build-arm
 
 # AArch64 Linux (e.g. RPi4)
-cmake -B build-aarch64 -DEBLDR_BOARD=rpi4 \
+cmake -B build-aarch64 -DEBLDR_BOARD=rpi4 -DCMAKE_BUILD_TYPE=Debug \
+  -DEBLDR_VERIFY_STAGE1=OFF \
   -DCMAKE_TOOLCHAIN_FILE=toolchains/aarch64-linux-gnu.cmake
 cmake --build build-aarch64
 
 # RISC-V 64
-cmake -B build-riscv -DEBLDR_BOARD=riscv64_virt \
+cmake -B build-riscv -DEBLDR_BOARD=riscv64_virt -DCMAKE_BUILD_TYPE=Debug \
+  -DEBLDR_VERIFY_STAGE1=OFF \
   -DCMAKE_TOOLCHAIN_FILE=toolchains/riscv64-linux-gnu.cmake
 cmake --build build-riscv
 ```
