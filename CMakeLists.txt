@@ -126,6 +126,9 @@ endif()
 if(CMAKE_CROSSCOMPILING)
     add_compile_options(-Wall -Wextra -Os -ffunction-sections -fdata-sections -fno-common)
     add_link_options(-Wl,--gc-sections)
+    # Leaves printf() out of the dump functions in core/power_init.c,
+    # core/ecc_scrub.c and core/bmc_handoff.c.
+    add_compile_definitions(EOS_BARE_METAL)
 elseif(MSVC)
     add_compile_options(/W3)
 elseif(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
