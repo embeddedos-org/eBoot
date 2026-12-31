@@ -54,22 +54,37 @@ eos_slot_state_t eos_slot_get_state(eos_slot_t slot);
  */
 int eos_slot_erase(eos_slot_t slot);
 
+/* ---- Per-slot attempt counter (RAM only) ----
+ *
+ * The four functions below work on this module's own per-slot counter. It is
+ * kept in RAM, starts at 0 after every reset, and is never written to flash.
+ * The boot policy does not read it: rollback is decided from boot_attempts
+ * and max_attempts in the boot control block (eos_bootctl.h).
+ *
+ * So eos_slot_confirm() does not confirm an image for the next boot. An
+ * application does that with eos_fw_confirm_running_image() (eos_fwsvc.h).
+ */
+
 /**
- * @brief Record a boot attempt on the specified slot (increments counter).
+ * @brief Count a boot attempt on the specified slot, in RAM only.
  * @param slot  Slot identifier.
  * @return EOS_OK on success, EOS_ERR_INVALID on error.
  */
 int eos_slot_mark_booting(eos_slot_t slot);
 
 /**
- * @brief Mark the currently running slot as confirmed/stable (resets boot attempts).
+ * @brief Reset a slot's RAM counter and mark its cached state as confirmed.
+ *
+ * A slot whose cached state is EOS_SLOT_STATE_VALID becomes
+ * EOS_SLOT_STATE_CONFIRMED until the next eos_slot_scan_all(). The boot
+ * control block is not changed, so the slot can still be rolled back.
  * @param slot  Slot identifier.
  * @return EOS_OK on success, EOS_ERR_INVALID on error.
  */
 int eos_slot_confirm(eos_slot_t slot);
 
 /**
- * @brief Check if a slot has exceeded the maximum allowed boot attempts and needs rollback.
+ * @brief Check if a slot's RAM counter has reached @p max_attempts.
  * @param slot          Slot identifier.
  * @param max_attempts  Maximum allowed consecutive failed attempts (e.g., 3).
  * @return true if boot attempts >= max_attempts.
@@ -77,7 +92,7 @@ int eos_slot_confirm(eos_slot_t slot);
 bool eos_slot_needs_rollback(eos_slot_t slot, uint8_t max_attempts);
 
 /**
- * @brief Get the number of consecutive boot attempts for a slot.
+ * @brief Get a slot's RAM attempt counter.
  * @param slot  Slot identifier.
  * @return Number of boot attempts, or 0 if invalid.
  */
