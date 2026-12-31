@@ -376,15 +376,30 @@ def write_public_key_hex(pub_raw: bytes, path: Path):
 
 
 def extract_pubkey(key_path: Path, output_path: Path):
-    """Extract public key from a private key and generate C header."""
+    """Write the public half of an Ed25519 private key as hex."""
     try:
+        from cryptography.exceptions import UnsupportedAlgorithm
         from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+            Ed25519PrivateKey,
+        )
     except ImportError:
         print("Error: 'cryptography' package required.", file=sys.stderr)
         sys.exit(1)
 
-    key_data = key_path.read_bytes()
-    private_key = serialization.load_pem_private_key(key_data, password=None)
+    try:
+        private_key = serialization.load_pem_private_key(
+            key_path.read_bytes(), password=None)
+    except (OSError, ValueError, TypeError, UnsupportedAlgorithm) as e:
+        # TypeError is what an encrypted key raises without a password.
+        print(f"Error: cannot read a private key from {key_path}: {e}",
+              file=sys.stderr)
+        sys.exit(1)
+    # An X25519 key also has a 32-byte raw public half, which would go into
+    # the build as a trust anchor that verifies nothing.
+    if not isinstance(private_key, Ed25519PrivateKey):
+        print(f"Error: {key_path} is not an Ed25519 private key", file=sys.stderr)
+        sys.exit(1)
     public_key = private_key.public_key()
 
     pub_raw = public_key.public_bytes(
