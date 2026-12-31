@@ -32,6 +32,8 @@
 #define IMX8M_RECOVERY_SIZE         (8 * 1024 * 1024)
 #define IMX8M_BOOTCTL_ADDR          0x0AF00000
 
+#define IMX8M_SRC_BASE              0x30390000  /* System Reset Controller */
+
 #define IMX8M_CPU_HZ                1800000000
 #define IMX8M_BOARD_ID              0x824D
 #define IMX8M_PLATFORM              EOS_PLATFORM_ARM_CA53

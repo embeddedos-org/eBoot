@@ -27,8 +27,7 @@
 #define WDOG_WSR    (*(volatile uint16_t *)(WDOG1_BASE + 0x02))
 
 /* SRC for reset reason */
-#define SRC_BASE    0x30390000
-#define SRC_SRSR    (*(volatile uint32_t *)(SRC_BASE + 0x08))
+#define SRC_SRSR    (*(volatile uint32_t *)(IMX8M_SRC_BASE + 0x5C))  /* 0x08 is A53RCR1, the core enables */
 
 static volatile uint32_t tick_ms = 0;
 
@@ -86,9 +85,11 @@ static eos_reset_reason_t imx8m_get_reset_reason(void)
 {
     uint32_t srsr = SRC_SRSR;
     SRC_SRSR = srsr;
-    if (srsr & (1 << 4)) return EOS_RESET_WATCHDOG;
-    if (srsr & (1 << 3)) return EOS_RESET_SOFTWARE;
+    /* The watchdog flag can be set together with the power-on flag, so the
+     * power-on flag is tested first. */
     if (srsr & (1 << 0)) return EOS_RESET_POWER_ON;
+    if (srsr & (1 << 4)) return EOS_RESET_WATCHDOG;
+    if (srsr & (1 << 3)) return EOS_RESET_PIN;      /* ipp_user_reset */
     return EOS_RESET_UNKNOWN;
 }
 

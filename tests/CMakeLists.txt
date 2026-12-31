@@ -318,6 +318,16 @@ target_link_libraries(eboot_test_stage0_boot_log PRIVATE eboot_core)
 add_test(NAME test_stage0_boot_log COMMAND eboot_test_stage0_boot_log)
 list(APPEND EBLDR_UNIT_TESTS test_stage0_boot_log)
 
+# --- test_imx8m_reset_reason: the i.MX 8M reset reason comes from SRC_SRSR ---
+# The test #includes board_imx8m.c with the SRC base pointed at a RAM array.
+add_executable(eboot_test_imx8m_reset_reason unit/test_imx8m_reset_reason.c)
+target_include_directories(eboot_test_imx8m_reset_reason PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../boards/imx8m
+)
+target_link_libraries(eboot_test_imx8m_reset_reason PRIVATE eboot_core)
+add_test(NAME test_imx8m_reset_reason COMMAND eboot_test_imx8m_reset_reason)
+list(APPEND EBLDR_UNIT_TESTS test_imx8m_reset_reason)
+
 # --- test_watchdog_rollback: a hung image rolls back instead of entering recovery ---
 # Compiles stage-0's recovery trigger check for the host (stage0/ is otherwise
 # built only by a cross build) and runs it ahead of the stage-1 boot policy.
