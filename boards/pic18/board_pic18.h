@@ -17,15 +17,7 @@
 #define PIC18_RAM_BASE              0x0080
 #define PIC18_RAM_SIZE              (2*1024)
 
-#define PIC18_SLOT_A_ADDR           (PIC18_FLASH_BASE + 0x20000)
-#define PIC18_SLOT_A_SIZE           (PIC18_FLASH_SIZE / 3)
-#define PIC18_SLOT_B_ADDR           (PIC18_FLASH_BASE + PIC18_FLASH_SIZE / 3 + 0x20000)
-#define PIC18_SLOT_B_SIZE           (PIC18_FLASH_SIZE / 3)
-#define PIC18_RECOVERY_ADDR         (PIC18_FLASH_BASE + 2 * PIC18_FLASH_SIZE / 3)
-#define PIC18_RECOVERY_SIZE         (PIC18_FLASH_SIZE / 8)
-#define PIC18_BOOTCTL_ADDR          (PIC18_FLASH_BASE + PIC18_FLASH_SIZE - 0x2000)
-#define PIC18_BOOTCTL_BACKUP_ADDR   (PIC18_FLASH_BASE + PIC18_FLASH_SIZE - 0x4000)
-#define PIC18_LOG_ADDR              (PIC18_FLASH_BASE + PIC18_FLASH_SIZE - 0x6000)
+/* No slots, recovery image or boot-control block: see board_pic18.c (#199). */
 
 #define PIC18_CPU_HZ                48000000
 #define PIC18_BOARD_ID              0xD401

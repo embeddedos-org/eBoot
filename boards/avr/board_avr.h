@@ -17,15 +17,7 @@
 #define AVR_RAM_BASE              0x0100
 #define AVR_RAM_SIZE              (2*1024)
 
-#define AVR_SLOT_A_ADDR           (AVR_FLASH_BASE + 0x20000)
-#define AVR_SLOT_A_SIZE           (AVR_FLASH_SIZE / 3)
-#define AVR_SLOT_B_ADDR           (AVR_FLASH_BASE + AVR_FLASH_SIZE / 3 + 0x20000)
-#define AVR_SLOT_B_SIZE           (AVR_FLASH_SIZE / 3)
-#define AVR_RECOVERY_ADDR         (AVR_FLASH_BASE + 2 * AVR_FLASH_SIZE / 3)
-#define AVR_RECOVERY_SIZE         (AVR_FLASH_SIZE / 8)
-#define AVR_BOOTCTL_ADDR          (AVR_FLASH_BASE + AVR_FLASH_SIZE - 0x2000)
-#define AVR_BOOTCTL_BACKUP_ADDR   (AVR_FLASH_BASE + AVR_FLASH_SIZE - 0x4000)
-#define AVR_LOG_ADDR              (AVR_FLASH_BASE + AVR_FLASH_SIZE - 0x6000)
+/* No slots, recovery image or boot-control block: see board_avr.c (#199). */
 
 #define AVR_CPU_HZ                16000000
 #define AVR_BOARD_ID              0xD101

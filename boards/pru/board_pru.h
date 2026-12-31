@@ -17,15 +17,7 @@
 #define PRU_RAM_BASE              0x00000000
 #define PRU_RAM_SIZE              (16*1024)
 
-#define PRU_SLOT_A_ADDR           (PRU_FLASH_BASE + 0x20000)
-#define PRU_SLOT_A_SIZE           (PRU_FLASH_SIZE / 3)
-#define PRU_SLOT_B_ADDR           (PRU_FLASH_BASE + PRU_FLASH_SIZE / 3 + 0x20000)
-#define PRU_SLOT_B_SIZE           (PRU_FLASH_SIZE / 3)
-#define PRU_RECOVERY_ADDR         (PRU_FLASH_BASE + 2 * PRU_FLASH_SIZE / 3)
-#define PRU_RECOVERY_SIZE         (PRU_FLASH_SIZE / 8)
-#define PRU_BOOTCTL_ADDR          (PRU_FLASH_BASE + PRU_FLASH_SIZE - 0x2000)
-#define PRU_BOOTCTL_BACKUP_ADDR   (PRU_FLASH_BASE + PRU_FLASH_SIZE - 0x4000)
-#define PRU_LOG_ADDR              (PRU_FLASH_BASE + PRU_FLASH_SIZE - 0x6000)
+/* No slots, recovery image or boot-control block: see board_pru.c (#199). */
 
 #define PRU_CPU_HZ                200000000
 #define PRU_BOARD_ID              0xE401
