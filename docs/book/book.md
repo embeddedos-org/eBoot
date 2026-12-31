@@ -1248,19 +1248,28 @@ python tools/eboot_verify.py \
 
 ### 14.1 Anti-Rollback Mechanism
 
-Anti-rollback protection prevents an attacker from downgrading firmware to a version with known vulnerabilities.
+A signature shows that an image is genuine, not that it is current. To refuse an old image that is correctly signed, eBoot compares two numbers:
 
-```c
-typedef struct {
-    uint32_t min_version;     // Minimum acceptable firmware version
-    uint32_t fuse_count;      // Number of fuses blown (monotonic)
-    uint32_t reserved[6];
-    uint32_t crc32;
-} eos_anti_rollback_t;
+- **The security counter of the image**: a 32-bit value in the `EOS_TLV_MIN_SEC_VER` entry of the TLV area. `tlv_len` and `tlv_hash` in the signed part of the header cover that area. An image without the entry has counter 0.
+- **The floor of the device**: the monotonic counter of the board, read through `eos_hal_monotonic_read()`.
 
-int eos_anti_rollback_check(uint32_t firmware_version);
-int eos_anti_rollback_advance(uint32_t new_min_version);
-```
+An image whose counter is below the floor is refused with `EOS_ERR_ANTI_ROLLBACK`, both when it is installed and when it is booted. The firmware version (`image_version`) takes no part in this check, so raising the version alone does not help a refused image.
+
+| Function (`include/eos_rollback.h`) | Description |
+|---|---|
+| `int eos_rollback_read_image_counter(uint32_t image_addr, uint32_t *counter_out)` | Read the counter of the image at `image_addr` |
+| `int eos_rollback_get_device_counter(uint32_t *counter_out)` | Read the floor |
+| `int eos_rollback_verify(uint32_t image_counter)` | Compare the counter with the floor |
+| `void eos_rollback_stage(uint32_t image_counter)` | Record the counter of the image being booted |
+| `int eos_rollback_commit(void)` | Raise the floor to the staged counter. Refuses to advance by more than `EOS_ROLLBACK_MAX_STEP` (16) at once |
+
+Checking and raising are separate operations by design: a new image that fails its test boot must not lock out the previous one.
+
+Limits:
+
+- Only the `stm32f4` port has a monotonic counter. It is in OTP and has 32 steps for the life of the device, so raise the security counter only for a release that closes a vulnerability.
+- On a board without a counter every image is refused with `EOS_ERR_NOT_SUPPORTED`. A Debug build can set `EBLDR_ALLOW_NO_ROLLBACK_COUNTER=ON` for bring-up; that turns the protection off.
+- `tools/sign_image.py` and `tools/eos_sign.py` do not write an `EOS_TLV_MIN_SEC_VER` entry, so an image made with them has counter 0.
 
 ### 14.2 Version Numbering
 
@@ -1628,7 +1637,7 @@ this table listed `EBLDR_SECURE_BOOT`, `EBLDR_MULTICORE`, `EBLDR_RECOVERY` and
 | BCB CRC FAIL | Corrupted boot control block | Re-init BCB |
 | IMAGE VERIFY FAIL | Corrupted firmware | Re-flash firmware |
 | SIGNATURE FAIL | Wrong public key | Check signing key |
-| ROLLBACK DENIED | Version too old | Bump firmware version |
+| Image refused with `EOS_ERR_ANTI_ROLLBACK` (-14) | The security counter of the image is below the counter of the device | Sign an image whose `EOS_TLV_MIN_SEC_VER` is at least the device counter |
 | Infinite reboot loop | Both slots invalid | Use recovery mode |
 | Stage-1 not loading | Stage-0 CRC fails | Re-flash Stage-1 |
 | Flash write fails | Flash locked | Unlock flash first |
