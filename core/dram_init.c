@@ -48,6 +48,8 @@ int eos_dram_train(eos_dram_config_t *cfg, eos_dram_training_t *result)
 int eos_dram_test(const eos_dram_config_t *cfg)
 {
     if (!cfg || !cfg->training_done) return EOS_ERR_GENERIC;
+    /* Less than one word would test nothing and report success. */
+    if (cfg->size_bytes < 4 || (cfg->base_addr & 3u)) return EOS_ERR_GENERIC;
 
     /* Simple memory test: write pattern, read back, verify */
     volatile uint32_t *base = (volatile uint32_t *)(uintptr_t)cfg->base_addr;

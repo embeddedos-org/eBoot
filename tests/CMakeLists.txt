@@ -182,6 +182,12 @@ target_link_libraries(eboot_test_secure_boot_policy PRIVATE eboot_core)
 add_test(NAME test_secure_boot_policy COMMAND eboot_test_secure_boot_policy)
 list(APPEND EBLDR_UNIT_TESTS test_secure_boot_policy)
 
+# --- test_dram_range: DRAM test range checks ---
+add_executable(eboot_test_dram_range unit/test_dram_range.c)
+target_link_libraries(eboot_test_dram_range PRIVATE eboot_core)
+add_test(NAME test_dram_range COMMAND eboot_test_dram_range)
+list(APPEND EBLDR_UNIT_TESTS test_dram_range)
+
 # --- test_rollback: Anti-rollback security counter ---
 add_executable(eboot_test_rollback unit/test_rollback.c)
 target_link_libraries(eboot_test_rollback PRIVATE eboot_core)
