@@ -30,9 +30,6 @@ typedef enum {
 typedef struct {
     uint32_t timeout_ms;
     uint8_t uart_port;
-    uint32_t baudrate;
-    bool show_version;
-    bool show_slot_info;
 } eos_boot_menu_config_t;
 
 /**
