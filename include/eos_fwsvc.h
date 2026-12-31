@@ -83,6 +83,8 @@ int eos_fw_read_boot_log(void *buf, size_t len);
 
 /**
  * @brief Get the version of the image in a specific slot.
+ * This is the version recorded when an upgrade to the slot was last requested
+ * or when stage-1 last scanned it at boot, whichever is later.
  * @param slot     Target slot.
  * @param version  Output pointer for version.
  * @return EOS_OK on success, EOS_ERR_NO_IMAGE if slot is empty.
