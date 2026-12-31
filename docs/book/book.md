@@ -1526,21 +1526,30 @@ eos_runtime_get_time(&year, &month, &day, &hour, &min, &sec);
 
 ### 22.2 Error Codes
 
+The codes are defined in `include/eos_types.h`.
+
 | Code | Name | Description |
 |---|---|---|
 | 0 | EOS_OK | Success |
-| -1 | EOS_ERR_GENERIC | Generic error |
-| -2 | EOS_ERR_INVALID_PARAM | Invalid parameter |
-| -3 | EOS_ERR_NOT_FOUND | Resource not found |
-| -4 | EOS_ERR_NO_MEMORY | Insufficient memory |
-| -5 | EOS_ERR_TIMEOUT | Operation timed out |
-| -6 | EOS_ERR_BUSY | Resource busy |
-| -7 | EOS_ERR_IO | I/O error |
-| -8 | EOS_ERR_VERIFY | Verification failed |
-| -9 | EOS_ERR_SIGNATURE | Signature failed |
-| -10 | EOS_ERR_ROLLBACK | Anti-rollback denied |
-| -11 | EOS_ERR_CRC | CRC check failed |
-| -12 | EOS_ERR_FLASH | Flash operation failed |
+| -1 | EOS_ERR_GENERIC | Unspecified error |
+| -2 | EOS_ERR_INVALID | Invalid argument, state or format |
+| -3 | EOS_ERR_CRC | Hash or CRC mismatch |
+| -4 | EOS_ERR_SIGNATURE | Signature missing or not valid |
+| -5 | EOS_ERR_NO_IMAGE | No image found |
+| -6 | EOS_ERR_FLASH | Flash read, write or erase failed |
+| -7 | EOS_ERR_TIMEOUT | Operation timed out |
+| -8 | EOS_ERR_BUSY | Resource busy |
+| -9 | EOS_ERR_AUTH | Authentication failed |
+| -10 | EOS_ERR_VERSION | Version below the required minimum |
+| -11 | EOS_ERR_FULL | No room left |
+| -12 | EOS_ERR_NOT_FOUND | Item not found |
+| -13 | EOS_ERR_NOT_SUPPORTED | Not supported by the board or the build |
+| -14 | EOS_ERR_ANTI_ROLLBACK | Security counter of the image is below the device counter |
+| -15 | EOS_ERR_REPLAY | Replay detected |
+| -16 | EOS_ERR_DECRYPT | Decryption failed |
+| -17 | EOS_ERR_KEY | No usable key |
+| -18 | EOS_ERR_DEBUG_LOCKED | Debug port is locked |
+| -19 | EOS_ERR_WRITE_PROTECTED | Write to a protected region refused |
 
 ---
 
