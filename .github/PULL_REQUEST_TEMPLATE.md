@@ -1,63 +1,29 @@
-## Summary
-
-<!-- Brief description of what this PR does. -->
-
-
-## Type of Change
-
-<!-- Check all that apply -->
-
-- [ ] eat — New feature
-- [ ] ix — Bug fix
-- [ ] docs — Documentation only
-- [ ] style — Formatting, no code change
-- [ ] efactor — Code restructuring without behavior change
-- [ ] 	est — Add or fix tests
-- [ ] uild — Build system or dependency changes
-- [ ] ci — CI/CD pipeline changes
-- [ ] perf — Performance improvement
-
-## Changes
-
-<!-- List each change made in this PR -->
-
-- 
-- 
-
-## Testing
-
-<!-- How was this tested? Which test suites were run? -->
-
-- [ ] Unit tests pass (ctest --test-dir build --output-on-failure)
-- [ ] Integration tests pass
-- [ ] Manual testing performed
-- [ ] New tests added for new functionality
-
-## Pre-Submission Checklist
-
-- [ ] Code compiles without warnings (-Wall -Wextra -Werror for C)
-- [ ] All existing tests pass
-- [ ] New tests added for new functionality
-- [ ] Documentation updated if API changed
-- [ ] Commit messages follow <type>(<scope>): <description> convention
-- [ ] Branch is rebased on latest master
-
-## Related Issues
-
-<!-- Reference related issues: Closes #XX, Fixes #YY -->
-
+<!-- Title: <type>(<scope>): <description>
+     type: feat, fix, docs, style, refactor, test, build, ci, perf or chore -->
 
 ## Closing issue
 
+<!-- Required. Use an issue in this repository; a link to another repository does not satisfy the linked-issue check. -->
+
 Fixes #<same-repository issue number>
 
+## Summary
 
-## Screenshots / Logs
+<!-- What changed and why. -->
 
-<!-- If applicable, add screenshots or relevant log output -->
+## Validation
 
+<!-- List the commands you ran and their results, and what you did not run.
+     cmake -B build -DEBLDR_BUILD_TESTS=ON && cmake --build build
+     ctest --test-dir build --output-on-failure --no-tests=error
+     python3 -m pytest tests/
+     For a box that does not apply, leave it open and add "N/A: reason". -->
 
-## Additional Notes
+- [ ] Relevant tests, linters, and documentation checks pass.
+- [ ] No secrets, credentials, internal hostnames, or production data are included.
+- [ ] Repository-specific contribution guidance has been followed.
+- [ ] User-facing or operational documentation is updated when behavior changes.
 
-<!-- Any other context reviewers should know -->
+## Risk and rollout
 
+<!-- Compatibility, flash or RAM size, boards affected, rollback. Write "None" only when nothing applies. -->
