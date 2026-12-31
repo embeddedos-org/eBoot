@@ -31,10 +31,10 @@ typedef struct {
     uint8_t  func;
     uint8_t  header_type;
     uint32_t bar[EOS_PCI_MAX_BARS];
-    uint32_t bar_size[EOS_PCI_MAX_BARS];
+    uint32_t bar_size[EOS_PCI_MAX_BARS];  /* always 0: enumeration does not size BARs */
     uint8_t  irq_line;
     bool     is_bridge;
-    bool     is_64bit;
+    bool     is_64bit;      /* bar[0] is a 64-bit memory BAR, high half in bar[1] */
 } eos_pci_device_t;
 
 typedef struct {

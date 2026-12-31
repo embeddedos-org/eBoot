@@ -26,11 +26,21 @@ static volatile uint32_t *pci_ecam_addr(uint32_t ecam_base,
     return (volatile uint32_t *)(uintptr_t)addr;
 }
 
+#ifdef EBLDR_TEST_PCI_CONFIG
+/* Host tests supply the config space: an ECAM address is 32 bits wide and a
+ * host pointer is not, so the window cannot be mapped portably. */
+uint32_t ebldr_test_pci_read32(uint32_t addr);
+#endif
+
 static uint32_t pci_read32(uint32_t ecam, uint8_t bus, uint8_t dev,
                            uint8_t func, uint16_t reg)
 {
     const volatile uint32_t *const p = pci_ecam_addr(ecam, bus, dev, func, reg);
+#ifdef EBLDR_TEST_PCI_CONFIG
+    return ebldr_test_pci_read32((uint32_t)(uintptr_t)p);
+#else
     return *p;
+#endif
 }
 
 int eos_pci_init(eos_pci_bus_t *bus, uint32_t ecam_base)
@@ -73,6 +83,8 @@ int eos_pci_enumerate(eos_pci_bus_t *bus)
 
             uint32_t irq = pci_read32(bus->ecam_base, b, d, 0, 0x3C);
             dev->irq_line = (uint8_t)(irq & 0xFF);
+            /* Bit 0 clear: memory BAR. Bits 2:1 = 10b: 64-bit, high half in BAR1. */
+            dev->is_64bit = (dev->bar[0] & 0x7) == 0x4;
 
             bus->count++;
         }

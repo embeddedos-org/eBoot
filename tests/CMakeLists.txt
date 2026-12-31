@@ -35,6 +35,14 @@ target_link_libraries(eboot_test_secure_boot PRIVATE eboot_core)
 add_test(NAME test_secure_boot COMMAND eboot_test_secure_boot)
 list(APPEND EBLDR_UNIT_TESTS test_secure_boot)
 
+# --- test_pci_bar_type: 64-bit BAR0 detection ---
+add_executable(eboot_test_pci_bar_type unit/test_pci_bar_type.c)
+target_include_directories(eboot_test_pci_bar_type PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../include
+)
+add_test(NAME test_pci_bar_type COMMAND eboot_test_pci_bar_type)
+list(APPEND EBLDR_UNIT_TESTS test_pci_bar_type)
+
 # --- test_recovery: UART recovery write range ---
 # eboot_stage1 links eboot_core PUBLIC, so naming eboot_core here too put it on
 # the link line twice -- ahead of the target that needs it, which is the wrong
