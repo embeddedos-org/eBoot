@@ -27,7 +27,6 @@ typedef struct {
     bool     require_signature;     /* Enforce signature verification */
     bool     require_encryption;    /* Enforce AES-GCM decryption */
     bool     lock_debug;            /* Disable SWD/JTAG after boot */
-    bool     enable_attestation;    /* Log boot measurements */
 } eos_secure_boot_config_t;
 
 /* ---- Secure Boot Result ---- */
@@ -91,7 +90,7 @@ eos_secure_boot_result_t eos_secure_boot(const eos_secure_boot_config_t *cfg,
                                           uint32_t *entry_out);
 
 /**
- * @brief Get the boot attestation log.
+ * @brief Get the boot attestation log. eos_secure_boot() always records it.
  * @return Pointer to the attestation log (valid after eos_secure_boot).
  */
 const eos_attest_log_t *eos_secure_boot_get_attestation(void);
