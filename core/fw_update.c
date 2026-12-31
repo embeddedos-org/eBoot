@@ -100,6 +100,17 @@ int eos_fw_update_write(eos_fw_update_ctx_t *ctx, const uint8_t *data, size_t le
                 return EOS_ERR_NO_IMAGE;
             }
 
+            /* Nothing on the device decrypts or decompresses a payload, so
+             * such an image could be installed but never run. The flags are
+             * not authenticated yet; that only matters for accepting. */
+            if (ctx->header.flags &
+                (EOS_IMG_FLAG_ENCRYPTED | EOS_IMG_FLAG_COMPRESSED)) {
+                ctx->state = EOS_FW_STATE_ERROR;
+                ctx->last_error = (ctx->header.flags & EOS_IMG_FLAG_ENCRYPTED)
+                                      ? EOS_ERR_DECRYPT : EOS_ERR_NOT_SUPPORTED;
+                return ctx->last_error;
+            }
+
             /* header + payload + TLV must fit the slot, overflow-safe. */
             if (ctx->header.image_size == 0 ||
                 ctx->slot_size < sizeof(eos_image_header_t)) {
