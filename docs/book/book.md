@@ -863,84 +863,61 @@ EOS_IRQ_CONFIG(my_board_irqs) = {
 
 ### 9.1 Hardware Abstraction Layer
 
-The eBoot HAL is implemented as a vtable (virtual function table) pattern. Each board provides an `eos_board_ops_t` structure with function pointers for all hardware operations:
+Each board fills in one `eos_board_ops_t` (`include/eos_hal.h`): its memory map and a table of function pointers. `eos_hal_init()` registers it. The rest of eBoot calls the `eos_hal_*()` wrappers in `hal/hal_core.c`.
 
-```c
-typedef struct {
-    const char *name;
-    const char *arch;
-    const char *mcu;
+| Group | Members |
+|---|---|
+| Memory map | `flash_base`, `flash_size`, `slot_a_addr`, `slot_a_size`, `slot_b_addr`, `slot_b_size`, `recovery_addr`, `recovery_size`, `bootctl_addr`, `bootctl_backup_addr`, `log_addr`, `app_vector_offset` |
+| Bootloader region | `bootloader_addr`, `bootloader_size`, `bootloader_protect_needs_reset`, `board_id` |
+| Flash | `flash_read`, `flash_write`, `flash_erase` |
+| Watchdog and reset | `watchdog_init`, `watchdog_feed`, `get_reset_reason`, `system_reset` |
+| Recovery | `recovery_pin_asserted`, `uart_init`, `uart_send`, `uart_recv` |
+| Handoff | `jump`, `disable_interrupts`, `enable_interrupts`, `deinit_peripherals` |
+| Time | `get_tick_ms` |
+| Security, optional | `otp_read`, `otp_write`, `rng_get`, `debug_lock`, `debug_status`, `monotonic_read`, `monotonic_increment`, `flash_protect_bootloader`, `flash_protect_status`, `flash_unprotect_bootloader`, `hw_sha256` |
 
-    // Lifecycle
-    int (*early_init)(void);       // Called before DRAM init
-    int (*init)(void);             // Full hardware init
-    int (*deinit)(void);           // Cleanup before app handoff
-
-    // Flash operations
-    int (*flash_read)(uint32_t addr, uint8_t *buf, size_t len);
-    int (*flash_write)(uint32_t addr, const uint8_t *buf, size_t len);
-    int (*flash_erase)(uint32_t addr, size_t len);
-
-    // UART (debug console)
-    int (*uart_init)(uint32_t baudrate);
-    int (*uart_putc)(char c);
-    int (*uart_getc)(void);
-
-    // System control
-    void (*reset)(void);
-    void (*jump_to_app)(uint32_t addr);
-
-    // Optional extensions
-    int (*gpio_set)(uint32_t pin, uint8_t value);
-    int (*gpio_get)(uint32_t pin, uint8_t *value);
-    int (*spi_transfer)(const uint8_t *tx, uint8_t *rx, size_t len);
-    int (*i2c_transfer)(uint8_t addr, const uint8_t *tx, size_t tx_len,
-                         uint8_t *rx, size_t rx_len);
-} eos_board_ops_t;
-```
+A function pointer may be `NULL`. The wrapper then returns an error or a default value, or does nothing, depending on the operation. `docs/board-ops-status.md` lists which operations each port implements.
 
 ### 9.2 Board Registry — `eos_board_registry.h`
 
-The board registry uses GCC constructor attributes for automatic registration at link time:
+The registry lets several board ports be compiled into one binary and one of them be chosen at run time. Stage-0 does not use it: a board build links one port, and stage-0 calls that port's `board_get_ops()`.
 
-```c
-// Board auto-registration macro
-#define EOS_REGISTER_BOARD(board_ops) \
-    __attribute__((constructor)) \
-    static void _register_##board_ops(void) { \
-        eos_board_registry_add(&board_ops); \
-    }
+| Function | Description |
+|---|---|
+| `int eos_board_register(const eos_board_info_t *info)` | Add a board. A duplicate name is refused; the limit is `EOS_MAX_BOARDS` (16) |
+| `const eos_board_info_t *eos_board_find(const char *name)` | Look up a board by name |
+| `const eos_board_info_t *eos_board_detect(void)` | First board whose `detect()` returns true, else the first registered board |
+| `uint32_t eos_board_count(void)` | Number of registered boards |
+| `const eos_board_info_t *eos_board_get(uint32_t index)` | Board by index |
+| `int eos_board_activate(const char *name)` | Call `eos_hal_init()` with the named board |
+| `int eos_board_activate_auto(void)` | Call `eos_hal_init()` with the detected board |
 
-// Registry API
-int eos_board_registry_add(const eos_board_ops_t *ops);
-const eos_board_ops_t *eos_board_registry_find(const char *name);
-int eos_board_registry_activate(const char *name);
-const eos_board_ops_t *eos_board_registry_get_active(void);
-size_t eos_board_registry_count(void);
-```
+`EBOOT_REGISTER_BOARD(name, platform, id, get_ops, detect)` registers a board before `main()` with a GCC or Clang constructor. With other compilers the macro only defines the record, and `eos_board_register()` must be called by hand.
 
 ### 9.3 Using the Board Registry
 
 ```c
-// In boards/stm32f4/stm32f4_board.c:
-static const eos_board_ops_t stm32f4_ops = {
-    .name       = "stm32f4",
-    .arch       = "arm",
-    .mcu        = "STM32F407",
-    .early_init = stm32f4_early_init,
-    .init       = stm32f4_init,
-    .flash_read = stm32f4_flash_read,
-    .flash_write= stm32f4_flash_write,
-    .flash_erase= stm32f4_flash_erase,
-    .uart_init  = stm32f4_uart_init,
-    .uart_putc  = stm32f4_uart_putc,
-    .uart_getc  = stm32f4_uart_getc,
-    .reset      = stm32f4_reset,
-    .jump_to_app= stm32f4_jump_to_app,
-};
+#include "eos_board_registry.h"
 
-EOS_REGISTER_BOARD(stm32f4_ops);
+/* In the board file. Here my_board_get_ops() returns the ops table. */
+const eos_board_ops_t *my_board_get_ops(void);
+
+static bool my_board_detect(void)
+{
+    return false;   /* selected by name only */
+}
+
+EBOOT_REGISTER_BOARD("my-board", EOS_PLATFORM_ARM_CM4, 0x0001,
+                     my_board_get_ops, my_board_detect)
+
+/* In the start-up code of a multi-board binary. */
+int select_board(void)
+{
+    return eos_board_activate("my-board");
+}
 ```
+
+`boards/qemu_arm64` and `boards/stm32mp1` register themselves this way.
 
 ---
 
@@ -985,96 +962,92 @@ eBoot supports 73 architecture families organized by instruction set:
 
 ### 11.1 Porting Checklist
 
-1. **Create board directory**: `boards/<board_name>/`
-2. **Implement HAL ops**: Fill in all function pointers in `eos_board_ops_t`
-3. **Define flash layout**: Create `eboot_flash_layout.h` with addresses and sizes
-4. **Create toolchain file**: `toolchains/<arch>-<toolchain>.cmake`
-5. **Write linker script**: Define memory regions and section placement
-6. **Add to CMake**: Register the board in the build system
-7. **Test on hardware**: Use eFlash to flash and verify boot
+1. **Create the board directory** `boards/<name>/` with `board_<name>.h` (memory map) and `board_<name>.c`.
+2. **Plan the flash layout.** Every region must own whole erase sectors (section 11.3).
+3. **Fill in `eos_board_ops_t`** and provide `board_get_ops()` and `board_early_init()`. Stage-0 links against both.
+4. **Add the board to CMake** with `eboot_add_board()` in `CMakeLists.txt`.
+5. **Write the linker scripts** `<name>_stage0.ld` and `<name>_stage1.ld`. Without them CMake builds the board library but no image.
+6. **Add a toolchain file** in `toolchains/` if none of the existing ones fits.
+7. **Check the port**: run `python3 tools/board_memory_map.py --check`, then run `python3 tools/board_ops_status.py` and commit the regenerated `docs/board-ops-status.md` and `docs/board-ops-status.json`.
+8. **Test on hardware.** The checks above read source files only.
+
+`boards/stm32f4` is the most complete port and the one to read first.
 
 ### 11.2 Minimal Board Implementation
 
+This is a board file for an imaginary Cortex-M with 512 KB of flash in 4 KB sectors. The five hardware drivers at the top are yours to write. Return `EOS_OK` only when the hardware did the work: a stub that returns `EOS_OK` makes the bootloader trust an erase or a write that never happened.
+
 ```c
-// boards/my_board/my_board.c
+/* boards/my_board/board_my_board.c */
+#include "eos_hal.h"
+#include <string.h>
 
-#include "eos_board_registry.h"
+/* Drivers for this MCU. */
+void my_board_clock_init(void);     /* clocks, flash latency, 1 ms tick */
+int  my_board_flash_write(uint32_t addr, const void *buf, size_t len);
+int  my_board_flash_erase(uint32_t addr, size_t len);  /* every sector touched */
+void my_board_system_reset(void);
+uint32_t my_board_tick_ms(void);
 
-static int my_board_early_init(void) {
-    // 1. Configure system clock
-    // 2. Initialize DRAM (if present)
+static int my_board_flash_read(uint32_t addr, void *buf, size_t len)
+{
+    memcpy(buf, (const void *)(uintptr_t)addr, len);   /* memory-mapped flash */
     return EOS_OK;
 }
 
-static int my_board_init(void) {
-    // 1. Configure all GPIO pins
-    // 2. Initialize debug UART
-    // 3. Initialize flash controller
-    // 4. Initialize any watchdog timers
-    return EOS_OK;
-}
+/* vector_addr points to a vector table: initial SP, then the reset handler. */
+static void my_board_jump(uint32_t vector_addr)
+{
+#if defined(__arm__)
+    uint32_t sp = *(volatile uint32_t *)(uintptr_t)vector_addr;
+    uint32_t pc = *(volatile uint32_t *)(uintptr_t)(vector_addr + 4);
 
-static int my_board_flash_read(uint32_t addr, uint8_t *buf, size_t len) {
-    memcpy(buf, (const void *)addr, len);
-    return EOS_OK;
-}
-
-static int my_board_flash_write(uint32_t addr, const uint8_t *buf, size_t len) {
-    // Unlock flash, write, lock flash
-    return EOS_OK;
-}
-
-static int my_board_flash_erase(uint32_t addr, size_t len) {
-    // Erase flash sectors covering the address range
-    return EOS_OK;
-}
-
-static int my_board_uart_init(uint32_t baudrate) {
-    // Configure UART peripheral for debug output
-    return EOS_OK;
-}
-
-static int my_board_uart_putc(char c) {
-    // Transmit one character via UART
-    return EOS_OK;
-}
-
-static int my_board_uart_getc(void) {
-    // Receive one character (blocking)
-    return 0;
-}
-
-static void my_board_reset(void) {
-    // Trigger system reset (e.g., NVIC_SystemReset())
-    while (1) {}
-}
-
-static void my_board_jump_to_app(uint32_t addr) {
-    typedef void (*app_entry_t)(void);
-    uint32_t *vtor = (uint32_t *)addr;
-    __set_MSP(vtor[0]);
-    app_entry_t entry = (app_entry_t)vtor[1];
-    entry();
+    *(volatile uint32_t *)0xE000ED08 = vector_addr;    /* SCB->VTOR */
+    __asm volatile ("MSR MSP, %0\n\tBX %1" : : "r" (sp), "r" (pc));
+#else
+    (void)vector_addr;
+#endif
 }
 
 static const eos_board_ops_t my_board_ops = {
-    .name        = "my_board",
-    .arch        = "arm",
-    .mcu         = "MY_MCU_123",
-    .early_init  = my_board_early_init,
-    .init        = my_board_init,
-    .flash_read  = my_board_flash_read,
-    .flash_write = my_board_flash_write,
-    .flash_erase = my_board_flash_erase,
-    .uart_init   = my_board_uart_init,
-    .uart_putc   = my_board_uart_putc,
-    .uart_getc   = my_board_uart_getc,
-    .reset       = my_board_reset,
-    .jump_to_app = my_board_jump_to_app,
+    .flash_base          = 0x00000000,
+    .flash_size          = 512 * 1024,
+    .bootloader_addr     = 0x00000000,    /* stage-0 (16 KB) + stage-1 (48 KB) */
+    .bootloader_size     = 64 * 1024,
+    .app_vector_offset   = 0x00004000,    /* start of stage-1 */
+    .slot_a_addr         = 0x00010000,
+    .slot_a_size         = 192 * 1024,
+    .slot_b_addr         = 0x00040000,
+    .slot_b_size         = 192 * 1024,
+    .log_addr            = 0x0007D000,
+    .bootctl_addr        = 0x0007E000,    /* one sector for each copy */
+    .bootctl_backup_addr = 0x0007F000,
+
+    .flash_read   = my_board_flash_read,
+    .flash_write  = my_board_flash_write,
+    .flash_erase  = my_board_flash_erase,
+    .system_reset = my_board_system_reset,
+    .get_tick_ms  = my_board_tick_ms,
+    .jump         = my_board_jump,
 };
 
-EOS_REGISTER_BOARD(my_board_ops);
+void board_early_init(void)
+{
+    my_board_clock_init();
+}
+
+const eos_board_ops_t *board_get_ops(void)
+{
+    return &my_board_ops;
+}
 ```
+
+What this port still lacks:
+
+- **UART**: without `uart_init`, `uart_send` and `uart_recv`, recovery mode cannot be reached.
+- **Watchdog**: without it, an application that hangs is not reset and no rollback takes place.
+- **Hardware write protection**: a non-zero `bootloader_size` makes the HAL refuse writes to the bootloader, and makes stage-0 of a non-Debug build halt unless the port provides `flash_protect_bootloader`.
+- **Monotonic counter**: without `monotonic_read`, the anti-rollback check refuses every image. For bring-up only, a Debug build may set `EBLDR_ALLOW_NO_ROLLBACK_COUNTER=ON`.
 
 ### 11.3 Flash Layout Header
 
