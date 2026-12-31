@@ -61,6 +61,8 @@ CMD_AUTH = 0x10
 CHALLENGE_SIZE = 32
 RECOVERY_SECRET_SIZE = 32
 BOOT_LOG_ENTRY_SIZE = 16
+BOOT_LOG_MAX = 32           # entries in the ring: EOS_BOOT_LOG_MAX, include/eos_types.h
+BOOT_LOG_REPLY_MAX = 8      # entries in one reply: RCVR_LOG_MAX_ENTRIES, core/recovery.c
 
 BOOT_LOG_EVENT_NAMES = {
     0x01: "BOOT_START",
@@ -299,22 +301,35 @@ class RecoveryClient:
         return False
 
     def read_boot_log(self, start_index: int = 0, max_entries: int = 8) -> bool:
+        """Print up to max_entries entries, in as many requests as that takes."""
+        index = start_index
+        end = start_index + max_entries
+        while index < end:
+            wanted = min(end - index, BOOT_LOG_REPLY_MAX)
+            received = self._read_boot_log_page(index, wanted)
+            if received is None:
+                return False
+            if received == 0 and index == start_index:
+                print("No log entries returned")
+            if received < wanted:
+                break
+            index += received
+        return True
+
+    def _read_boot_log_page(self, start_index: int, max_entries: int):
+        """One LOG request. The number of entries printed, or None on failure."""
         self._send_packet(CMD_LOG, length=max_entries, offset=start_index)
 
         header = self.ser.read(3)
         if len(header) != 3 or header[0] != ACK:
             print("Log request failed")
-            return False
+            return None
 
         entry_count = struct.unpack('<H', header[1:3])[0]
         payload = self.ser.read(entry_count * BOOT_LOG_ENTRY_SIZE)
         if len(payload) != entry_count * BOOT_LOG_ENTRY_SIZE:
             print("Incomplete log response")
-            return False
-
-        if entry_count == 0:
-            print("No log entries returned")
-            return True
+            return None
 
         for i in range(entry_count):
             chunk = payload[
@@ -330,7 +345,7 @@ class RecoveryClient:
                 f"detail=0x{detail:08X}{_boot_log_detail_note(event, detail)}"
             )
 
-        return True
+        return entry_count
 
 def main():
     parser = argparse.ArgumentParser(description='eBootloader UART Recovery Tool')
@@ -363,8 +378,12 @@ def main():
     boot_p.add_argument('--slot', '-s', required=True, choices=['A', 'B'], help='Target slot')
 
     log_p = subparsers.add_parser('log', help='Read boot log')
-    log_p.add_argument('--start', type=int, default=0, help='Start log index')
-    log_p.add_argument('--count', type=int, default=8, help='Number of entries to request')
+    log_p.add_argument('--start', type=int, default=0, metavar='N',
+                       choices=range(BOOT_LOG_MAX),
+                       help=f'Start log index, 0 to {BOOT_LOG_MAX - 1}')
+    log_p.add_argument('--count', type=int, default=8, metavar='N',
+                       choices=range(1, BOOT_LOG_MAX + 1),
+                       help=f'Number of entries to request, 1 to {BOOT_LOG_MAX}')
 
     args = parser.parse_args()
 
