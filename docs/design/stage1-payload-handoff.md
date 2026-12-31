@@ -59,12 +59,18 @@ order. Any failure returns an error and no jump happens (see §5).
    with `EOS_ERR_SIGNATURE` — as do `EOS_SIG_NONE`, `EOS_SIG_CRC32`, and
    `EOS_SIG_SHA256`, which carry no signature at all. The gate runs on
    every image; there is no unsigned path.
-5. **Anti-rollback** — `eos_rollback_read_image_counter()` reads the
+5. **Payload form** — `eos_image_check_runnable(&hdr)` refuses a payload
+   that cannot run as it is stored: `EOS_ERR_DECRYPT` when
+   `EOS_IMG_FLAG_ENCRYPTED` is set, `EOS_ERR_NOT_SUPPORTED` when
+   `EOS_IMG_FLAG_COMPRESSED` is. Nothing in this build decrypts or
+   decompresses a payload. The slot scan (`core/slot_manager.c`) applies the
+   same rule, so the boot policy normally never selects such a slot.
+6. **Anti-rollback** — `eos_rollback_read_image_counter()` reads the
    authenticated TLV counter (`EOS_TLV_MIN_SEC_VER`, *not* `image_version`:
    firmware versions and OTP security counters are different scales), and
    `eos_rollback_verify()` compares it against the device monotonic
    counter. Below the floor is rejected.
-6. **Jump-op pre-flight** — `eos_hal_has_jump()` must report a registered
+7. **Jump-op pre-flight** — `eos_hal_has_jump()` must report a registered
    `jump` op. A board without one fails the handoff here with
    `EOS_ERR_NOT_SUPPORTED`, before any handoff mutation: no counter
    staged, no boot attempt consumed, MPU open, interrupts live,
@@ -74,20 +80,20 @@ order. Any failure returns an error and no jump happens (see §5).
    returns `EOS_ERR_NOT_SUPPORTED` when no jump op is registered, so
    the fall-through after teardown reports the jump's own outcome
    instead of an unconditional `EOS_ERR_GENERIC`.
-7. **Stage** — `eos_rollback_stage()` raises the staged counter, once the
+8. **Stage** — `eos_rollback_stage()` raises the staged counter, once the
    image is confirmed good and not before. Staging is not confirming: the
    staged counter only becomes the committed floor when the payload
    confirms the boot (see §4); until then a later rollback can still
    reject this image.
-8. **Bookkeeping** — boot attempts are incremented
+9. **Bookkeeping** — boot attempts are incremented
    (`eos_bootctl_increment_attempts()`), the boot-log head is copied into
    the boot-control block, and the boot-control block is saved
    (`eos_bootctl_save()`). The save is best-effort and deliberately
    unchecked: a failed save costs the boot-log head, not the boot — the
    image is already verified, so the jump proceeds either way (open PR
    #218 makes the `(void)` explicit, matching `stage0/jump_stage1.c`).
-9. **Watchdog** — `eos_hal_watchdog_feed()`.
-10. **MPU lockdown** — the MPU is initialised, set to the default locked-down
+10. **Watchdog** — `eos_hal_watchdog_feed()`.
+11. **MPU lockdown** — the MPU is initialised, set to the default locked-down
     configuration, and applied (`eos_mpu_init()` / `eos_mpu_set_default()` /
     `eos_mpu_apply()`), restricting bootloader memory before the jump.
 
@@ -130,12 +136,12 @@ When the payload's entry point starts executing, stage-1 guarantees:
   with its own vector table and stack. On RISC-V ports that implement
   it the HAL calls the entry address directly, with no stack setup —
   the payload starts on the bootloader's stack and must set up its own.
-- **The MPU default lockdown from §2 step 10 is applied.** Bootloader memory
+- **The MPU default lockdown from §2 step 11 is applied.** Bootloader memory
   is restricted; the payload runs under that configuration until it sets up
   its own.
 - **Boot attempts have already been incremented and the boot-control block
   save attempted** (best-effort — a failed save does not block the jump;
-  see §2 step 8). The current boot-log head is recorded in the saved block
+  see §2 step 9). The current boot-log head is recorded in the saved block
   when the save succeeds. The payload's own confirm-or-rollback decision
   (see `docs/architecture.md`, "Rollback Sequence") is what stops a later
   rollback, not the jump itself.
@@ -154,7 +160,7 @@ the payload's own slot is its to manage through the update path).
 If any gate in §2 fails, stage-1 returns the error to the stage-1 boot
 policy **without jumping**.
 
-The Fit, Integrity, Signature, and both anti-rollback gates also append
+The Fit, Integrity, Signature, Payload-form, and both anti-rollback gates also append
 `EOS_LOG_IMAGE_INVALID` with the failing return code to the boot log.
 The slot-address (step 0) and Parse (step 1) gates do **not**: they return
 without a boot-log entry, so a slot that holds no parseable header leaves

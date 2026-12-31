@@ -227,6 +227,30 @@ int eos_image_check_version(uint32_t candidate_version, uint32_t min_version);
 bool eos_image_fits_slot(const eos_image_header_t *hdr, uint32_t slot_size);
 
 /**
+ * @brief Check whether the payload can run as it is stored.
+ *
+ * Nothing in this build decrypts or decompresses a payload, so an image whose
+ * header says it is encrypted or compressed must not be run: the CPU would
+ * execute the stored bytes. Call it after eos_image_verify_signature(), which
+ * is what authenticates flags.
+ *
+ * Inline so that a test that replaces the eos_image_* functions above does not
+ * pull their object file in with it.
+ *
+ * @param hdr   Parsed image header.
+ * @return EOS_OK if the payload is stored as plain code, EOS_ERR_DECRYPT if
+ *         it is encrypted, EOS_ERR_NOT_SUPPORTED if it is compressed.
+ */
+static inline int eos_image_check_runnable(const eos_image_header_t *hdr)
+{
+    if (hdr->flags & EOS_IMG_FLAG_ENCRYPTED)
+        return EOS_ERR_DECRYPT;
+    if (hdr->flags & EOS_IMG_FLAG_COMPRESSED)
+        return EOS_ERR_NOT_SUPPORTED;
+    return EOS_OK;
+}
+
+/**
  * @brief Compute CRC32 over a flash region, reporting read failures.
  *
  * Preferred over eos_crc32() anywhere the result is used to decide whether an

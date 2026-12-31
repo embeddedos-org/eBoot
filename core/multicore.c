@@ -92,6 +92,9 @@ int eos_multicore_start(const eos_core_config_t *cfg)
         rc = eos_image_verify_signature(&hdr);
         if (rc != EOS_OK) return rc;
 
+        rc = eos_image_check_runnable(&hdr);
+        if (rc != EOS_OK) return rc;
+
         if (cfg->entry_addr != hdr.entry_addr) return EOS_ERR_INVALID;
     }
 
