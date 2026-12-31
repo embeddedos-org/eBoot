@@ -345,125 +345,102 @@ Power-On / Reset
 
 ### 3.1 Complete Boot Sequence
 
-The eBoot boot sequence follows a deterministic path from hardware reset to application execution:
+1. **Hardware reset**: the CPU starts at the stage-0 reset vector.
+2. **Stage-0** (`stage0/hw_init_minimal.c`, `stage0/jump_stage1.c`)
+   - Register the board operations (`board_get_ops()`) and run `board_early_init()` (clocks, flash latency)
+   - Request the debug lock and the bootloader write protection on ports that have them (not in a Debug board build)
+   - Start the watchdog
+   - Load the Boot Control Block (BCB) and open the boot log
+   - Enter recovery if the recovery pin is asserted, or if recovery or a factory reset was requested in the BCB
+   - Carry out a pending stage-1 replacement (ADR-022), if there is one
+   - Compare the SHA-256 of stage-1 with the value embedded at build time (`EBLDR_VERIFY_STAGE1`, on by default); a mismatch enters recovery
+   - Jump to stage-1
+3. **Stage-1** (`stage1/main.c`)
+   - Load the BCB and open the boot log
+   - Enter recovery if recovery or a factory reset was requested in the BCB
+   - Verify the images in slot A and slot B
+   - Select a slot (section 3.3)
+   - Verify the selected image again and check its anti-rollback counter (Chapter 14)
+   - Raise the boot attempt counter and save the BCB
+   - Apply the default MPU regions, disable interrupts, shut down peripherals and jump to the application
+   - Enter recovery if no slot can be booted
+4. **Application**: runs its self-test, then calls `eos_fw_confirm_running_image()`.
 
-1. **Hardware Reset** — CPU begins executing from the reset vector (typically flash base address)
-2. **Stage-0 Init** — Minimal hardware initialization
-   - Configure system clock to operational frequency
-   - Initialize DRAM controller and perform memory training (if applicable)
-   - Initialize debug UART for boot messages
-   - Validate Stage-1 integrity (CRC-32 quick check)
-   - Jump to Stage-1 entry point
-3. **Stage-1 Boot Manager** — Full boot decision logic
-   - Read the Boot Control Block (BCB) from persistent storage
-   - Evaluate boot policy rules
-   - Select the active firmware slot (A or B)
-   - Verify firmware image integrity (SHA-256 hash)
-   - Optionally verify firmware signature (Ed25519)
-   - Check anti-rollback version counter
-   - Configure MPU/MMU for application
-   - Detect RTOS type (FreeRTOS, Zephyr, NuttX, Linux, bare-metal)
-   - Prepare boot parameters structure
-   - Disable interrupts and jump to application entry point
-4. **Application Start** — Firmware begins execution with boot context
+Stage-1 does not detect the RTOS type and passes no parameter structure to the application. The functions for that are library code that no stage calls (Chapter 19).
 
 ### 3.2 Boot Control Block (BCB)
 
-The Boot Control Block is a persistent data structure stored in flash/EEPROM that tracks boot state across resets:
+The Boot Control Block keeps the boot state across resets. It is defined in `include/eos_bootctl.h`:
 
 ```c
 typedef struct {
-    uint32_t magic;              // EOS_BCB_MAGIC (0x45425442)
-    uint32_t version;            // BCB structure version
-    uint8_t  active_slot;        // Currently active slot (0=A, 1=B)
-    uint8_t  boot_attempts;      // Current consecutive boot attempt count
-    uint8_t  max_attempts;       // Maximum attempts before rollback
-    uint8_t  upgrade_pending;    // Flag: upgrade test pending
-    uint32_t slot_a_version;     // Firmware version in slot A
-    uint32_t slot_b_version;     // Firmware version in slot B
-    uint8_t  slot_a_valid;       // Slot A validity flag
-    uint8_t  slot_b_valid;       // Slot B validity flag
-    uint8_t  rollback_count;     // Number of rollbacks performed
-    uint8_t  reserved;           // Alignment padding
-    uint32_t crc32;              // CRC-32 of this structure
-} eos_boot_control_t;
+    uint32_t magic;               /* EOS_BOOTCTL_MAGIC (0x45424354) */
+    uint32_t version;             /* EOS_BOOTCTL_VERSION (2) */
+    uint32_t active_slot;         /* Currently active slot (eos_slot_t) */
+    uint32_t pending_slot;        /* Slot pending test boot (eos_slot_t) */
+    uint32_t confirmed_slot;      /* Last confirmed-good slot (eos_slot_t) */
+    uint32_t boot_attempts;       /* Boots since the last confirm */
+    uint32_t max_attempts;        /* Default EOS_MAX_BOOT_ATTEMPTS (3) */
+    uint32_t last_reset_reason;   /* eos_reset_reason_t */
+    uint32_t flags;               /* EOS_FLAG_* */
+    uint32_t img_a_version;       /* Version of image in Slot A */
+    uint32_t img_b_version;       /* Version of image in Slot B */
+    uint32_t img_a_crc;           /* First word of the slot A header hash */
+    uint32_t img_b_crc;           /* First word of the slot B header hash */
+    uint32_t log_head;            /* Index of next log entry to write */
+    uint32_t boot_count;          /* Total boot count since factory */
+    eos_bootloader_replace_intent_t replace_intent; /* ADR-022 */
+    uint32_t reserved[7];
+    uint32_t crc32;               /* CRC-32 of all bytes before this field */
+} eos_bootctl_t;
 ```
 
-### 3.3 Boot Policy Engine
+The block is 160 bytes. Two copies are kept, at `bootctl_addr` and `bootctl_backup_addr` of the board. `eos_bootctl_save()` writes the primary copy first, then the backup. `eos_bootctl_load()` uses the primary if its magic and CRC are valid, then the backup. If neither is valid it converts a version 1 block when it finds one, and otherwise fills in the defaults and returns `EOS_ERR_CRC`.
 
-The boot policy engine evaluates a set of rules to determine boot behavior:
+### 3.3 Boot Policy
 
-```c
-// Boot policy evaluation order:
-// 1. Check for recovery mode trigger (hardware pin / UART command)
-// 2. Check for firmware update pending flag
-// 3. Check boot attempt counter against maximum
-// 4. Verify active slot image integrity
-// 5. If verification fails, try alternate slot
-// 6. If both slots fail, enter recovery mode
+`eos_boot_policy_select()` in `core/boot_policy.c` picks the slot. The first rule that applies decides:
 
-typedef enum {
-    EOS_BOOT_POLICY_NORMAL,       // Boot from active slot
-    EOS_BOOT_POLICY_UPGRADE_TEST, // Boot upgraded slot once (test)
-    EOS_BOOT_POLICY_ROLLBACK,     // Rollback to previous slot
-    EOS_BOOT_POLICY_RECOVERY,     // Enter recovery mode
-    EOS_BOOT_POLICY_FACTORY       // Factory reset
-} eos_boot_policy_t;
-```
+1. `boot_attempts` has reached `max_attempts`: switch to the other slot if its image is valid, and set `EOS_FLAG_ROLLBACK`. If it is not valid, return `EOS_ERR_NO_IMAGE`.
+2. An upgrade is pending (`EOS_FLAG_UPGRADE_PENDING`) and the image in `pending_slot` is valid: make that slot active and set `EOS_FLAG_TEST_BOOT`. If the image is not valid, clear the request and go on.
+3. The image in the active slot is valid: boot it.
+4. The image in the other slot is valid: make that slot active and set `EOS_FLAG_ROLLBACK`.
+5. Return `EOS_ERR_NO_IMAGE`; stage-1 enters recovery.
+
+The attempt counter rises on every boot, not only on a test boot. An application that never confirms is replaced by the other slot after `max_attempts` boots.
 
 ### 3.4 Slot Selection Algorithm
 
 ```
-┌─────────────────────────┐
-│   Read Boot Control     │
-│   Block from flash      │
+┌─────────────────────────┐     Yes    ┌──────────────────────────┐
+│ Recovery or factory     │───────────▶│ Recovery mode            │
+│ reset requested?        │            └──────────────────────────┘
 └───────────┬─────────────┘
-            │
-            ▼
-┌─────────────────────────┐     Yes    ┌──────────────┐
-│  Recovery pin asserted? │───────────▶│ Recovery Mode│
-└───────────┬─────────────┘            └──────────────┘
             │ No
             ▼
-┌─────────────────────────┐     Yes    ┌──────────────┐
-│  Upgrade test pending?  │───────────▶│ Boot Slot B  │
-│                         │            │ (one-shot)   │
-└───────────┬─────────────┘            └──────────────┘
+┌─────────────────────────┐     Yes    ┌──────────────────────────┐
+│ boot_attempts >=        │───────────▶│ Other slot if valid,     │
+│ max_attempts?           │            │ else recovery mode       │
+└───────────┬─────────────┘            └──────────────────────────┘
             │ No
             ▼
-┌─────────────────────────┐     Yes    ┌──────────────┐
-│  Boot attempts > max?   │───────────▶│ Rollback to  │
-│                         │            │ alternate    │
-└───────────┬─────────────┘            └──────────────┘
+┌─────────────────────────┐     Yes    ┌──────────────────────────┐
+│ Upgrade pending and     │───────────▶│ Boot the pending slot    │
+│ pending slot valid?     │            │ (test boot)              │
+└───────────┬─────────────┘            └──────────────────────────┘
             │ No
             ▼
-┌─────────────────────────┐
-│  Verify active slot     │
-│  (SHA-256 + optional    │
-│   Ed25519 signature)    │
-└───────────┬─────────────┘
-            │
-       ┌────┴────┐
-       │ Valid?   │
-       └────┬────┘
-       Yes  │  No
-       │    │
-       ▼    ▼
-  ┌────────┐ ┌──────────────┐
-  │ Boot   │ │ Try alternate│
-  │ active │ │ slot         │
-  │ slot   │ └──────┬───────┘
-  └────────┘        │
-                ┌───┴───┐
-                │Valid?  │
-                └───┬───┘
-               Yes  │  No
-               │    │
-               ▼    ▼
-          ┌────────┐ ┌──────────┐
-          │ Boot   │ │ Recovery │
-          │ alt    │ │ mode     │
-          └────────┘ └──────────┘
+┌─────────────────────────┐     Yes    ┌──────────────────────────┐
+│ Active slot valid?      │───────────▶│ Boot the active slot     │
+└───────────┬─────────────┘            └──────────────────────────┘
+            │ No
+            ▼
+┌─────────────────────────┐     Yes    ┌──────────────────────────┐
+│ Other slot valid?       │───────────▶│ Boot the other slot      │
+└───────────┬─────────────┘            └──────────────────────────┘
+            │ No
+            ▼
+     Recovery mode
 ```
 
 ---
@@ -476,78 +453,73 @@ typedef enum {
 
 ### 4.1 Boot Control API — `eos_bootctl.h`
 
-The boot control module manages the persistent boot state and provides the primary interface for slot management.
+The boot control module loads, saves and changes the Boot Control Block of section 3.2. All functions work on a caller-owned `eos_bootctl_t`.
 
 #### Core Functions
 
-| Function | Signature | Description |
-|---|---|---|
-| `eos_bootctl_init` | `int eos_bootctl_init(eos_boot_control_t *ctrl)` | Initialize boot control from persistent storage |
-| `eos_bootctl_save` | `int eos_bootctl_save(const eos_boot_control_t *ctrl)` | Save boot control block to persistent storage |
-| `eos_bootctl_get_active` | `uint8_t eos_bootctl_get_active(const eos_boot_control_t *ctrl)` | Get currently active slot (0=A, 1=B) |
-| `eos_bootctl_set_active` | `int eos_bootctl_set_active(eos_boot_control_t *ctrl, uint8_t slot)` | Set the active slot for next boot |
-| `eos_bootctl_mark_valid` | `int eos_bootctl_mark_valid(eos_boot_control_t *ctrl, uint8_t slot)` | Mark a slot as containing valid firmware |
-| `eos_bootctl_mark_invalid` | `int eos_bootctl_mark_invalid(eos_boot_control_t *ctrl, uint8_t slot)` | Mark a slot as invalid |
-| `eos_bootctl_increment_attempts` | `int eos_bootctl_increment_attempts(eos_boot_control_t *ctrl)` | Increment boot attempt counter |
-| `eos_bootctl_reset_attempts` | `int eos_bootctl_reset_attempts(eos_boot_control_t *ctrl)` | Reset boot attempt counter to zero |
-| `eos_bootctl_get_version` | `uint32_t eos_bootctl_get_version(const eos_boot_control_t *ctrl, uint8_t slot)` | Get firmware version for a slot |
-| `eos_bootctl_validate_crc` | `bool eos_bootctl_validate_crc(const eos_boot_control_t *ctrl)` | Validate BCB CRC-32 integrity |
+| Function | Description |
+|---|---|
+| `int eos_bootctl_load(eos_bootctl_t *bctl)` | Load the block. Returns `EOS_ERR_CRC` when no copy is valid; `bctl` then holds the defaults |
+| `int eos_bootctl_save(eos_bootctl_t *bctl)` | Update the CRC and write both copies |
+| `void eos_bootctl_init_defaults(eos_bootctl_t *bctl)` | Fill in the defaults: slot A active, nothing pending |
+| `bool eos_bootctl_validate(const eos_bootctl_t *bctl)` | Check the magic and the CRC |
+| `int eos_bootctl_increment_attempts(eos_bootctl_t *bctl)` | Add one to `boot_attempts` and `boot_count`, then save |
+| `int eos_bootctl_reset_attempts(eos_bootctl_t *bctl)` | Set `boot_attempts` to zero, then save |
+| `int eos_bootctl_set_pending(eos_bootctl_t *bctl, eos_slot_t slot)` | Request a test boot of `slot`, then save |
+| `int eos_bootctl_clear_pending(eos_bootctl_t *bctl)` | Drop the request, then save |
+| `int eos_bootctl_confirm(eos_bootctl_t *bctl)` | Mark the active slot as confirmed and reset the attempts, then save |
+| `int eos_bootctl_request_recovery(eos_bootctl_t *bctl)` | Enter recovery on the next boot |
+| `int eos_bootctl_request_factory_reset(eos_bootctl_t *bctl)` | Do a factory reset on the next boot |
+| `eos_slot_t eos_bootctl_other_slot(eos_slot_t slot)` | A for B, B for A, else `EOS_SLOT_NONE` |
+
+An application does not need these functions: `include/eos_fwsvc.h` wraps them (`eos_fw_request_upgrade()`, `eos_fw_confirm_running_image()`, `eos_fw_request_recovery()`).
 
 #### Usage Example
 
 ```c
 #include "eos_bootctl.h"
 
-void boot_manager(void) {
-    eos_boot_control_t ctrl;
+/* Ask stage-1 to test-boot the slot that is not active. */
+int request_test_boot_of_other_slot(void)
+{
+    eos_bootctl_t bctl;
 
-    // Load boot control from flash
-    if (eos_bootctl_init(&ctrl) != EOS_OK) {
-        // First boot or corrupted BCB — initialize defaults
-        ctrl.active_slot = EOS_SLOT_A;
-        ctrl.max_attempts = 3;
-        ctrl.boot_attempts = 0;
-        eos_bootctl_save(&ctrl);
-    }
+    int rc = eos_bootctl_load(&bctl);
+    if (rc != EOS_OK && rc != EOS_ERR_CRC)   /* EOS_ERR_CRC: defaults loaded */
+        return rc;
 
-    // Check boot attempt limit
-    if (ctrl.boot_attempts >= ctrl.max_attempts) {
-        // Too many failed boots — rollback
-        uint8_t alt = (ctrl.active_slot == EOS_SLOT_A) ? EOS_SLOT_B : EOS_SLOT_A;
-        eos_bootctl_set_active(&ctrl, alt);
-        eos_bootctl_reset_attempts(&ctrl);
-        eos_bootctl_save(&ctrl);
-    }
+    eos_slot_t other = eos_bootctl_other_slot((eos_slot_t)bctl.active_slot);
+    if (other == EOS_SLOT_NONE)
+        return EOS_ERR_INVALID;
 
-    // Increment attempt counter before booting
-    eos_bootctl_increment_attempts(&ctrl);
-    eos_bootctl_save(&ctrl);
-
-    // Boot the active slot
-    uint8_t slot = eos_bootctl_get_active(&ctrl);
-    boot_firmware(slot);
+    return eos_bootctl_set_pending(&bctl, other);
 }
 ```
 
-### 4.2 Slot Manager — `slot_manager.c`
+### 4.2 Slot Manager — `eos_slot_manager.h`
 
-The slot manager implements the high-level slot selection logic, integrating boot control state with image verification and policy evaluation.
+The slot manager verifies the images in slot A and slot B and caches the result in RAM. It does not choose a slot; `core/boot_policy.c` does.
+
+| Function | Description |
+|---|---|
+| `int eos_slot_scan_all(void)` | Verify both slots; returns the number of valid slots |
+| `bool eos_slot_is_valid(eos_slot_t slot)` | Result of the last scan |
+| `eos_slot_state_t eos_slot_get_state(eos_slot_t slot)` | Cached state |
+| `int eos_slot_get_header(eos_slot_t slot, eos_image_header_t *out)` | Copy of the image header; `EOS_ERR_NO_IMAGE` if the slot is not valid |
+| `uint32_t eos_slot_get_version(eos_slot_t slot)` | `image_version`, or 0 |
+| `int eos_slot_erase(eos_slot_t slot)` | Erase the slot |
+| `int eos_slot_confirm(eos_slot_t slot)` | Set the cached state to confirmed. RAM only: use `eos_bootctl_confirm()` for a confirm that survives a reset |
+
+The slot states are:
 
 ```c
-// Slot states
 typedef enum {
-    EOS_SLOT_STATE_EMPTY,      // No firmware installed
-    EOS_SLOT_STATE_VALID,      // Verified firmware present
-    EOS_SLOT_STATE_INVALID,    // Firmware failed verification
-    EOS_SLOT_STATE_TESTING,    // Upgrade test in progress
-    EOS_SLOT_STATE_ROLLBACK    // Rolled back from this slot
+    EOS_SLOT_STATE_EMPTY     = 0,
+    EOS_SLOT_STATE_VALID     = 1,
+    EOS_SLOT_STATE_INVALID   = 2,
+    EOS_SLOT_STATE_TESTING   = 3,
+    EOS_SLOT_STATE_CONFIRMED = 4
 } eos_slot_state_t;
-
-// Select the best slot to boot
-int eos_slot_select(eos_boot_control_t *ctrl, uint8_t *selected_slot);
-
-// Confirm successful boot (called by application after startup)
-int eos_slot_confirm_boot(eos_boot_control_t *ctrl);
 ```
 
 ---
