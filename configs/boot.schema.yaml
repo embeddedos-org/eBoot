@@ -94,21 +94,23 @@ boot:
         default: true
         description: Prevent booting older firmware versions
 
+  # Only what core/image_verify.c verifies: configs/image.schema.yaml
+  # (image_header.version, signing.supported_algorithms) says why.
   image:
     type: object
     properties:
       header_version:
         type: integer
-        default: 1
+        default: 2
 
       hash_algo:
         type: string
-        enum: [sha256, sha512]
+        enum: [sha256]
         default: sha256
 
       sign_algo:
         type: string
-        enum: [ed25519, rsa2048, rsa4096, ecdsa_p256]
+        enum: [ed25519]
         default: ed25519
 
   rtos:
