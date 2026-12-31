@@ -554,8 +554,7 @@ static void stm32f4_watchdog_init(uint32_t timeout_ms)
     /* LSI ≈ 32kHz. Prescaler /256 → ~125 Hz */
     IWDG_KR = 0x5555; /* Enable write access */
     IWDG_PR = 6;      /* Prescaler /256 */
-    IWDG_RLR = (timeout_ms * 125) / 1000;
-    if (IWDG_RLR > 0xFFF) IWDG_RLR = 0xFFF;
+    IWDG_RLR = stm32f4_iwdg_reload(timeout_ms);
     IWDG_KR = 0xCCCC; /* Start IWDG */
 }
 

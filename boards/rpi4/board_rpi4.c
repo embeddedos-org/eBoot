@@ -80,7 +80,7 @@ static int rpi4_uart_init(uint32_t baud)
     UART0_IBRD = divider;
     UART0_FBRD = frac;
 
-    UART0_LCRH = (3 << 5);  /* 8-bit, FIFO enabled */
+    UART0_LCRH = (3 << 5) | (1 << 4);  /* 8-bit, FIFO enabled */
     UART0_CR = (1 << 0) | (1 << 8) | (1 << 9);  /* Enable, TX, RX */
 
     return EOS_OK;

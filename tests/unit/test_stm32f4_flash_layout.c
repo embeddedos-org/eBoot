@@ -168,6 +168,19 @@ TEST(test_layout_fits_what_it_holds)
     ASSERT(STM32F4_STAGE1_ADDR == 0x08004000 && STM32F4_STAGE1_SIZE == 48 * 1024);
 }
 
+TEST(test_watchdog_timeout_is_clamped_to_the_reload_register)
+{
+    ASSERT(stm32f4_iwdg_reload(0) == 0);
+    ASSERT(stm32f4_iwdg_reload(8000) == 1000);      /* what stage-0 asks for */
+    ASSERT(stm32f4_iwdg_reload(32759) == 4094);
+    ASSERT(stm32f4_iwdg_reload(32760) == 4095);
+    /* 5000 ticks: the 12-bit register would keep 904, 7.2 s */
+    ASSERT(stm32f4_iwdg_reload(40000) == 4095);
+    /* timeout_ms * 125 no longer fits 32 bits */
+    ASSERT(stm32f4_iwdg_reload(34359739) == 4095);
+    ASSERT(stm32f4_iwdg_reload(UINT32_MAX) == 4095);
+}
+
 int main(void)
 {
     printf("STM32F4 flash erase and layout\n\n");
@@ -178,6 +191,7 @@ int main(void)
     run_test_every_region_owns_whole_sectors();
     run_test_no_two_regions_share_a_sector();
     run_test_layout_fits_what_it_holds();
+    run_test_watchdog_timeout_is_clamped_to_the_reload_register();
 
     printf("\n%d/%d passed\n", tests_passed, tests_run);
     return tests_passed == tests_run ? 0 : 1;
