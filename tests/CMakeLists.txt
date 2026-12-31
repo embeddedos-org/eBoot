@@ -104,6 +104,15 @@ target_link_libraries(eboot_test_board_config PRIVATE eboot_core)
 add_test(NAME test_board_config COMMAND eboot_test_board_config)
 list(APPEND EBLDR_UNIT_TESTS test_board_config)
 
+# --- test_sifive_u_uart_recv: a waiting byte is not dropped ---
+add_executable(eboot_test_sifive_u_uart_recv unit/test_sifive_u_uart_recv.c)
+target_include_directories(eboot_test_sifive_u_uart_recv PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../boards/sifive_u
+)
+target_link_libraries(eboot_test_sifive_u_uart_recv PRIVATE eboot_core)
+add_test(NAME test_sifive_u_uart_recv COMMAND eboot_test_sifive_u_uart_recv)
+list(APPEND EBLDR_UNIT_TESTS test_sifive_u_uart_recv)
+
 # --- test_multicore: Multicore boot management ---
 add_executable(eboot_test_multicore unit/test_multicore.c)
 target_link_libraries(eboot_test_multicore PRIVATE eboot_core)
