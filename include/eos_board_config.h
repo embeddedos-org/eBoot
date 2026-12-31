@@ -412,6 +412,8 @@ typedef struct {
 /**
  * Apply a board configuration. Calls platform-specific init
  * for clocks, pins, memory regions, and interrupts.
+ * If a step fails its error is returned and the active configuration is
+ * unchanged.
  */
 int eos_board_config_apply(const eos_board_config_t *cfg);
 

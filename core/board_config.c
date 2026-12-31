@@ -26,8 +26,6 @@ int eos_board_config_apply(const eos_board_config_t *cfg)
 {
     if (!cfg) return EOS_ERR_INVALID;
 
-    active_config = cfg;
-
     /* 1. Apply clock configuration first (everything depends on clocks) */
     if (cfg->clocks && config_ops && config_ops->apply_clocks) {
         int rc = config_ops->apply_clocks(cfg->clocks);
@@ -66,6 +64,8 @@ int eos_board_config_apply(const eos_board_config_t *cfg)
         }
     }
 
+    /* Only a configuration that applied in full becomes the active one. */
+    active_config = cfg;
     return EOS_OK;
 }
 
