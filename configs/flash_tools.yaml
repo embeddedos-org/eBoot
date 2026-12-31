@@ -91,7 +91,7 @@ boards:
       -c "program {image} verify reset exit {address}"
     erase_command: >-
       openocd -f interface/cmsis-dap.cfg -f target/atsame5x.cfg
-      -c "init; reset halt; at91samd chip-erase; exit"
+      -c "init; reset halt; atsame5 chip-erase; exit"
     reset_command: >-
       openocd -f interface/cmsis-dap.cfg -f target/atsame5x.cfg
       -c "init; reset run; exit"
