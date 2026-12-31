@@ -80,6 +80,7 @@ int eos_rtsvc_set_variable(const char *name, const void *data, uint32_t size)
 int eos_rtsvc_delete_variable(const char *name)
 {
     if (!name) return EOS_ERR_INVALID;
+    if (!rtsvc_initialized) return EOS_ERR_GENERIC;
 
     const eos_runtime_var_t *var = find_var(name);
     if (!var) return EOS_ERR_NOT_FOUND;
@@ -118,6 +119,7 @@ int eos_rtsvc_set_next_boot(eos_slot_t slot)
         slot != EOS_SLOT_RECOVERY && slot != EOS_SLOT_NONE) {
         return EOS_ERR_INVALID;
     }
+    if (!rtsvc_initialized) return EOS_ERR_GENERIC;
     next_boot_slot = slot;
     return EOS_OK;
 }

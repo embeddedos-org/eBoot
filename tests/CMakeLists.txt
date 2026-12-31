@@ -98,6 +98,12 @@ target_link_libraries(eboot_test_runtime_svc PRIVATE eboot_core)
 add_test(NAME test_runtime_svc COMMAND eboot_test_runtime_svc)
 list(APPEND EBLDR_UNIT_TESTS test_runtime_svc)
 
+# --- test_rtsvc_before_init: Runtime services refuse work before init ---
+add_executable(eboot_test_rtsvc_before_init unit/test_rtsvc_before_init.c)
+target_link_libraries(eboot_test_rtsvc_before_init PRIVATE eboot_core)
+add_test(NAME test_rtsvc_before_init COMMAND eboot_test_rtsvc_before_init)
+list(APPEND EBLDR_UNIT_TESTS test_rtsvc_before_init)
+
 # --- test_board_config: Declarative hardware config ---
 add_executable(eboot_test_board_config unit/test_board_config.c)
 target_link_libraries(eboot_test_board_config PRIVATE eboot_core)
