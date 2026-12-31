@@ -183,6 +183,8 @@ uint8_t eos_multicore_current(void);
  * Start a secondary core with the given configuration.
  * For SMP: core runs from entry_addr with stack_addr.
  * For AMP: core loads and runs firmware from image_slot.
+ * Returns EOS_ERR_GENERIC, with the core's state unchanged, if the port has no
+ * start_core op.
  */
 int eos_multicore_start(const eos_core_config_t *cfg);
 

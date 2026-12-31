@@ -207,6 +207,17 @@ TEST(test_start_requires_entry_addr)
     ASSERT(eos_multicore_start(&cfg) == EOS_ERR_INVALID);
 }
 
+/* Nothing will ever move the core out of STARTING, so it must not enter it. */
+TEST(test_start_without_start_core_op_leaves_the_core_off)
+{
+    static const eos_multicore_ops_t no_start = { .stop_core = mock_stop_core };
+
+    mc_setup();
+    ASSERT(eos_multicore_init(&no_start) == EOS_OK);
+    ASSERT(eos_multicore_start_smp(1, 0x08020000, 0x20010000) == EOS_ERR_GENERIC);
+    ASSERT(eos_multicore_get_state(1) == EOS_CORE_STATE_OFF);
+}
+
 TEST(test_boot_all)
 {
     mc_setup();
@@ -333,6 +344,7 @@ int main(void)
     run_test_stop_core();
     run_test_cannot_stop_primary();
     run_test_start_requires_entry_addr();
+    run_test_start_without_start_core_op_leaves_the_core_off();
     run_test_boot_all();
     run_test_invalid_core_id();
     run_test_ipi_mailbox_fallback();
