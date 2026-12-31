@@ -23,6 +23,14 @@ target_link_libraries(eboot_test_image_verify PRIVATE eboot_core)
 add_test(NAME test_image_verify COMMAND eboot_test_image_verify)
 list(APPEND EBLDR_UNIT_TESTS test_image_verify)
 
+# --- test_pci_multifunction: PCI functions 1-7 ---
+add_executable(eboot_test_pci_multifunction unit/test_pci_multifunction.c)
+target_include_directories(eboot_test_pci_multifunction PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../include
+)
+add_test(NAME test_pci_multifunction COMMAND eboot_test_pci_multifunction)
+list(APPEND EBLDR_UNIT_TESTS test_pci_multifunction)
+
 # --- test_image_abi: pins the .efw image header wire format against eFirmware ---
 add_executable(eboot_test_image_abi unit/test_image_abi.c)
 target_link_libraries(eboot_test_image_abi PRIVATE eboot_core)
