@@ -7,19 +7,20 @@
  * @brief Board registry — runtime multi-hardware selection
  *
  * Allows multiple board ports to be compiled into a single binary.
- * Each board self-registers via EBOOT_REGISTER_BOARD(). At boot time,
- * the registry can auto-detect the active board or select by name.
+ * A board is in the registry when its port uses EBOOT_REGISTER_BOARD() or
+ * something calls eos_board_register(). In this tree only qemu_arm64 and
+ * stm32mp1 use the macro; no other port registers itself.
  *
  * Usage:
- *   // In board_stm32f4.c — self-registration at file scope:
- *   EBOOT_REGISTER_BOARD(stm32f4, board_get_ops);
+ *   // In board_qemu_arm64.c — self-registration at file scope:
+ *   EBOOT_REGISTER_BOARD("qemu-arm64", EOS_PLATFORM_ARM_CA53, QEMU_ARM64_BOARD_ID,
+ *                         board_qemu_arm64_get_ops, qemu_arm64_detect);
  *
- *   // In main.c — find and activate a board:
- *   const eos_board_info_t *info = eos_board_find("stm32f4");
- *   eos_hal_init(info->get_ops());
+ *   // In main.c — activate a board by name (fails if it is not registered):
+ *   int rc = eos_board_activate("qemu-arm64");
  *
- *   // Or auto-detect:
- *   const eos_board_info_t *info = eos_board_detect();
+ *   // Or the detected one:
+ *   int rc = eos_board_activate_auto();
  */
 
 #ifndef EOS_BOARD_REGISTRY_H
@@ -53,7 +54,9 @@ const eos_board_info_t *eos_board_find(const char *name);
 
 /**
  * Auto-detect the active board by calling each board's detect() callback.
- * Returns the first board whose detect() returns true, or NULL.
+ * Returns the first board whose detect() returns true. When none does, returns
+ * the first registered board, so a result does not mean the board was detected.
+ * Returns NULL only when no board is registered.
  */
 const eos_board_info_t *eos_board_detect(void);
 
@@ -80,7 +83,7 @@ int eos_board_activate_auto(void);
 
 /* ---- Registration macro ----
  *
- * Place at file scope in each board_*.c:
+ * Place at file scope in a board_*.c, for example:
  *   EBOOT_REGISTER_BOARD("stm32f4", EOS_PLATFORM_ARM_CM4, 0x0413,
  *                         board_get_ops, board_detect);
  *
