@@ -3,7 +3,7 @@
 
 /**
  * @file fdt_loader.c
- * @brief FDT/DTB loader for eBoot — loads and passes device tree to kernel
+ * @brief FDT/DTB loader for eBoot — loads, validates and reads device trees
  */
 
 #include "eos_fdt_loader.h"
@@ -292,15 +292,4 @@ int eos_fdt_get_prop(const void *fdt, uint32_t fdt_len,
         }
     }
     return -5;
-}
-
-
-void eos_fdt_pass_to_kernel(uint32_t dtb_addr)
-{
-    /* The DTB address is passed to the kernel via:
-     * ARM32: r2 register
-     * ARM64: x0 register
-     * RISC-V: a1 register
-     * This is handled by the boot jump code in rtos_boot.c */
-    (void)dtb_addr;
 }
