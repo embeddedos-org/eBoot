@@ -284,6 +284,12 @@ target_include_directories(eboot_test_eos_sign_boot_path PRIVATE ${CMAKE_CURRENT
 add_test(NAME test_eos_sign_boot_path COMMAND eboot_test_eos_sign_boot_path)
 list(APPEND EBLDR_UNIT_TESTS test_eos_sign_boot_path)
 
+# --- test_dram_train: no training is reported without a board hook ---
+add_executable(eboot_test_dram_train unit/test_dram_train.c)
+target_link_libraries(eboot_test_dram_train PRIVATE eboot_core)
+add_test(NAME test_dram_train COMMAND eboot_test_dram_train)
+list(APPEND EBLDR_UNIT_TESTS test_dram_train)
+
 # --- test_keystore_production: core/keystore.c with EBLDR_PRODUCTION_KEY ---
 # eboot_core carries the development-key keystore, so this suite compiles
 # core/keystore.c itself, with the definition a Release board build gets and
