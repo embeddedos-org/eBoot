@@ -6,7 +6,7 @@
  * @file eos_boot_log.h
  * @brief Structured boot logging for eBootloader
  *
- * Provides a persistent, ring-buffer-based boot log stored in a
+ * Provides a persistent boot log stored in a
  * dedicated flash sector. Each boot cycle appends timestamped entries
  * that record slot selection, image validation, rollback events, and
  * firmware update status. The log survives resets and can be read
@@ -27,25 +27,23 @@ extern "C" {
 #define EOS_BOOT_LOG_SECTOR_SIZE   4096
 #define EOS_BOOT_LOG_ENTRY_SIZE    sizeof(eos_boot_log_entry_t)
 
+/** Newest entries kept when a full log is erased. */
+#define EOS_BOOT_LOG_KEEP          (EOS_BOOT_LOG_MAX / 2)
+
 /* ---------------- Boot Log API ---------------- */
 
 /**
  * @brief Initialize the boot log subsystem.
  *
- * @param head  Ring-buffer write position recovered from the boot control
- *              block. Values >= EOS_BOOT_LOG_MAX wrap.
+ * @param head  Write position persisted in the boot control block. Kept for
+ *              source compatibility and not used: it can be older than the
+ *              log, so the log finds its own end.
  *
- * The log opens at the first erased slot at or after @p head, following the
- * ring. Entries are appended after the control block was last saved (a
- * recovery session's AUTH and FACTORY entries; a factory reset saves head 0
- * over a log that keeps its entries), so @p head can point at a written
- * slot, and appending there would program one entry over another. A slot
- * counts as erased when all four of its words read 0xFFFFFFFF. When no slot
- * is erased the log opens at @p head. A slot that cannot be read is treated
- * as written and walked past; if no slot can be read the log opens at
- * @p head. Costs up to EOS_BOOT_LOG_MAX entry reads per call; a full or
- * unreadable ring always costs that many. Stage-0 and stage-1 each call
- * this once per boot.
+ * The log opens at the first erased slot, counted from slot 0. A slot counts
+ * as erased when all four of its words read 0xFFFFFFFF; one that cannot be
+ * read is treated as written and walked past. When no slot is erased the
+ * position is 0 and the next append makes room. Costs up to EOS_BOOT_LOG_MAX
+ * entry reads per call. Stage-0 and stage-1 each call this once per boot.
  *
  * Until this is called, eos_boot_log_append() is a no-op — stage0 must not
  * write log entries before the boot control block has been read.
@@ -61,7 +59,14 @@ void eos_boot_log_init(uint32_t head);
  * @brief Append a log entry at the current head and advance it.
  *
  * The entry is timestamped with eos_hal_get_tick_ms() and written straight to
- * the log sector. When the ring wraps, the oldest entry is overwritten.
+ * the log sector. When every slot is written, the newest EOS_BOOT_LOG_KEEP
+ * entries are kept, the sector is erased and they are written back from slot
+ * 0. That append takes as long as a sector erase, and a power cut during it
+ * can lose the kept entries.
+ *
+ * The entry is dropped, and the log left as it is, when there is no erased
+ * slot and none can be made: the board cannot erase its log, names no log
+ * region (log_addr 0), or a slot cannot be read.
  *
  * @param event   Event code (EOS_LOG_BOOT_START, EOS_LOG_ROLLBACK, ...).
  * @param slot    Associated slot (EOS_SLOT_A, EOS_SLOT_B, or EOS_SLOT_NONE).
@@ -70,7 +75,7 @@ void eos_boot_log_init(uint32_t head);
 void eos_boot_log_append(uint32_t event, uint32_t slot, uint32_t detail);
 
 /**
- * @brief Current ring-buffer write position.
+ * @brief Current write position; 0 when every slot is written.
  *
  * Persisted into the boot control block on handoff so the log survives a
  * reset. @return Head index in [0, EOS_BOOT_LOG_MAX).

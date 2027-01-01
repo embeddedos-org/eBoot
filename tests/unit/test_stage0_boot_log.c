@@ -174,6 +174,12 @@ static void persist_bootctl(uint32_t flags)
     bctl.log_head = START_HEAD;
     bctl.flags = flags;
     ASSERT(eos_bootctl_save(&bctl) == EOS_OK);
+
+    /* The entries of earlier boots, up to that head. */
+    for (uint32_t i = 0; i < START_HEAD; i++) {
+        eos_boot_log_entry_t e = { i, EOS_LOG_CONFIRM, EOS_SLOT_A, i };
+        memcpy(&sim_flash[SIM_LOG + i * sizeof(e)], &e, sizeof(e));
+    }
 }
 
 static void run_stage0(void)
@@ -191,7 +197,7 @@ static void assert_entry(uint32_t index, uint32_t event, uint32_t detail)
     ASSERT(e.detail == detail);
 }
 
-TEST(test_stage0_logs_boot_start_at_the_persisted_head)
+TEST(test_stage0_logs_boot_start_after_the_entries_of_earlier_boots)
 {
     persist_bootctl(0);
     run_stage0();
@@ -240,7 +246,7 @@ int main(void)
 {
     printf("Stage-0 boot log\n\n");
 
-    run_test_stage0_logs_boot_start_at_the_persisted_head();
+    run_test_stage0_logs_boot_start_after_the_entries_of_earlier_boots();
     run_test_stage0_hands_stage1_a_head_past_its_entries();
     run_test_stage0_recovery_path_keeps_its_entries();
 

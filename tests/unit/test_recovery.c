@@ -1582,18 +1582,15 @@ TEST(test_log_has_no_page_past_the_written_entries)
     ASSERT(out_len == LOG_ANSWER_AT + 3);
 }
 
-/* A full ring is returned from the head: the slot the next append takes holds
- * the oldest entry. */
+/* A log with every slot written is returned from slot 0, the oldest entry. */
 TEST(test_log_returns_a_full_ring_oldest_first)
 {
     eos_bootctl_t bctl;
     eos_bootctl_init_defaults(&bctl);
     eos_boot_log_init(0);
-    for (uint32_t i = 0; i < EOS_BOOT_LOG_MAX; i++)
+    /* The session's own two entries fill the last two slots. */
+    for (uint32_t i = 0; i < EOS_BOOT_LOG_MAX - 2; i++)
         eos_boot_log_append(EOS_LOG_BOOT_START, EOS_SLOT_A, i);
-    /* The simulated flash replaces what a write lands on, so the session's
-     * two entries take slots 5 and 6 and the head ends at 7. */
-    eos_boot_log_init(5);
 
     script_log_command(0, 8);
     if (setjmp(exit_jmp) == 0) {
@@ -1604,11 +1601,13 @@ TEST(test_log_returns_a_full_ring_oldest_first)
     ASSERT(entries != NULL);
     for (uint16_t i = 0; i < 8; i++) {
         ASSERT(log_answer_entry(entries, i).event == EOS_LOG_BOOT_START);
-        ASSERT(log_answer_entry(entries, i).detail == 7u + i);
+        ASSERT(log_answer_entry(entries, i).detail == i);
     }
 }
 
-/* A page that starts past index 0 carries the entries from that index on. */
+/* A page that starts past index 0 carries the entries from that index on.
+ * The log is full when the session starts, so its first entry makes room: the
+ * newest half is kept and the oldest entry is number EOS_BOOT_LOG_KEEP. */
 TEST(test_log_pages_from_a_start_index)
 {
     eos_bootctl_t bctl;
@@ -1616,7 +1615,6 @@ TEST(test_log_pages_from_a_start_index)
     eos_boot_log_init(0);
     for (uint32_t i = 0; i < EOS_BOOT_LOG_MAX; i++)
         eos_boot_log_append(EOS_LOG_BOOT_START, EOS_SLOT_A, i);
-    eos_boot_log_init(5);        /* as above: oldest entry is slot 7 */
 
     script_log_command(4, 3);
     if (setjmp(exit_jmp) == 0) {
@@ -1626,18 +1624,22 @@ TEST(test_log_pages_from_a_start_index)
     const uint8_t *entries = log_answer_with(3);
     ASSERT(entries != NULL);
     for (uint16_t i = 0; i < 3; i++)
-        ASSERT(log_answer_entry(entries, i).detail == 11u + i);
+        ASSERT(log_answer_entry(entries, i).detail == EOS_BOOT_LOG_KEEP + 4u + i);
 }
 
-/* Written slots that do not start at slot 0 (the ring wrapped past the end
- * with erased slots in between) still come back oldest first. */
+/* Written slots that do not start at slot 0, with erased slots in between,
+ * still come back in ring order from the head. */
 TEST(test_log_orders_entries_that_wrap_past_the_end_of_a_partly_filled_ring)
 {
     eos_bootctl_t bctl;
     eos_bootctl_init_defaults(&bctl);
-    eos_boot_log_init(EOS_BOOT_LOG_MAX - 2);
-    eos_boot_log_append(EOS_LOG_BOOT_START, EOS_SLOT_A, 0x61);   /* slot 30 */
-    eos_boot_log_append(EOS_LOG_IMAGE_VALID, EOS_SLOT_A, 0x62);  /* slot 31 */
+    static const eos_boot_log_entry_t last_two[2] = {
+        { 1, EOS_LOG_BOOT_START, EOS_SLOT_A, 0x61 },
+        { 2, EOS_LOG_IMAGE_VALID, EOS_SLOT_A, 0x62 },
+    };
+    memcpy(&sim_flash[SIM_LOG_ADDR + (EOS_BOOT_LOG_MAX - 2) * sizeof(last_two[0])],
+           last_two, sizeof(last_two));
+    eos_boot_log_init(0);
 
     script_log_command(0, 8);    /* the session writes slots 0 and 1 */
     if (setjmp(exit_jmp) == 0) {

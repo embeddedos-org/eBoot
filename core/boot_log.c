@@ -6,8 +6,8 @@
  * @file boot_log.c
  * @brief Boot event logging
  *
- * Circular log stored in a dedicated flash sector.
- * Entries are append-only with a head pointer in the boot control block.
+ * Log stored in a dedicated flash sector. Entries are appended from slot 0
+ * up; when the sector is full the newest half is kept and the rest erased.
  */
 
 #include "eos_types.h"
@@ -36,10 +36,9 @@ static bool log_slot_is_erased(uint32_t index)
 }
 
 /* Move the head to the first erased slot at or after it, walking at most once
- * round the ring. A slot that cannot be read is walked past like a written
- * one: "cannot read" is not "erased". When no slot is erased the walk comes
- * back round and leaves the head where it started, so a full ring still
- * appends where it always did.
+ * round the log. A slot that cannot be read is walked past like a written
+ * one: "cannot read" is not "erased". Returns false when no slot is known to
+ * be erased; the head is then where it started.
  *
  * Both entry points need this, not just init. init() runs once per boot, so
  * on its own it only makes the head correct at that instant: if the walk
@@ -47,37 +46,66 @@ static bool log_slot_is_erased(uint32_t index)
  * after it, and a later boot -- for which the slot reads fine -- opens in
  * that hole. The appends after it then march straight into the entries the
  * first boot wrote. Seeking before each append closes that, and costs one
- * read of an already-erased slot in the ordinary case. */
-static void log_seek_erased_slot(void)
+ * read of an already-erased slot in the ordinary case. It also takes an
+ * append past a slot that a failed write left part-programmed (#259). */
+static bool log_seek_erased_slot(void)
 {
     for (uint32_t walked = 0; walked < EOS_BOOT_LOG_MAX; walked++) {
         if (log_slot_is_erased(log_head))
-            return;
+            return true;
         log_head = (log_head + 1) % EOS_BOOT_LOG_MAX;
     }
+    return false;
+}
+
+/* The log is full: keep the newest half and erase the rest (#255).
+ *
+ * NOR flash is erased a sector at a time and the whole log is in one, so the
+ * entries to keep are held in RAM across the erase. A power cut between the
+ * erase and the write back loses them. Erasing without keeping any would lose
+ * the record of the boot that just failed every time, not only then.
+ *
+ * Nothing is erased unless every slot could be read: a log that cannot be
+ * read is not known to be full. Nor at address 0, which is a board that
+ * names no log region, not a log. Returns true when the head is on an erased
+ * slot. */
+static bool log_make_room(const eos_board_ops_t *ops)
+{
+    eos_boot_log_entry_t kept[EOS_BOOT_LOG_KEEP];
+
+    if (ops->log_addr == 0)
+        return false;
+
+    /* The second half of the log lands on top of the first. */
+    for (uint32_t i = 0; i < EOS_BOOT_LOG_MAX; i++) {
+        if (eos_boot_log_read(i, &kept[i % EOS_BOOT_LOG_KEEP]) != EOS_OK)
+            return false;
+    }
+
+    /* A sector erase can take longer than a second, with the CPU stalled. */
+    eos_hal_watchdog_feed();
+    if (eos_boot_log_clear() != EOS_OK)
+        return false;
+
+    /* A failed write back costs old entries, not the new one: the walk goes
+     * past whatever it left part-programmed. */
+    (void)eos_hal_flash_write(ops->log_addr, kept, sizeof(kept));
+    return log_seek_erased_slot();
 }
 
 void eos_boot_log_init(uint32_t head)
 {
-    log_head = head % EOS_BOOT_LOG_MAX;
+    /* Entries fill the log from slot 0 up, and making room moves the kept
+     * ones back to slot 0, so the end of the log is the first erased slot
+     * from there. The persisted head cannot say that: entries are appended
+     * after the control block is saved (the AUTH and FACTORY entries of a
+     * recovery session), a factory reset saves head 0 over a log that keeps
+     * its entries (#254), and room can be made after the last save. Resuming
+     * at a stale head would leave a hole and put the order in doubt. */
+    (void)head;
+    log_head = 0;
     log_initialized = true;
-
-    /* The head handed in is the one the control block last persisted, and
-     * entries are appended after that save: the AUTH and FACTORY entries of
-     * a recovery session, and everything a boot logs once its save is done.
-     * A factory reset saves a default block, head 0, over a log that keeps
-     * its entries. Appending at the persisted head would program the next
-     * entry onto one of those without an erase in between, which on NOR
-     * leaves the AND of the two and neither entry (#254). So resume at the
-     * first erased slot at or after the persisted head.
-     *
-     * When no slot is erased the walk comes back round to the persisted
-     * head and the log opens there, as it did before: this does not make a
-     * full ring writable. A slot that cannot be read is walked past like a
-     * written one, so one failed read does not put the head on an entry;
-     * a log that cannot be read at all costs 32 failed reads and opens at
-     * the persisted head. */
-    log_seek_erased_slot();
+    (void)log_seek_erased_slot();
 }
 
 void eos_boot_log_append(uint32_t event, uint32_t slot, uint32_t detail)
@@ -89,10 +117,10 @@ void eos_boot_log_append(uint32_t event, uint32_t slot, uint32_t detail)
     if (!ops)
         return;
 
-    /* An earlier boot may have left an erased hole before entries it wrote
-     * (see log_seek_erased_slot). Filling the hole must not then advance onto
-     * those entries and program a second record over them without an erase. */
-    log_seek_erased_slot();
+    /* Programming a written slot leaves the AND of two entries and neither
+     * of them, so an entry that has no erased slot to go to is dropped. */
+    if (!log_seek_erased_slot() && !log_make_room(ops))
+        return;
 
     eos_boot_log_entry_t entry;
     entry.timestamp = eos_hal_get_tick_ms();
@@ -103,12 +131,9 @@ void eos_boot_log_append(uint32_t event, uint32_t slot, uint32_t detail)
     uint32_t offset = log_head * sizeof(eos_boot_log_entry_t);
     uint32_t addr   = ops->log_addr + offset;
 
-    /* Advance the head only once the entry is actually on flash. Advancing
-     * unconditionally skips a slot that was never written, and the head is
-     * persisted in the boot control block, so the gap survives the reset:
-     * eos_boot_log_read() then hands the reader erased flash as if it were an
-     * entry, and the slot is never reused. eos_boot_log_clear() guards its own
-     * state change against a failed erase for the same reason. */
+    /* Advance the head only once the entry is actually on flash, so that a
+     * write that programmed nothing leaves no gap. One that programmed part
+     * of the slot is walked past by the next append. */
     int rc = eos_hal_flash_write(addr, &entry, sizeof(entry));
     if (rc != EOS_OK)
         return;

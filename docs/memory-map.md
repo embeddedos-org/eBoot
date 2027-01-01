@@ -37,10 +37,12 @@
 4. **Recovery image is optional but recommended** — on flash-constrained
    devices, Slot B can double as recovery storage.
 
-5. **Boot log is a circular buffer** — the `log_head` field in the boot
-   control block tracks the write position as of the last save. Entries
-   are also appended after a save, so `eos_boot_log_init()` opens the log
-   at the first erased slot at or after that position.
+5. **Boot log fills from the start of its sector** — `eos_boot_log_init()`
+   opens it at the first erased slot. When all 32 slots are written, the
+   next append keeps the newest 16 entries, erases the sector and writes
+   them back, so that append takes as long as a sector erase. The
+   `log_head` field in the boot control block records the position at the
+   last save; the log does not depend on it.
 
 6. **Every region owns whole erase sectors** — flash is erased a sector at
    a time, so a region that shares a sector is wiped whenever its neighbour
