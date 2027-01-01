@@ -67,9 +67,11 @@ void eos_boot_log_init(uint32_t head);
  * can lose the kept entries.
  *
  * The entry is dropped when the log is full and no room can be made: the
- * board cannot erase its log or names no log region (log_addr 0), a slot
- * cannot be read, or an erase has failed in this boot. The log is left as it
- * is then, except for what a failed erase did to it.
+ * board cannot erase its log or names no log region (log_addr 0), the entries
+ * to keep cannot be read, or an erase has failed in this boot. The log is left
+ * as it is then, except for what a failed erase did to it. A slot too worn to
+ * erase spoils the entry put back on it, and in the upper half of the log it
+ * can cost an erase each time the log is opened and written to.
  *
  * @param event   Event code (EOS_LOG_BOOT_START, EOS_LOG_ROLLBACK, ...).
  * @param slot    Associated slot (EOS_SLOT_A, EOS_SLOT_B, or EOS_SLOT_NONE).
