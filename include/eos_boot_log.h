@@ -39,13 +39,13 @@ extern "C" {
  *              source compatibility and not used: it can be older than the
  *              log, so the log finds its own end.
  *
- * The log opens at the first erased slot, counted from slot 0. A slot counts
- * as erased when all four of its words read 0xFFFFFFFF; one that cannot be
- * read is treated as written and walked past. When no slot is erased the
- * position is 0 and the next append makes room. When written slots follow an
- * erased one (an erase cut short by a power loss), the newest entries are
- * moved to slot 0 at once, at the cost of a sector erase. Otherwise it costs
- * up to EOS_BOOT_LOG_MAX entry reads. Stage-0 and stage-1 each call this once per boot.
+ * The log opens after its last written slot. Erased slots before that one
+ * are left alone, so that slot order stays the order of events. A slot is
+ * erased when all four of its words read 0xFFFFFFFF; one that cannot be read
+ * counts as written. When the last slot is written the log is full, the
+ * position is 0, and the next append makes room. Never writes or erases;
+ * costs up to EOS_BOOT_LOG_MAX entry reads. Stage-0 and stage-1 each call
+ * this once per boot.
  *
  * Until this is called, eos_boot_log_append() is a no-op — stage0 must not
  * write log entries before the boot control block has been read.
@@ -61,15 +61,15 @@ void eos_boot_log_init(uint32_t head);
  * @brief Append a log entry at the current head and advance it.
  *
  * The entry is timestamped with eos_hal_get_tick_ms() and written straight to
- * the log sector. When every slot is written, the newest EOS_BOOT_LOG_KEEP
+ * the log sector. When the log is full, the newest EOS_BOOT_LOG_KEEP
  * entries are kept, the sector is erased and they are written back from slot
  * 0. That append takes as long as a sector erase, and a power cut during it
  * can lose the kept entries.
  *
- * The entry is dropped, and the log left as it is, when there is no erased
- * slot and none can be made: the board cannot erase its log, an erase has
- * already failed in this boot, the board names no log
- * region (log_addr 0), or a slot cannot be read.
+ * The entry is dropped when the log is full and no room can be made: the
+ * board cannot erase its log or names no log region (log_addr 0), a slot
+ * cannot be read, or an erase has failed in this boot. The log is left as it
+ * is then, except for what a failed erase did to it.
  *
  * @param event   Event code (EOS_LOG_BOOT_START, EOS_LOG_ROLLBACK, ...).
  * @param slot    Associated slot (EOS_SLOT_A, EOS_SLOT_B, or EOS_SLOT_NONE).
@@ -78,7 +78,7 @@ void eos_boot_log_init(uint32_t head);
 void eos_boot_log_append(uint32_t event, uint32_t slot, uint32_t detail);
 
 /**
- * @brief Current write position; 0 when every slot is written.
+ * @brief Current write position; 0 when the log is full.
  *
  * Persisted into the boot control block on handoff so the log survives a
  * reset. @return Head index in [0, EOS_BOOT_LOG_MAX).

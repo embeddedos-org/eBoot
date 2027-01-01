@@ -41,7 +41,7 @@ void ebldr_stage0_main(void)
     int rc = eos_bootctl_load(&bctl);
     (void)rc; /* defaults applied if both copies corrupt */
 
-    /* Open the boot log at its first erased slot. Until
+    /* Open the boot log after its last written slot. Until
      * this runs eos_boot_log_append() is a no-op, so every stage-0 entry
      * below was silently dropped. */
     eos_boot_log_init(bctl.log_head);

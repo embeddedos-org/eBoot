@@ -489,11 +489,6 @@ static int recovery_handle_factory_reset(eos_bootctl_t *bctl)
  * ring and an erased slot of a partly filled one. One rule gives oldest-first
  * in both cases, and also when the written slots do not start at slot 0.
  *
- * That holds while the head is the slot after the newest entry. A head that
- * lags the written entries (a session appended past the head the last save
- * persisted, #254) still starts the walk inside them, as it did before this
- * function was rewritten: the entries past the head come back first.
- *
  * The test is on the event word alone, so a slot whose append was cut off
  * after the timestamp and before the event is skipped too. */
 static int recovery_collect_boot_log_entries(

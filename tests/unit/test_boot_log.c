@@ -52,10 +52,15 @@ static int read_calls;
 static int fail_read_number; /* 1-based; 0 = none */
 static int erase_result;
 static size_t write_limit; /* a write stops after this many bytes; 0 = none */
+static int write_calls;
+static int torn_write_first; /* writes from this one (1-based; 0 = none)... */
+static int torn_write_last;  /* ...to this one stop after 5 bytes */
 static int erases;
 static int feeds;
 static int feeds_at_erase;
-static size_t erase_limit; /* power is cut after this many bytes; 0 = none */
+static size_t erase_limit; /* an erase stops after this many bytes; 0 = none */
+static bool erase_does_nothing;
+static int stuck_slot;     /* does not erase; -1 = none */
 static uint32_t erased_addr;
 static size_t erased_size;
 static uint32_t sim_tick;
@@ -99,6 +104,9 @@ int eos_hal_flash_write(uint32_t addr, const void *buf, size_t len)
     /* NOR: programming only clears bits. A write onto a written slot leaves
      * neither entry, which a memcpy here used to hide (#255). */
     size_t n = (write_limit != 0 && write_limit < len) ? write_limit : len;
+    write_calls++;
+    if (write_calls >= torn_write_first && write_calls <= torn_write_last)
+        n = 5;
     for (size_t i = 0; i < n; i++)
         sim_flash[addr - sim_base + i] &= ((const uint8_t *)buf)[i];
     return n == len ? EOS_OK : EOS_ERR_FLASH;
@@ -119,8 +127,15 @@ int eos_hal_flash_erase(uint32_t addr, size_t len)
         return erase_result;
     if (!in_log(addr, len))
         return EOS_ERR_INVALID;
+    if (erase_does_nothing)
+        return EOS_OK;
+    uint8_t stuck[sizeof(eos_boot_log_entry_t)];
+    if (stuck_slot >= 0)
+        memcpy(stuck, sim_flash + (size_t)stuck_slot * sizeof(stuck), sizeof(stuck));
     memset(sim_flash + (addr - sim_base), 0xFF,
            erase_limit != 0 && erase_limit < len ? erase_limit : len);
+    if (stuck_slot >= 0)
+        memcpy(sim_flash + (size_t)stuck_slot * sizeof(stuck), stuck, sizeof(stuck));
     return EOS_OK;
 }
 
@@ -136,10 +151,14 @@ static void reset_fixture(void)
     fail_read_number = 0;
     erase_result = EOS_OK;
     write_limit = 0;
+    write_calls = 0;
+    torn_write_first = torn_write_last = 0;
     erases = 0;
     feeds = 0;
     feeds_at_erase = 0;
     erase_limit = 0;
+    stuck_slot = -1;
+    erase_does_nothing = false;
     erased_addr = 0;
     erased_size = 0;
     sim_tick = 0;
@@ -298,17 +317,14 @@ static void test_a_full_log_that_cannot_be_erased_is_left_alone(void)
 }
 
 /* Power is lost while the log is erased, and some slots are blank while later
- * ones still hold entries. The next boot closes the hole, so the entries stay
- * in order and making room later keeps the newest. */
+ * ones still hold entries. New entries go after those, not into the blanks:
+ * there they would look older, and be dropped first when room is made. */
 static void test_an_interrupted_erase_does_not_cost_newer_entries_later(void)
 {
     eos_boot_log_entry_t entry;
     const uint32_t cut_slots[] = { 1, 15, 16, 17, 31 };
 
     for (size_t c = 0; c < sizeof(cut_slots) / sizeof(cut_slots[0]); c++) {
-        uint32_t left = EOS_BOOT_LOG_MAX - cut_slots[c];
-        uint32_t kept = left < EOS_BOOT_LOG_KEEP ? left : EOS_BOOT_LOG_KEEP;
-
         reset_fixture();
         fill_log();
         erase_limit = cut_slots[c] * sizeof(entry);
@@ -316,20 +332,64 @@ static void test_an_interrupted_erase_does_not_cost_newer_entries_later(void)
         erase_limit = 0;
 
         eos_boot_log_init(0);
-        ASSERT(eos_boot_log_get_head() == kept);
-        ASSERT(eos_boot_log_read(kept - 1, &entry) == EOS_OK);
-        ASSERT(entry.detail == EOS_BOOT_LOG_MAX - 1);
+        ASSERT(eos_boot_log_get_head() == 0); /* full: slot 31 is written */
+        erases = 0;
 
         for (uint32_t i = 100; i < 150; i++) {
             eos_boot_log_append(EOS_LOG_CONFIRM, EOS_SLOT_A, i);
             uint32_t head = eos_boot_log_get_head();
             uint32_t last = (head + EOS_BOOT_LOG_MAX - 1) % EOS_BOOT_LOG_MAX;
+            if (i % 3 == 0)
+                eos_boot_log_init(0);
             for (uint32_t back = 0; back < 10 && back <= i - 100; back++) {
                 ASSERT(eos_boot_log_read(last - back, &entry) == EOS_OK);
                 ASSERT(entry.detail == i - back);
             }
         }
+        ASSERT(erases <= 4);
     }
+}
+
+/* A worn slot keeps its content through an erase that reports success. It is
+ * retired: it neither costs an erase in every boot nor passes for an entry. */
+static void test_a_slot_that_does_not_erase_is_retired(void)
+{
+    eos_boot_log_entry_t entry;
+
+    for (int slot = 0; slot < (int)EOS_BOOT_LOG_MAX; slot++) {
+        reset_fixture();
+        fill_log();
+        stuck_slot = slot;
+        erases = 0;
+        uint32_t next = 1000;
+        for (uint32_t boot = 0; boot < 60; boot++) {
+            eos_boot_log_init(0);
+            for (uint32_t n = 0; n < 5; n++)
+                eos_boot_log_append(EOS_LOG_CONFIRM, EOS_SLOT_A, next++);
+
+            /* The five entries of this boot are the newest, in order. */
+            uint32_t want = next;
+            for (uint32_t i = EOS_BOOT_LOG_MAX; i-- > 0 && want > next - 5;) {
+                ASSERT(eos_boot_log_read(i, &entry) == EOS_OK);
+                if (entry.event == 0xFFFFFFFFu || entry.event == 0)
+                    continue;
+                ASSERT(entry.detail == --want);
+            }
+            ASSERT(want == next - 5);
+        }
+        /* 300 entries, 15 or 16 to an erase. */
+        ASSERT(erases >= 18 && erases <= 21);
+    }
+}
+
+/* An erase that reports success and erases nothing: the entries stay. */
+static void test_an_erase_that_did_nothing_is_noticed(void)
+{
+    fill_log();
+    erase_does_nothing = true;
+    assert_full_log_is_left_alone();
+    assert_full_log_is_left_alone();
+    ASSERT(erases == 1);
 }
 
 static void test_a_full_log_with_an_unreadable_slot_is_not_erased(void)
@@ -337,10 +397,8 @@ static void test_a_full_log_with_an_unreadable_slot_is_not_erased(void)
     for (int slot = 1; slot <= (int)EOS_BOOT_LOG_MAX; slot++) {
         reset_fixture();
         fill_log();
-        /* The walk reads every slot and finds none erased; the second pass
-         * over them is the one that must not fail. */
         read_calls = 0;
-        fail_read_number = (int)EOS_BOOT_LOG_MAX + slot;
+        fail_read_number = slot;
         assert_full_log_is_left_alone();
         ASSERT(erases == 0);
     }
@@ -367,20 +425,24 @@ static void test_a_board_without_a_log_region_is_never_erased(void)
     ASSERT(erases == 0);
 }
 
-/* A write back that stops part-way costs old entries, not the new one. */
+/* Writes that fail while entries are put back cost those, not the new one. */
 static void test_a_failed_write_back_does_not_cost_the_new_entry(void)
 {
     eos_boot_log_entry_t entry;
 
     fill_log();
-    write_limit = 3 * sizeof(eos_boot_log_entry_t) + 5;
+    write_calls = 0;
+    torn_write_first = 4;
+    torn_write_last = 6;
     eos_boot_log_append(EOS_LOG_BOOT_FAIL, EOS_SLOT_B, 999);
 
-    /* Three entries and a part of the fourth came back. */
-    ASSERT(eos_boot_log_get_head() == 5);
+    /* The first three came back, then three part-written slots. */
+    ASSERT(eos_boot_log_get_head() == EOS_BOOT_LOG_KEEP + 1);
     ASSERT(eos_boot_log_read(2, &entry) == EOS_OK);
     ASSERT(entry.detail == EOS_BOOT_LOG_KEEP + 2);
-    ASSERT(eos_boot_log_read(4, &entry) == EOS_OK);
+    ASSERT(eos_boot_log_read(6, &entry) == EOS_OK);
+    ASSERT(entry.detail == EOS_BOOT_LOG_KEEP + 6);
+    ASSERT(eos_boot_log_read(EOS_BOOT_LOG_KEEP, &entry) == EOS_OK);
     ASSERT(entry.event == EOS_LOG_BOOT_FAIL);
     ASSERT(entry.detail == 999);
 }
@@ -578,19 +640,22 @@ static void test_init_resumes_past_a_slot_with_one_word_written(void)
     ASSERT(eos_boot_log_get_head() == 4);
 }
 
-/* Every slot is tried once: an unreadable slot is not taken for an erased
- * one. */
-static void test_init_tries_every_slot_of_a_log_that_cannot_be_read(void)
+/* An unreadable slot is not taken for an erased one. */
+static void test_init_takes_a_log_that_cannot_be_read_for_full(void)
 {
     nor_program_event(3, EOS_LOG_BOOT_START, 0);
 
     read_result = EOS_ERR_FLASH;
     eos_boot_log_init(3);
     ASSERT(eos_boot_log_get_head() == 0);
-    ASSERT(read_calls == (int)EOS_BOOT_LOG_MAX);
+    eos_boot_log_append(EOS_LOG_CONFIRM, EOS_SLOT_A, 1);
+    read_result = EOS_OK;
+    eos_boot_log_init(3);
+    ASSERT(eos_boot_log_get_head() == 4); /* nothing was written or erased */
+    ASSERT(erases == 0);
 }
 
-/* One read that fails part-way must not put the head on a written slot:
+/* One read that fails must not put the head on a written slot:
  * the unreadable slot is walked past like a written one, and the entry in
  * it is still there after the next append. */
 static void test_init_walks_past_a_written_slot_that_cannot_be_read(void)
@@ -598,16 +663,16 @@ static void test_init_walks_past_a_written_slot_that_cannot_be_read(void)
     for (uint32_t i = 0; i < 6; i++)
         nor_program_event(i, EOS_LOG_BOOT_START, i);
 
-    fail_read_number = 3; /* slots 0 and 1 read, the read of slot 2 fails */
+    fail_read_number = (int)EOS_BOOT_LOG_MAX - 5; /* from slot 31 down: slot 5 */
     eos_boot_log_init(0);
     ASSERT(eos_boot_log_get_head() == 6);
 
     eos_boot_log_append(EOS_LOG_CONFIRM, EOS_SLOT_A, 9);
     eos_boot_log_entry_t entry;
-    ASSERT(eos_boot_log_read(2, &entry) == EOS_OK);
+    ASSERT(eos_boot_log_read(5, &entry) == EOS_OK);
     ASSERT(entry.event == EOS_LOG_BOOT_START);
-    ASSERT(entry.detail == 2);
-    ASSERT(entry.timestamp == 1002u);
+    ASSERT(entry.detail == 5);
+    ASSERT(entry.timestamp == 1005u);
 }
 
 static void test_entry_layout_is_stable(void)
@@ -620,23 +685,20 @@ static void test_entry_layout_is_stable(void)
     ASSERT(LOG_BYTES <= EOS_BOOT_LOG_SECTOR_SIZE);
 }
 
-/* init() alone only makes the head right at the instant it runs. One read
- * that fails during that walk leaves an erased slot with written slots after
- * it, and a later boot -- for which the slot reads fine -- opens in that
- * hole. Without a seek before each append, the append after the hole is
- * filled lands on the entry the earlier boot wrote and programs a second
- * record over it: the #254 collision this file exists to prevent, reached a
- * different way. */
-static void test_append_does_not_march_into_entries_after_a_skipped_hole(void)
+/* One read that fails while the log opens can leave an erased slot with
+ * written slots after it. A later boot, for which the slot reads fine, must
+ * neither open in that hole nor run from it into the entries behind it: the
+ * #254 collision, reached a different way. */
+static void test_a_hole_left_by_an_unreadable_slot_is_not_filled(void)
 {
     eos_boot_log_entry_t entry;
 
     nor_program_event(0, EOS_LOG_BOOT_START, 0);
     nor_program_event(1, EOS_LOG_RECOVERY_ENTER, 0);
 
-    /* Boot A: the read of slot 2 fails, so the walk steps over it and the
-     * log opens at 3. Slot 2 is left erased with slot 3 written after it. */
-    fail_read_number = 3;
+    /* Boot A: the read of slot 2 fails, so it counts as written and the log
+     * opens at 3. Slot 2 is left erased with slot 3 written after it. */
+    fail_read_number = (int)EOS_BOOT_LOG_MAX - 2;
     eos_boot_log_init(2);
     ASSERT(eos_boot_log_get_head() == 3);
     fail_read_number = 0;
@@ -644,26 +706,19 @@ static void test_append_does_not_march_into_entries_after_a_skipped_hole(void)
     ASSERT(eos_boot_log_get_head() == 4);
 
     /* Boot B: the control block never saved, so the persisted head is still
-     * 2, and slot 2 now reads as the erased slot it is. The hole is closed
-     * and the three entries stay, in order. */
+     * 2, and slot 2 now reads as the erased slot it is. */
     eos_boot_log_init(2);
-    ASSERT(eos_boot_log_get_head() == 3);
-    ASSERT(eos_boot_log_read(1, &entry) == EOS_OK);
-    ASSERT(entry.event == EOS_LOG_RECOVERY_ENTER);
-
+    ASSERT(eos_boot_log_get_head() == 4);
     eos_boot_log_append(EOS_LOG_BOOT_START, EOS_SLOT_A, 0xB001);
-
     eos_boot_log_append(EOS_LOG_RECOVERY_ENTER, EOS_SLOT_A, 0xB002);
 
-    ASSERT(eos_boot_log_read(2, &entry) == EOS_OK);
+    ASSERT(eos_boot_log_read(3, &entry) == EOS_OK);
     ASSERT(entry.event == EOS_LOG_BOOT_START);
     ASSERT(entry.detail == 0xAAAA);
-
-    /* It went to the first erased slot after it, and the head followed. */
-    ASSERT(eos_boot_log_read(4, &entry) == EOS_OK);
+    ASSERT(eos_boot_log_read(5, &entry) == EOS_OK);
     ASSERT(entry.event == EOS_LOG_RECOVERY_ENTER);
     ASSERT(entry.detail == 0xB002);
-    ASSERT(eos_boot_log_get_head() == 5);
+    ASSERT(eos_boot_log_get_head() == 6);
 }
 
 int main(void)
@@ -676,6 +731,8 @@ int main(void)
     RUN(test_the_log_stays_in_order_over_many_boots);
     RUN(test_a_full_log_that_cannot_be_erased_is_left_alone);
     RUN(test_an_interrupted_erase_does_not_cost_newer_entries_later);
+    RUN(test_a_slot_that_does_not_erase_is_retired);
+    RUN(test_an_erase_that_did_nothing_is_noticed);
     RUN(test_a_full_log_with_an_unreadable_slot_is_not_erased);
     RUN(test_a_log_that_cannot_be_read_is_not_written_or_erased);
     RUN(test_a_board_without_a_log_region_is_never_erased);
@@ -690,10 +747,10 @@ int main(void)
     RUN(test_init_at_zero_resumes_after_the_entries_already_in_the_log);
     RUN(test_init_opens_a_full_log_at_zero);
     RUN(test_init_resumes_past_a_slot_with_one_word_written);
-    RUN(test_init_tries_every_slot_of_a_log_that_cannot_be_read);
+    RUN(test_init_takes_a_log_that_cannot_be_read_for_full);
     RUN(test_init_walks_past_a_written_slot_that_cannot_be_read);
     RUN(test_entry_layout_is_stable);
-    RUN(test_append_does_not_march_into_entries_after_a_skipped_hole);
+    RUN(test_a_hole_left_by_an_unreadable_slot_is_not_filled);
     printf("\n%d/%d tests passed\n", tests_passed, tests_run);
     return 0;
 }

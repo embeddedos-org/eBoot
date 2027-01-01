@@ -38,7 +38,7 @@
    devices, Slot B can double as recovery storage.
 
 5. **Boot log fills from the start of its sector** — `eos_boot_log_init()`
-   opens it at the first erased slot. When all 32 slots are written, the
+   opens it after the last written slot. When slot 31 is written, the
    next append keeps the newest 16 entries, erases the sector and writes
    them back, so that append takes as long as a sector erase. The
    `log_head` field in the boot control block records the position at the
