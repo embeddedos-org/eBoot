@@ -344,10 +344,11 @@ static void test_an_interrupted_erase_does_not_cost_newer_entries_later(void)
     }
 }
 
-/* A worn slot keeps its content through an erase that reports success. It can
- * spoil the one entry put back on it, and in the upper half it costs an erase
- * in each boot, because it looks like the newest entry; no more than that. */
-static void test_a_worn_slot_costs_one_entry_and_one_erase_a_boot_at_most(void)
+/* A worn slot keeps its content through an erase that reports success. Older
+ * entries can be lost then (see eos_boot_log.h). The entries of the running
+ * boot are not, except one put back on the worn slot, and the log is not
+ * erased more than once each time it is opened. */
+static void test_a_worn_slot_does_not_cost_the_entries_of_this_boot(void)
 {
     eos_boot_log_entry_t entry;
 
@@ -745,7 +746,7 @@ int main(void)
     RUN(test_the_log_stays_in_order_over_many_boots);
     RUN(test_a_full_log_that_cannot_be_erased_is_left_alone);
     RUN(test_an_interrupted_erase_does_not_cost_newer_entries_later);
-    RUN(test_a_worn_slot_costs_one_entry_and_one_erase_a_boot_at_most);
+    RUN(test_a_worn_slot_does_not_cost_the_entries_of_this_boot);
     RUN(test_an_erase_that_did_nothing_is_not_repeated);
     RUN(test_a_full_log_is_not_erased_when_it_cannot_be_read);
     RUN(test_a_log_that_cannot_be_read_is_not_written_or_erased);
