@@ -41,7 +41,7 @@ void ebldr_stage0_main(void)
     int rc = eos_bootctl_load(&bctl);
     (void)rc; /* defaults applied if both copies corrupt */
 
-    /* Open the boot log at the head the control block persisted. Until
+    /* Open the boot log at its first erased slot. Until
      * this runs eos_boot_log_append() is a no-op, so every stage-0 entry
      * below was silently dropped. */
     eos_boot_log_init(bctl.log_head);
@@ -151,10 +151,9 @@ void ebldr_stage0_main(void)
         eos_boot_log_append(EOS_LOG_IMAGE_VALID, EOS_SLOT_NONE, 0);
 #endif
 
-        /* Stage-1 is a separate image that re-opens the log at the head it
-         * loads from the control block. Persist the head past stage-0's
-         * entries, or stage-1 appends over them. A failed save costs the
-         * log, not the boot, so it does not stop the jump. */
+        /* Stage-1 is a separate image that re-opens the log. A stage-1 older
+         * than #255 takes the head from the control block, so persist it. A
+         * failed save does not stop the jump. */
         bctl.log_head = eos_boot_log_get_head();
         (void)eos_bootctl_save(&bctl);
 

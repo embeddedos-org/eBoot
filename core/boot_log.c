@@ -18,6 +18,13 @@
 
 static uint32_t log_head = 0;
 static bool log_initialized = false;
+static bool log_erase_failed = false;
+
+static bool log_entry_is_erased(const eos_boot_log_entry_t *entry)
+{
+    return (entry->timestamp & entry->event & entry->slot & entry->detail) ==
+           0xFFFFFFFFu;
+}
 
 /* True when a slot reads as erased NOR flash: every word all ones. A slot a
  * write was cut short in has some word programmed, so it does not pass. A
@@ -31,8 +38,7 @@ static bool log_slot_is_erased(uint32_t index)
     if (eos_boot_log_read(index, &entry) != EOS_OK)
         return false;
 
-    return (entry.timestamp & entry.event & entry.slot & entry.detail) ==
-           0xFFFFFFFFu;
+    return log_entry_is_erased(&entry);
 }
 
 /* Move the head to the first erased slot at or after it, walking at most once
@@ -58,7 +64,8 @@ static bool log_seek_erased_slot(void)
     return false;
 }
 
-/* The log is full: keep the newest half and erase the rest (#255).
+/* Erase the log and put its newest entries back at slot 0 (#255). Called when
+ * the log is full, and by init() when it has a hole.
  *
  * NOR flash is erased a sector at a time and the whole log is in one, so the
  * entries to keep are held in RAM across the erase. A power cut between the
@@ -67,30 +74,41 @@ static bool log_seek_erased_slot(void)
  *
  * Nothing is erased unless every slot could be read: a log that cannot be
  * read is not known to be full. Nor at address 0, which is a board that
- * names no log region, not a log. Returns true when the head is on an erased
- * slot. */
-static bool log_make_room(const eos_board_ops_t *ops)
+ * names no log region, not a log. An erase that failed is not tried again in
+ * this boot, or every entry would cost one. Returns true when the head is on
+ * an erased slot. */
+static bool log_make_room(void)
 {
+    const eos_board_ops_t *ops = eos_hal_get_ops();
     eos_boot_log_entry_t kept[EOS_BOOT_LOG_KEEP];
+    eos_boot_log_entry_t entry;
+    uint32_t first = EOS_BOOT_LOG_KEEP;
 
-    if (ops->log_addr == 0)
+    if (!ops || ops->log_addr == 0 || log_erase_failed)
         return false;
 
-    /* The second half of the log lands on top of the first. */
-    for (uint32_t i = 0; i < EOS_BOOT_LOG_MAX; i++) {
-        if (eos_boot_log_read(i, &kept[i % EOS_BOOT_LOG_KEEP]) != EOS_OK)
+    /* From the last slot down, so that the newest ones are kept. */
+    for (uint32_t i = EOS_BOOT_LOG_MAX; i-- > 0;) {
+        if (eos_boot_log_read(i, &entry) != EOS_OK)
             return false;
+        if (first > 0 && !log_entry_is_erased(&entry))
+            kept[--first] = entry;
     }
 
-    /* A sector erase can take longer than a second, with the CPU stalled. */
+    /* A sector erase can take longer than a second, with the CPU stalled, and
+     * what follows an append is often a control block save with two more. */
     eos_hal_watchdog_feed();
-    if (eos_boot_log_clear() != EOS_OK)
+    log_erase_failed = eos_boot_log_clear() != EOS_OK;
+    eos_hal_watchdog_feed();
+    if (log_erase_failed)
         return false;
 
     /* A failed write back costs old entries, not the new one: the walk goes
      * past whatever it left part-programmed. */
-    (void)eos_hal_flash_write(ops->log_addr, kept, sizeof(kept));
-    return log_seek_erased_slot();
+    (void)eos_hal_flash_write(ops->log_addr, &kept[first],
+                              (EOS_BOOT_LOG_KEEP - first) * sizeof(kept[0]));
+    log_erase_failed = !log_seek_erased_slot();
+    return !log_erase_failed;
 }
 
 void eos_boot_log_init(uint32_t head)
@@ -100,12 +118,24 @@ void eos_boot_log_init(uint32_t head)
      * from there. The persisted head cannot say that: entries are appended
      * after the control block is saved (the AUTH and FACTORY entries of a
      * recovery session), a factory reset saves head 0 over a log that keeps
-     * its entries (#254), and room can be made after the last save. Resuming
-     * at a stale head would leave a hole and put the order in doubt. */
+     * its entries (#254), and room can be made after the last save. */
     (void)head;
     log_head = 0;
     log_initialized = true;
-    (void)log_seek_erased_slot();
+    log_erase_failed = false;
+    if (!log_seek_erased_slot())
+        return;
+
+    /* A written slot after the first erased one is a hole: an erase cut short
+     * by a power loss, or a slot an earlier boot could not read and skipped.
+     * Filling it would put new entries before old ones, and making room would
+     * then drop the wrong half. Close it now. */
+    for (uint32_t i = log_head + 1; i < EOS_BOOT_LOG_MAX; i++) {
+        if (!log_slot_is_erased(i)) {
+            (void)log_make_room();
+            return;
+        }
+    }
 }
 
 void eos_boot_log_append(uint32_t event, uint32_t slot, uint32_t detail)
@@ -119,7 +149,7 @@ void eos_boot_log_append(uint32_t event, uint32_t slot, uint32_t detail)
 
     /* Programming a written slot leaves the AND of two entries and neither
      * of them, so an entry that has no erased slot to go to is dropped. */
-    if (!log_seek_erased_slot() && !log_make_room(ops))
+    if (!log_seek_erased_slot() && !log_make_room())
         return;
 
     eos_boot_log_entry_t entry;

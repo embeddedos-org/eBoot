@@ -55,6 +55,7 @@ static size_t write_limit; /* a write stops after this many bytes; 0 = none */
 static int erases;
 static int feeds;
 static int feeds_at_erase;
+static size_t erase_limit; /* power is cut after this many bytes; 0 = none */
 static uint32_t erased_addr;
 static size_t erased_size;
 static uint32_t sim_tick;
@@ -118,7 +119,8 @@ int eos_hal_flash_erase(uint32_t addr, size_t len)
         return erase_result;
     if (!in_log(addr, len))
         return EOS_ERR_INVALID;
-    memset(sim_flash + (addr - sim_base), 0xFF, len);
+    memset(sim_flash + (addr - sim_base), 0xFF,
+           erase_limit != 0 && erase_limit < len ? erase_limit : len);
     return EOS_OK;
 }
 
@@ -137,6 +139,7 @@ static void reset_fixture(void)
     erases = 0;
     feeds = 0;
     feeds_at_erase = 0;
+    erase_limit = 0;
     erased_addr = 0;
     erased_size = 0;
     sim_tick = 0;
@@ -216,6 +219,7 @@ static void test_a_full_log_keeps_the_newest_half_and_the_new_entry(void)
     ASSERT(erased_addr == LOG_BASE);
     ASSERT(erased_size == LOG_BYTES);
     ASSERT(feeds_at_erase == 1);
+    ASSERT(feeds == 2); /* and after it: a control block save may follow */
     ASSERT(eos_boot_log_get_head() == EOS_BOOT_LOG_KEEP + 1);
 
     for (uint32_t i = 0; i < EOS_BOOT_LOG_KEEP; i++) {
@@ -282,6 +286,50 @@ static void test_a_full_log_that_cannot_be_erased_is_left_alone(void)
     erase_result = EOS_ERR_GENERIC; /* also what a board without erase returns */
     assert_full_log_is_left_alone();
     ASSERT(erases == 1);
+
+    /* Not tried again for every entry of this boot, but in the next one. */
+    assert_full_log_is_left_alone();
+    ASSERT(erases == 1);
+    erase_result = EOS_OK;
+    eos_boot_log_init(0);
+    eos_boot_log_append(EOS_LOG_CONFIRM, EOS_SLOT_A, 1);
+    ASSERT(erases == 2);
+    ASSERT(eos_boot_log_get_head() == EOS_BOOT_LOG_KEEP + 1);
+}
+
+/* Power is lost while the log is erased, and some slots are blank while later
+ * ones still hold entries. The next boot closes the hole, so the entries stay
+ * in order and making room later keeps the newest. */
+static void test_an_interrupted_erase_does_not_cost_newer_entries_later(void)
+{
+    eos_boot_log_entry_t entry;
+    const uint32_t cut_slots[] = { 1, 15, 16, 17, 31 };
+
+    for (size_t c = 0; c < sizeof(cut_slots) / sizeof(cut_slots[0]); c++) {
+        uint32_t left = EOS_BOOT_LOG_MAX - cut_slots[c];
+        uint32_t kept = left < EOS_BOOT_LOG_KEEP ? left : EOS_BOOT_LOG_KEEP;
+
+        reset_fixture();
+        fill_log();
+        erase_limit = cut_slots[c] * sizeof(entry);
+        (void)eos_boot_log_clear();
+        erase_limit = 0;
+
+        eos_boot_log_init(0);
+        ASSERT(eos_boot_log_get_head() == kept);
+        ASSERT(eos_boot_log_read(kept - 1, &entry) == EOS_OK);
+        ASSERT(entry.detail == EOS_BOOT_LOG_MAX - 1);
+
+        for (uint32_t i = 100; i < 150; i++) {
+            eos_boot_log_append(EOS_LOG_CONFIRM, EOS_SLOT_A, i);
+            uint32_t head = eos_boot_log_get_head();
+            uint32_t last = (head + EOS_BOOT_LOG_MAX - 1) % EOS_BOOT_LOG_MAX;
+            for (uint32_t back = 0; back < 10 && back <= i - 100; back++) {
+                ASSERT(eos_boot_log_read(last - back, &entry) == EOS_OK);
+                ASSERT(entry.detail == i - back);
+            }
+        }
+    }
 }
 
 static void test_a_full_log_with_an_unreadable_slot_is_not_erased(void)
@@ -596,16 +644,18 @@ static void test_append_does_not_march_into_entries_after_a_skipped_hole(void)
     ASSERT(eos_boot_log_get_head() == 4);
 
     /* Boot B: the control block never saved, so the persisted head is still
-     * 2, and slot 2 now reads as the erased slot it is. */
+     * 2, and slot 2 now reads as the erased slot it is. The hole is closed
+     * and the three entries stay, in order. */
     eos_boot_log_init(2);
-    ASSERT(eos_boot_log_get_head() == 2);
+    ASSERT(eos_boot_log_get_head() == 3);
+    ASSERT(eos_boot_log_read(1, &entry) == EOS_OK);
+    ASSERT(entry.event == EOS_LOG_RECOVERY_ENTER);
 
     eos_boot_log_append(EOS_LOG_BOOT_START, EOS_SLOT_A, 0xB001);
 
-    /* The hole is filled; the next append must not take slot 3. */
     eos_boot_log_append(EOS_LOG_RECOVERY_ENTER, EOS_SLOT_A, 0xB002);
 
-    ASSERT(eos_boot_log_read(3, &entry) == EOS_OK);
+    ASSERT(eos_boot_log_read(2, &entry) == EOS_OK);
     ASSERT(entry.event == EOS_LOG_BOOT_START);
     ASSERT(entry.detail == 0xAAAA);
 
@@ -625,6 +675,7 @@ int main(void)
     RUN(test_a_full_log_keeps_the_newest_half_and_the_new_entry);
     RUN(test_the_log_stays_in_order_over_many_boots);
     RUN(test_a_full_log_that_cannot_be_erased_is_left_alone);
+    RUN(test_an_interrupted_erase_does_not_cost_newer_entries_later);
     RUN(test_a_full_log_with_an_unreadable_slot_is_not_erased);
     RUN(test_a_log_that_cannot_be_read_is_not_written_or_erased);
     RUN(test_a_board_without_a_log_region_is_never_erased);

@@ -42,8 +42,10 @@ extern "C" {
  * The log opens at the first erased slot, counted from slot 0. A slot counts
  * as erased when all four of its words read 0xFFFFFFFF; one that cannot be
  * read is treated as written and walked past. When no slot is erased the
- * position is 0 and the next append makes room. Costs up to EOS_BOOT_LOG_MAX
- * entry reads per call. Stage-0 and stage-1 each call this once per boot.
+ * position is 0 and the next append makes room. When written slots follow an
+ * erased one (an erase cut short by a power loss), the newest entries are
+ * moved to slot 0 at once, at the cost of a sector erase. Otherwise it costs
+ * up to EOS_BOOT_LOG_MAX entry reads. Stage-0 and stage-1 each call this once per boot.
  *
  * Until this is called, eos_boot_log_append() is a no-op — stage0 must not
  * write log entries before the boot control block has been read.
@@ -65,7 +67,8 @@ void eos_boot_log_init(uint32_t head);
  * can lose the kept entries.
  *
  * The entry is dropped, and the log left as it is, when there is no erased
- * slot and none can be made: the board cannot erase its log, names no log
+ * slot and none can be made: the board cannot erase its log, an erase has
+ * already failed in this boot, the board names no log
  * region (log_addr 0), or a slot cannot be read.
  *
  * @param event   Event code (EOS_LOG_BOOT_START, EOS_LOG_ROLLBACK, ...).

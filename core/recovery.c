@@ -461,8 +461,7 @@ static int recovery_handle_factory_reset(eos_bootctl_t *bctl)
      * append may fail too. Like the AUTH entries of this session, the
      * entry is written past the log head the entry save persisted: the
      * session's LOG command returns it, and the next boot finds the slot
-     * written and opens the log after it while an erased slot is left
-     * (eos_boot_log_init(), #254).
+     * written and opens the log after it (eos_boot_log_init(), #254).
      *
      * The append is a flash write that follows a step which may just
      * have failed slowly, so it starts with a fed watchdog like the three
@@ -589,7 +588,7 @@ int eos_recovery_enter(eos_bootctl_t *bctl)
      * There this function saves only when that clears a recovery request
      * that is on flash: once per request, not once per reset. What is not
      * persisted then is the log head (the next boot opens the log after
-     * the slots written above while an erased slot is left, #254) and what
+     * the slots written above, #254) and what
      * the caller left in RAM, which every boot recomputes. This covers
      * this function only: stage-0 still saves before each jump to stage-1
      * (stage0/jump_stage1.c). */
