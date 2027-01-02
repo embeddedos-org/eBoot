@@ -423,6 +423,28 @@ static void test_a_board_without_a_log_region_is_never_erased(void)
     ASSERT(erases == 0);
 }
 
+/* Same board, but low memory reads as erased flash (riscv64_virt: raw
+ * memcpy flash ops, no log_addr). Init must not open the log at slot 0
+ * and append must not write there: the entry is dropped and address 0
+ * is never read, written or erased. */
+static void test_a_board_without_a_log_region_drops_entries_at_zero(void)
+{
+    eos_boot_log_entry_t entry;
+
+    sim_base = 0;
+    sim_ops.log_addr = 0;
+    /* sim_flash is all 0xFF from reset_fixture: erased at address 0. */
+    read_calls = 0;
+    eos_boot_log_init(0);
+    eos_boot_log_append(EOS_LOG_BOOT_START, EOS_SLOT_A, 1);
+    ASSERT(eos_boot_log_read(0, &entry) == EOS_ERR_GENERIC);
+    ASSERT(eos_boot_log_clear() == EOS_ERR_GENERIC);
+    ASSERT(read_calls == 0);
+    ASSERT(erases == 0);
+    for (size_t i = 0; i < LOG_BYTES; i++)
+        ASSERT(sim_flash[i] == 0xFF);
+}
+
 /* A write back that stops part-way costs old entries, not the new one. */
 static void test_a_failed_write_back_does_not_cost_the_new_entry(void)
 {
@@ -751,6 +773,7 @@ int main(void)
     RUN(test_a_full_log_is_not_erased_when_it_cannot_be_read);
     RUN(test_a_log_that_cannot_be_read_is_not_written_or_erased);
     RUN(test_a_board_without_a_log_region_is_never_erased);
+    RUN(test_a_board_without_a_log_region_drops_entries_at_zero);
     RUN(test_a_log_that_only_looks_full_is_not_erased);
     RUN(test_a_failed_write_back_does_not_cost_the_new_entry);
     RUN(test_append_goes_past_a_slot_a_failed_write_left_part_written);

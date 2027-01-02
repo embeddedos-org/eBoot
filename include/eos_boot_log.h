@@ -97,14 +97,16 @@ uint32_t eos_boot_log_get_head(void);
  * @param index  Entry index in [0, EOS_BOOT_LOG_MAX).
  * @param out    Receives the entry. Untouched unless EOS_OK is returned.
  * @return EOS_OK on success, EOS_ERR_INVALID for a null @p out or an index
- *         past the end of the ring, EOS_ERR_GENERIC if the board has no ops,
- *         or the flash driver's error.
+ *         past the end of the ring, EOS_ERR_GENERIC if the board has no ops
+ *         or names no log region (log_addr 0), or the flash driver's error.
  */
 int eos_boot_log_read(uint32_t index, eos_boot_log_entry_t *out);
 
 /**
  * @brief Erase the log sector and reset the write position.
- * @return EOS_OK on success, otherwise the flash driver's error.
+ * @return EOS_OK on success, EOS_ERR_GENERIC if the board has no ops or
+ *         names no log region (log_addr 0), otherwise the flash driver's
+ *         error.
  */
 int eos_boot_log_clear(void);
 

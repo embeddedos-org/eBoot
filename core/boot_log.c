@@ -152,7 +152,11 @@ int eos_boot_log_read(uint32_t index, eos_boot_log_entry_t *out)
         return EOS_ERR_INVALID;
 
     const eos_board_ops_t *ops = eos_hal_get_ops();
-    if (!ops)
+    /* log_addr 0 names no log region, not a log at address 0. Refusing
+     * here covers every path: init and append reach flash only through
+     * this read (log_find_end/log_seek_erased_slot) before any write,
+     * so their entries are dropped and address 0 is never touched. */
+    if (!ops || ops->log_addr == 0)
         return EOS_ERR_GENERIC;
 
     uint32_t offset = index * sizeof(eos_boot_log_entry_t);
@@ -164,7 +168,7 @@ int eos_boot_log_read(uint32_t index, eos_boot_log_entry_t *out)
 int eos_boot_log_clear(void)
 {
     const eos_board_ops_t *ops = eos_hal_get_ops();
-    if (!ops)
+    if (!ops || ops->log_addr == 0)
         return EOS_ERR_GENERIC;
 
     size_t log_size = EOS_BOOT_LOG_MAX * sizeof(eos_boot_log_entry_t);
