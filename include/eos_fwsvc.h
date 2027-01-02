@@ -75,6 +75,10 @@ int eos_fw_factory_reset(void);
 
 /**
  * @brief Read boot log entries.
+ *
+ * Oldest entry first, from slot 0. Entries move to lower slots when a full
+ * log makes room, so do not resume at a remembered index.
+ *
  * @param buf  Buffer to receive log entries.
  * @param len  Size of buffer in bytes.
  * @return Number of bytes read, or negative error code.

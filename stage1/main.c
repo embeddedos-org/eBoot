@@ -43,7 +43,7 @@ int eboot_main(void)
     /* Load boot control block */
     eos_bootctl_load(&bctl);
 
-    /* Initialize boot log with saved head position */
+    /* Open the boot log after the entries stage-0 wrote */
     eos_boot_log_init(bctl.log_head);
 
     /* Record reset reason */
