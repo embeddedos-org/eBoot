@@ -49,6 +49,10 @@ typedef struct {
 } eos_mpu_ctx_t;
 
 int  eos_mpu_init(eos_mpu_ctx_t *ctx);
+/* PMSAv7 region size field (log2(size) - 1) for a power-of-two size of at
+ * least 32 bytes; 0 when the size cannot be encoded. */
+uint32_t eos_mpu_size_field(uint32_t size);
+/* Fails (-1) for a size eos_mpu_size_field() cannot encode. */
 int  eos_mpu_add_region(eos_mpu_ctx_t *ctx, uint32_t base, uint32_t size,
                         eos_mpu_access_t access, bool exec, bool cache);
 int  eos_mpu_set_default(eos_mpu_ctx_t *ctx); /* flash RX, RAM RW, periph RW-no-exec */
