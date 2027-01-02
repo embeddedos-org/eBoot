@@ -60,8 +60,9 @@ ALLOWED_SUPPRESSIONS = {
         "only through the ops table, which cppcheck does not follow. "
         "Pre-existing; removing it is its own change",
     "unmatchedSuppression:core/recovery.c":
-        "cppcheck 2.13 (build.yml) reports uninitvar at the raw_entries loop "
-        "and 2.7 (ci.yml) does not, so the inline comment the first needs is "
+        "cppcheck 2.13 (ci.yml's lint job, formerly build.yml) reports "
+        "uninitvar at the raw_entries loop and 2.7 (ci.yml's static-analysis "
+        "job) does not, so the inline comment the first needs is "
         "unmatched for the second. Scoped to the one file where the two "
         "versions disagree",
     "unmatchedSuppression:core/bootloader_protect.c":

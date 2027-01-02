@@ -3,3 +3,6 @@
 
 # Default: require admin review on all files
 *   @srpatcha @hshanmug12 @maheshmunnangi @rashmiadvani
+
+# Workflow files: governance/workflows.json in embeddedos-org/.github limits them to a fixed set.
+/.github/workflows/  @srpatcha

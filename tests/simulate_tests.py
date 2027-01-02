@@ -42,9 +42,9 @@ required_files = [
     "docs/site/index.html", "docs/site/style.css", "docs/site/robots.txt",
     "docs/site/extension/manifest.json", "docs/site/mobile/app.json",
     "docs/site/mobile/App.tsx",
-    ".github/workflows/ci.yml", ".github/workflows/build.yml",
-    ".github/workflows/release.yml", ".github/workflows/deploy-pages.yml",
-    ".github/workflows/nightly.yml", ".github/workflows/codeql.yml",
+    ".github/workflows/ci.yml", ".github/workflows/pr-policy.yml",
+    ".github/workflows/release.yml", ".github/workflows/docs.yml",
+    ".github/workflows/scheduled.yml", ".github/workflows/codeql.yml",
     ".github/workflows/scorecard.yml",
     "core/secure_boot.c", "core/crypto_boot.c", "core/ed25519_verify.c",
     "core/bootctl.c", "core/slot_manager.c", "core/fw_update.c",
@@ -189,9 +189,11 @@ test("GC sections linker flag present", "gc-sections" in cmake)
 # ─────────────────────────────────────────────────────────────────────────────
 print("\n=== [8/8] CI/CD Workflow Tests ===")
 workflows = [
-    "ci.yml", "build.yml", "release.yml", "deploy-pages.yml",
-    "nightly.yml", "weekly.yml", "codeql.yml", "scorecard.yml",
-    "simulation-test.yml", "eosim-sanity.yml"
+    # The org's fixed set (governance/workflows.json in embeddedos-org/.github);
+    # build, deploy-pages, nightly, weekly, simulation-test and eosim-sanity
+    # are jobs in these files now.
+    "ci.yml", "pr-policy.yml", "release.yml", "docs.yml",
+    "scheduled.yml", "codeql.yml", "scorecard.yml"
 ]
 for wf in workflows:
     path = os.path.join(repo, ".github/workflows", wf)

@@ -1,48 +1,146 @@
-name: Build & Release Book PDF
+name: Docs
 
+# Documentation and media: the book PDF (build, attach to releases, dev
+# build), the promo video, and the GitHub Pages deploy of docs/site/.
+#
+# governance/workflows.json in embeddedos-org/.github limits this repository to
+# a fixed set of workflow files; add a job to an existing file instead of
+# adding a file.
+#
+# On pull requests the book build waits for an approving review (see
+# ci.yml); push, tag, release and manual runs are not gated.
+#
+# Each job keeps the events it had before it moved here, through its `if:`
+# and the `changes` job:
+#   * book-build.yml's jobs: pushes to master/main that touch docs/book/ or
+#     this file; every v* tag push; pull requests that touch the same paths;
+#     releases published or created; manual runs.
+#   * deploy-pages.yml's job: pushes to master that touch docs/site/; manual
+#     runs.
+#   * video-build.yml's job: pushes to master/main that touch promo/;
+#     releases published; manual runs.
+# A manual run starts all three, or one with `only`.
+#
+# The workflow-level paths below are the union of the three; GitHub does not
+# evaluate path filters for tag pushes, so v* tags still start a run, as they
+# did for book-build.yml. Permissions, env and concurrency are per job: the
+# three workflows had different ones (pages never cancelled a deploy, book
+# and video cancelled superseded runs).
 on:
   push:
     branches: [master, main]
-    paths:
-      - 'docs/book/**'
-      # The workflow runs on changes to itself, so a toolchain change here
-      # gets the run that proves it. Before this, the job only fired on
-      # docs/book/** and a workflow-only PR could not be tested at all.
-      - '.github/workflows/book-build.yml'
     tags:
       - 'v*'
-  pull_request:
     paths:
       - 'docs/book/**'
-      - '.github/workflows/book-build.yml'
+      # The book jobs run on changes to this file, so a toolchain change here
+      # gets the run that proves it. (book-build.yml listed itself for the
+      # same reason.)
+      - '.github/workflows/docs.yml'
+      - 'docs/site/**'
+      - 'promo/**'
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'docs/book/**'
+      - '.github/workflows/docs.yml'
+  pull_request_review:
+    types: [submitted]
   release:
     types: [published, created]
   workflow_dispatch:
-
-concurrency:
-  group: book-${{ github.ref }}
-  cancel-in-progress: true
-
-permissions:
-  contents: write
-
-env:
-  PANDOC_VERSION: "3.6.1"
-  # 3.4.0, not the newest: 3.5.0 (2026-06-28) migrated the default font from
-  # the `sourcesanspro` package to `sourcesans`, which the runner's
-  # texlive-fonts-extra (ubuntu-latest, 24.04 at the time of writing) does
-  # not ship, so 3.5.x fails with "File `sourcesans.sty' not found" -- seen
-  # on the first run of this change. 3.4.0 is the last release that uses
-  # sourcesanspro (present in texlive-fonts-extra, installed below) and
-  # already carries pandoc's default template merged through 3.9.
-  EISVOGEL_VERSION: "3.4.0"
+    inputs:
+      only:
+        description: Run only the jobs of one former workflow
+        type: choice
+        options: [all, book, pages, video]
+        default: all
 
 jobs:
+  # CI/CD gate: 'true' for every non-pull-request event, and for a pull
+  # request with an approving review (embeddedos-org/.github
+  # scripts/check_pr_approval.py). Every CI/CD job below depends on it.
+  approval:
+    if: github.event_name != 'pull_request_review' || github.event.review.state == 'approved'
+    # The gate reads the pull request's reviews; a called workflow cannot
+    # have more permissions than its caller grants.
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: embeddedos-org/.github/.github/workflows/reusable-approval-gate.yml@master
+
+  # Path filters for the jobs below. A workflow has one `paths:` list, so
+  # per-job filters are computed here from the commit range instead.
+  # Pushes with no usable `before` commit (a new tag), releases and manual
+  # runs select every job; each job's `if:` still checks its own events.
+  changes:
+    name: Detect changed paths
+    needs: approval
+    if: needs.approval.outputs.approved == 'true'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      book: ${{ steps.diff.outputs.book }}
+      pages: ${{ steps.diff.outputs.pages }}
+      video: ${{ steps.diff.outputs.video }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          all=false
+          case "$EVENT" in
+            pull_request|pull_request_review) range="HEAD^1..HEAD" ;;
+            push)
+              if [[ "$BEFORE" =~ ^0+$ ]] || ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+                all=true
+              else
+                range="$BEFORE..$GITHUB_SHA"
+              fi ;;
+            *) all=true ;;
+          esac
+          changed() {
+            if $all; then echo true; return; fi
+            if [ -n "$(git diff --name-only "$range" -- "$@")" ]; then echo true; else echo false; fi
+          }
+          {
+            # book-build.yml's paths; it listed itself, now this file.
+            echo "book=$(changed ':(glob)docs/book/**' .github/workflows/docs.yml)"
+            # deploy-pages.yml's paths.
+            echo "pages=$(changed ':(glob)docs/site/**')"
+            # video-build.yml's paths.
+            echo "video=$(changed ':(glob)promo/**')"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  # Was book-build.yml.
   # ═══════════════════════════════════════════════════
   # 1. VALIDATE BOOK SOURCE
   # ═══════════════════════════════════════════════════
   validate:
     name: Validate Book Source
+    needs: changes
+    if: >-
+      (github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/') || needs.changes.outputs.book == 'true'))
+      || ((github.event_name == 'pull_request' || github.event_name == 'pull_request_review') && needs.changes.outputs.book == 'true')
+      || github.event_name == 'release'
+      || (github.event_name == 'workflow_dispatch' && contains(fromJSON('["all","book"]'), inputs.only))
+    permissions:
+      contents: write
+    concurrency:
+      group: book-${{ github.ref }}-validate${{ github.event_name == 'pull_request_review' && github.event.review.state != 'approved' && format('-review-{0}', github.run_id) || '' }}
+      cancel-in-progress: true
+    env:
+      # Was book-build.yml's workflow env; build-pdf explains the pins.
+      PANDOC_VERSION: "3.6.1"
+      EISVOGEL_VERSION: "3.4.0"
     runs-on: ubuntu-latest
     outputs:
       lines: ${{ steps.check.outputs.lines }}
@@ -74,11 +172,27 @@ jobs:
           echo "tables=$TABLES" >> $GITHUB_OUTPUT
           echo "Book: $LINES lines, $CHAPTERS chapters, $IMAGES images, $TABLES table rows, $((CODE/2)) code blocks"
 
+  # Was book-build.yml.
   # ═══════════════════════════════════════════════════
   # 2. BUILD PDF WITH FULL FIGURE/TABLE/IMAGE SUPPORT
   # ═══════════════════════════════════════════════════
   build-pdf:
     name: Build PDF
+    permissions:
+      contents: write
+    concurrency:
+      group: book-${{ github.ref }}-build-pdf${{ github.event_name == 'pull_request_review' && github.event.review.state != 'approved' && format('-review-{0}', github.run_id) || '' }}
+      cancel-in-progress: true
+    env:
+      PANDOC_VERSION: "3.6.1"
+      # 3.4.0, not the newest: 3.5.0 (2026-06-28) migrated the default font from
+      # the `sourcesanspro` package to `sourcesans`, which the runner's
+      # texlive-fonts-extra (ubuntu-latest, 24.04 at the time of writing) does
+      # not ship, so 3.5.x fails with "File `sourcesans.sty' not found" -- seen
+      # on the first run of this change. 3.4.0 is the last release that uses
+      # sourcesanspro (present in texlive-fonts-extra, installed below) and
+      # already carries pandoc's default template merged through 3.9.
+      EISVOGEL_VERSION: "3.4.0"
     runs-on: ubuntu-latest
     needs: validate
     if: needs.validate.outputs.has_book == 'true'
@@ -261,11 +375,21 @@ jobs:
           path: docs/book/${{ steps.meta.outputs.pdf_name }}
           retention-days: 90
 
+  # Was book-build.yml.
   # ═══════════════════════════════════════════════════
   # 3. ATTACH TO RELEASE
   # ═══════════════════════════════════════════════════
   attach-to-release:
     name: Attach PDF to Release
+    permissions:
+      contents: write
+    concurrency:
+      group: book-${{ github.ref }}-attach-to-release${{ github.event_name == 'pull_request_review' && github.event.review.state != 'approved' && format('-review-{0}', github.run_id) || '' }}
+      cancel-in-progress: true
+    env:
+      # Was book-build.yml's workflow env; build-pdf explains the pins.
+      PANDOC_VERSION: "3.6.1"
+      EISVOGEL_VERSION: "3.4.0"
     runs-on: ubuntu-latest
     needs: build-pdf
     if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/')
@@ -305,11 +429,21 @@ jobs:
           echo "| Size | ${{ needs.build-pdf.outputs.pdf_size }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Pages | ${{ needs.build-pdf.outputs.pdf_pages }} |" >> $GITHUB_STEP_SUMMARY
 
+  # Was book-build.yml.
   # ═══════════════════════════════════════════════════
   # 4. DEV BUILD (latest from master)
   # ═══════════════════════════════════════════════════
   dev-release:
     name: Update Dev PDF
+    permissions:
+      contents: write
+    concurrency:
+      group: book-${{ github.ref }}-dev-release${{ github.event_name == 'pull_request_review' && github.event.review.state != 'approved' && format('-review-{0}', github.run_id) || '' }}
+      cancel-in-progress: true
+    env:
+      # Was book-build.yml's workflow env; build-pdf explains the pins.
+      PANDOC_VERSION: "3.6.1"
+      EISVOGEL_VERSION: "3.4.0"
     runs-on: ubuntu-latest
     needs: build-pdf
     if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main')
@@ -353,14 +487,28 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  # Was book-build.yml.
   # ═══════════════════════════════════════════════════
   # SUMMARY
   # ═══════════════════════════════════════════════════
+  # Ran whenever book-build.yml ran; now whenever validate was started.
   summary:
     name: Build Summary
+    permissions:
+      contents: write
+    concurrency:
+      group: book-${{ github.ref }}-summary${{ github.event_name == 'pull_request_review' && github.event.review.state != 'approved' && format('-review-{0}', github.run_id) || '' }}
+      cancel-in-progress: true
+    env:
+      # Was book-build.yml's workflow env; build-pdf explains the pins.
+      PANDOC_VERSION: "3.6.1"
+      EISVOGEL_VERSION: "3.4.0"
     runs-on: ubuntu-latest
-    needs: [validate, build-pdf]
-    if: always()
+    needs: [approval, validate, build-pdf]
+    if: >-
+      always()
+      && needs.approval.outputs.approved == 'true'
+      && needs.validate.result != 'skipped'
     steps:
       - name: Report
         run: |
@@ -375,3 +523,115 @@ jobs:
           echo "- **Images:** ${{ needs.validate.outputs.images }}" >> $GITHUB_STEP_SUMMARY
           echo "- **Tables:** ${{ needs.validate.outputs.tables }}" >> $GITHUB_STEP_SUMMARY
           echo "- **Trigger:** ${{ github.event_name }}" >> $GITHUB_STEP_SUMMARY
+
+  # Was deploy-pages.yml: pushes to master that touch docs/site/, and manual runs.
+  deploy:
+    needs: changes
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/master' && needs.changes.outputs.pages == 'true')
+      || (github.event_name == 'workflow_dispatch' && contains(fromJSON('["all","pages"]'), inputs.only))
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages${{ github.event_name == 'pull_request_review' && github.event.review.state != 'approved' && format('-review-{0}', github.run_id) || '' }}
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: docs/site
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  # Was video-build.yml: pushes to master/main that touch promo/, published
+  # releases, and manual runs.
+  render-video:
+    name: Render Promo Video
+    needs: changes
+    if: >-
+      (github.event_name == 'push' && contains(fromJSON('["refs/heads/master","refs/heads/main"]'), github.ref) && needs.changes.outputs.video == 'true')
+      || (github.event_name == 'release' && github.event.action == 'published')
+      || (github.event_name == 'workflow_dispatch' && contains(fromJSON('["all","video"]'), inputs.only))
+    permissions:
+      contents: write
+    concurrency:
+      group: video-${{ github.ref }}${{ github.event_name == 'pull_request_review' && github.event.review.state != 'approved' && format('-review-{0}', github.run_id) || '' }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg libcairo2-dev libpango1.0-dev
+          pip install manim==0.18.1 edge-tts mutagen
+
+      - name: Generate narration audio
+        run: |
+          cd promo
+          python generate_audio.py
+          cat durations.json
+
+      - name: Render synced promo video
+        run: |
+          cd promo
+          manim render -qh --format mp4 promo_scene.py ProductPromo
+
+      - name: Compute version-derived filename
+        id: vid
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            VERSION="${GITHUB_REF#refs/tags/}"
+          else
+            VERSION="dev-latest"
+          fi
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "filename=eBoot_${VERSION}_promo.mp4" >> $GITHUB_OUTPUT
+
+      - name: Merge video + audio
+        run: |
+          cd promo
+          VIDEO=$(find media/videos -name "ProductPromo.mp4" | head -1)
+          if [ -z "$VIDEO" ]; then
+            echo "::error::Manim render produced no MP4"
+            exit 1
+          fi
+          if [ ! -f narration.mp3 ]; then
+            echo "::error::narration.mp3 missing"
+            exit 1
+          fi
+          ffmpeg -y -i "$VIDEO" -i narration.mp3 \
+            -c:v copy -c:a aac -b:a 192k \
+            -map 0:v:0 -map 1:a:0 \
+            -shortest \
+            ${{ steps.vid.outputs.filename }}
+          ls -lh ${{ steps.vid.outputs.filename }}
+
+      - name: Upload final video
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: eBoot-promo-video
+          path: promo/${{ steps.vid.outputs.filename }}
+          retention-days: 90
+
+      - name: Attach to release
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+        with:
+          files: promo/${{ steps.vid.outputs.filename }}
+          tag_name: ${{ github.event.release.tag_name }}
+          fail_on_unmatched_files: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
