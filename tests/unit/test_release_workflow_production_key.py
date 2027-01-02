@@ -267,6 +267,26 @@ def test_the_scanner_passes_a_clean_tree_and_fails_an_unreadable_file(tmp_path):
     assert hits == [] and len(undecodable) == 1
 
 
+def test_the_gate_fails_when_it_had_nothing_to_scan(tmp_path, capsys):
+    """rglob over a missing directory yields nothing, so a renamed build
+    directory, or a job that produced no artifact, used to print "no artifact
+    ... contains the development key" and exit 0 without reading a file. A
+    gate that scanned nothing has not passed."""
+    tool = scan_tool()
+    missing = tmp_path / "no_such_build"
+    assert tool.main(["check_no_dev_anchor.py", str(missing)]) == 1
+    assert "is not a directory" in capsys.readouterr().out
+
+    empty = tmp_path / "build"; empty.mkdir()
+    (empty / "CMakeCache.txt").write_text("not an artifact\n")
+    assert tool.main(["check_no_dev_anchor.py", str(empty)]) == 1
+    assert "nothing was scanned" in capsys.readouterr().out
+
+    (empty / "clean.bin").write_bytes(bytes(range(256)) * 8)
+    assert tool.main(["check_no_dev_anchor.py", str(empty)]) == 0
+    assert "contains the development key" in capsys.readouterr().out
+
+
 
 
 def unguarded_release_board_configures(doc):
