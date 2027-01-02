@@ -317,6 +317,28 @@ def test_sha256_method_verifies_as_sha256(tmp_path):
     assert "CRC32:" not in r.stdout
 
 
+def test_crc32_method_after_sha256_clears_the_sha256_flag(tmp_path):
+    """The flag picks the bootloader's integrity check. Re-signing a SHA-256
+    image with --method crc32 used to leave the flag set and the old digest's
+    tail in hash[], so the device compared the CRC against SHA-256 and
+    refused the image."""
+    import zlib
+    payload = bytes(range(256)) * 4
+    image = _pack_unsigned(tmp_path, payload)
+    assert _run(TOOLS / "sign_image.py", "--image", image,
+                "--method", "sha256").returncode == 0
+    r = _run(TOOLS / "sign_image.py", "--image", image, "--method", "crc32")
+    assert r.returncode == 0, r.stderr
+
+    data = image.read_bytes()
+    flags = struct.unpack_from("<I", data, FLAGS_OFFSET)[0]
+    assert not flags & IMG_FLAG_HASH_SHA256, "crc32 signing left the SHA-256 flag set"
+    hdr_size = struct.unpack_from("<H", data, 6)[0]
+    crc = zlib.crc32(data[hdr_size:hdr_size + len(payload)]) & 0xFFFFFFFF
+    assert data[HASH_OFFSET:HASH_OFFSET + 32] == struct.pack("<I", crc) + bytes(28)
+    assert data[SIG_TYPE_OFFSET] == 1  # SIG_CRC32
+
+
 def test_verify_requires_a_signature_when_a_key_is_given(tmp_path):
     """An unsigned image must not pass --verify just because its CRC is fine."""
     (tmp_path / "fw.bin").write_bytes(b"\xA5" * 512)
