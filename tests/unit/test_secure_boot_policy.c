@@ -29,6 +29,7 @@
 #include "eos_rollback.h"
 #include "eos_hal.h"
 #include "eos_image.h"
+#include "eos_image_tlv.h"
 #include "eos_crypto_boot.h"
 #include <stdio.h>
 #include <string.h>
@@ -176,6 +177,34 @@ static void stage_bootable_image(void)
 
     memcpy(sim_flash, &hdr, sizeof(hdr));
     memcpy(sim_flash + sizeof(hdr), payload, sizeof(payload));
+}
+
+/* The same image, carrying an authenticated EOS_TLV_MIN_SEC_VER, so step 5b
+ * reads a non-zero counter and a staged value is observable through
+ * eos_rollback_commit(). */
+#define CTR_TLV_LEN (uint16_t)(sizeof(eos_tlv_info_t) + \
+                               sizeof(eos_tlv_entry_hdr_t) + sizeof(uint32_t))
+static void stage_bootable_image_with_counter(uint32_t sec_ver)
+{
+    stage_bootable_image();
+
+    eos_image_header_t hdr;
+    memcpy(&hdr, sim_flash, sizeof(hdr));
+
+    uint8_t tlv[CTR_TLV_LEN];
+    eos_tlv_info_t info = { EOS_TLV_INFO_MAGIC, CTR_TLV_LEN };
+    eos_tlv_entry_hdr_t ent = { EOS_TLV_MIN_SEC_VER, sizeof(uint32_t) };
+    memcpy(tlv, &info, sizeof(info));
+    memcpy(tlv + sizeof(info), &ent, sizeof(ent));
+    memcpy(tlv + sizeof(info) + sizeof(ent), &sec_ver, sizeof(sec_ver));
+
+    uint8_t digest[EOS_SHA256_DIGEST_SIZE];
+    eos_sha256(tlv, CTR_TLV_LEN, digest);
+    hdr.tlv_len = CTR_TLV_LEN;
+    memcpy(hdr.tlv_hash, digest, EOS_IMG_TLV_HASH_LEN);
+
+    memcpy(sim_flash, &hdr, sizeof(hdr));
+    memcpy(sim_flash + sizeof(hdr) + hdr.image_size, tlv, CTR_TLV_LEN);
 }
 
 static eos_board_ops_t sim_ops;
@@ -527,6 +556,58 @@ TEST(test_update_rollback_reports_a_failed_burn)
     ASSERT(sim_counter == 0);
 }
 
+/* An image steps 6 or 7 refuse must not leave its counter staged. It used
+ * to be staged at step 5b, so the next eos_rollback_commit() -- which
+ * eos_bootctl_confirm() runs for the image that is actually running --
+ * burned the refused image's higher counter and locked out the fallback. */
+TEST(test_a_refused_image_leaves_no_counter_staged)
+{
+    provide_otp_write = 1;          /* no debug_lock op: step 7 refuses */
+    provide_debug_lock = 0;
+    reset_fixture();
+    eos_rollback_clear_staged();
+    stage_bootable_image_with_counter(3);
+
+    eos_secure_boot_config_t cfg;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.image_addr        = FLASH_BASE;
+    cfg.require_signature = false;
+    cfg.require_encryption = false;
+    cfg.lock_debug        = true;
+
+    uint32_t entry = 0;
+    ASSERT(eos_secure_boot(&cfg, &entry) == EOS_SBOOT_ERR_POLICY);
+
+    ASSERT(eos_rollback_commit() == EOS_OK);
+    ASSERT(sim_counter == 0);
+    ASSERT(sim_monotonic_increment_calls == 0);
+}
+
+/* The counter-check: the same image, booted, does stage its counter, so the
+ * test above fails for the right reason and not because the TLV was never
+ * read. */
+TEST(test_a_booted_image_stages_its_counter)
+{
+    provide_otp_write = 1;
+    provide_debug_lock = 1;
+    reset_fixture();
+    eos_rollback_clear_staged();
+    stage_bootable_image_with_counter(3);
+
+    eos_secure_boot_config_t cfg;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.image_addr        = FLASH_BASE;
+    cfg.require_signature = false;
+    cfg.require_encryption = false;
+    cfg.lock_debug        = true;
+
+    uint32_t entry = 0;
+    ASSERT(eos_secure_boot(&cfg, &entry) == EOS_SBOOT_OK);
+
+    ASSERT(eos_rollback_commit() == EOS_OK);
+    ASSERT(sim_counter == 3);
+}
+
 int main(void)
 {
     printf("=== eBootloader: Secure Boot Debug-Lock Policy Tests ===\n\n");
@@ -542,6 +623,8 @@ int main(void)
     run_test_secure_boot_refuses_when_the_lock_status_disagrees();
     run_test_the_same_image_boots_when_no_debug_lock_is_asked_for();
     run_test_secure_boot_proceeds_when_the_debug_lock_succeeds();
+    run_test_a_refused_image_leaves_no_counter_staged();
+    run_test_a_booted_image_stages_its_counter();
     run_test_the_ordinary_boot_path_is_unaffected_by_the_step_4_change();
     run_test_update_rollback_advances_the_floor_one_fuse_at_a_time();
     run_test_update_rollback_never_lowers_the_floor();
