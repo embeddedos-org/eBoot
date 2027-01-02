@@ -176,7 +176,11 @@ eos_secure_boot_result_t eos_secure_boot(const eos_secure_boot_config_t *cfg,
     eos_rollback_stage(img_counter);
 
     /* ---- Step 6: Decrypt if required ---- */
-    if (cfg->require_encryption) {
+    /* An image that says it is encrypted is ciphertext whatever the policy
+     * asks for. Gating this on require_encryption alone meant a policy that
+     * did not insist on encryption returned the entry point of an encrypted
+     * image, and the caller jumped into ciphertext. */
+    if (cfg->require_encryption || (hdr.flags & EOS_IMG_FLAG_ENCRYPTED)) {
         /* The policy says this device only runs encrypted images. An image
          * without the flag does not satisfy it, so it must not boot. The
          * condition used to require the flag as well, which meant the one
