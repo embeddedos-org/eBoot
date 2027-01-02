@@ -31,6 +31,16 @@ int eos_fw_update_begin(eos_fw_update_ctx_t *ctx, eos_slot_t slot)
     if (load_rc != EOS_OK && load_rc != EOS_ERR_CRC) return load_rc;
     if ((eos_slot_t)bctl.active_slot == slot) return EOS_ERR_INVALID;
 
+    /* During a test boot the running image is not yet confirmed, and the
+     * confirmed slot is the only known-good image the boot policy can roll
+     * back to. Erasing it before the test image is confirmed would leave a
+     * hang or a failed update with nothing to fall back on, so refuse until
+     * eos_bootctl_confirm() has run. */
+    if ((bctl.flags & EOS_FLAG_TEST_BOOT) &&
+        (eos_slot_t)bctl.confirmed_slot == slot) {
+        return EOS_ERR_INVALID;
+    }
+
     memset(ctx, 0, sizeof(*ctx));
     ctx->target_slot = slot;
     ctx->target_addr = eos_hal_slot_addr(slot);
